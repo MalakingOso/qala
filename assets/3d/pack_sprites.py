@@ -3,7 +3,8 @@
     python3 assets/3d/pack_sprites.py /tmp/qala-sprites apps/web/public/plates apps/web/src/shared/plateSprites.json
 
 Add `--merge` to add only the `ez_` sprites of an `--only ez` render to the existing JSON and
-folder, leaving every plate entry as it is.
+folder, leaving every other entry as it is. `--merge=plate_5_,face_5_` takes any sprites whose names start
+with one of the comma-separated prefixes instead (a partial `--only` render of the same camera).
 
 Plates and faces are cropped to their visible pixels and saved as WebP. The
 bar is cut into pieces the app can lengthen or shorten, since a polished tube
@@ -30,7 +31,8 @@ import sys
 from PIL import Image
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
-MERGE = "--merge" in sys.argv     # add the EZ-bar sprites to the existing JSON instead of rebuilding it
+# --merge[=PREFIXES]: add just the sprites with those name prefixes (default ez_) to the existing JSON instead of rebuilding it
+MERGE = next((a.partition("=")[2] or "ez_" for a in sys.argv if a == "--merge" or a.startswith("--merge=")), None)
 src, dst, meta_out = args
 os.makedirs(dst, exist_ok=True)
 raw = json.load(open(os.path.join(src, "meta_raw.json")))
@@ -41,9 +43,12 @@ TILE_IN, END_IN = 2.0, 7.0
 if MERGE:
     out = json.load(open(meta_out))
     AX, AY = out["axis"]
-    S = {k: v for k, v in S.items() if k.startswith("ez_")}
-    if "ez_back" in S:   # the drawing places it with the plates' axis, so it must be the same camera
-        assert all(abs(a - b) < 0.01 for a, b in zip(S["ez_back"]["axis"], (AX, AY))), "ez_back axis differs from the plates'"
+    prefixes = tuple(MERGE.split(","))
+    S = {k: v for k, v in S.items() if k.startswith(prefixes)}
+    assert S, f"no sprites in the render start with {prefixes}"
+    for k, v in S.items():   # the drawing places these with the plates' axis, so they must be the same camera (face_ has its own)
+        if k.startswith(("plate_", "ez_back")):
+            assert all(abs(a - b) < 0.01 for a, b in zip(v["axis"], (AX, AY))), f"{k} axis differs from the plates'"
 else:
     ref = next(v for k, v in S.items() if k.startswith("plate_"))
     AX, AY = ref["axis"]

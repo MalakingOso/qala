@@ -129,9 +129,6 @@ data class RestTimer(val startedAtMs: Long, val budgetSec: Int) {
     /** When the time is up, on the clock. */
     val endsAtMs: Long get() = startedAtMs + budgetSec * 1000L
 
-    /** Whole seconds past the end, 0 until the time is up: a rest left running while the next set is being done. */
-    fun overSec(nowMs: Long): Int = (elapsedSec(nowMs) - budgetSec).coerceAtLeast(0)
-
     /** The same rest [seconds] longer. */
     fun plus(seconds: Int): RestTimer = copy(budgetSec = budgetSec + seconds)
 }

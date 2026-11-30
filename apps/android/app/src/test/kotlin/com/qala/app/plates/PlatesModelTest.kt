@@ -90,6 +90,57 @@ class PlatesModelTest {
         assertTrue(plateLayout(listOf(45.0), ez = true, width = 350f).draws.any { it.sprite.file == "ez_back.webp" })
     }
 
+    private val sweepLoads = listOf(
+        emptyList(), listOf(10.0), listOf(45.0), listOf(45.0, 10.0), listOf(45.0, 45.0, 10.0), listOf(55.0, 45.0, 25.0, 10.0),
+        listOf(55.0, 55.0, 45.0, 45.0, 25.0), listOf(45.0, 45.0, 45.0, 45.0, 45.0, 25.0), listOf(25.0, 10.0, 5.0, 2.5, 1.25),
+    )
+
+    // (width, height, labelled, barDp): the workout's two sizes, Rest, a narrow phone, and the calculator.
+    private val sweepSizes = listOf(
+        listOf(300f, 48f, false, 56f), listOf(300f, 96f, false, 56f), listOf(300f, 110f, false, null), listOf(220f, 96f, false, 56f), listOf(360f, 226f, true, null),
+    )
+
+    @Test
+    fun noPlateOrFloorReachesBelowTheDepthAndTheBoreSitsOnTheAxisAtTheOuterFace() {
+        for (size in sweepSizes) {
+            val width = size[0] as Float
+            val height = size[1] as Float
+            val labelled = size[2] as Boolean
+            val barDp = size[3] as Float?
+            val depths = sweepLoads.map { load ->
+                val layout = plateLayout(load, ez = false, width = width, height = height, labelled = labelled, barDp = barDp)
+                val tag = "$load at $width x $height"
+                for (d in layout.draws) assertTrue("$tag: ${d.sprite.file} ends at ${d.top + d.height} of ${layout.depth}", d.top + d.height <= layout.depth + 0.01f)
+                layout.floor?.let { assertTrue("$tag: floor ends at ${it.cy + it.ry} of ${layout.depth}", it.cy + it.ry <= layout.depth + 0.01f) }
+                if (load.isEmpty()) {
+                    assertNull("$tag: no plates, no bore", layout.bore)
+                } else {
+                    val outer = layout.draws.filter { it.sprite.file.startsWith("plate_") }.maxByOrNull { it.z }!!
+                    val bore = layout.bore!!
+                    val s = outer.width / outer.sprite.w
+                    val thick = PlateThick.getValue(sizeKey(load.last()))
+                    assertEquals("$tag: bore x", outer.left + outer.sprite.ox * s + thick * PlateSprites.AXIS_X * s, bore.cx, 0.01f)
+                    assertEquals("$tag: bore y", outer.top + outer.sprite.oy * s + thick * PlateSprites.AXIS_Y * s, bore.cy, 0.01f)
+                    assertEquals("$tag: bore ry is the sleeve's radius", 0.985f * PlateSprites.PX_PER_IN * s, bore.ry, 0.01f)
+                    assertTrue("$tag: the bore is a foreshortened circle", bore.rx < bore.ry && bore.rx > 0.5f * bore.ry)
+                }
+                layout.depth
+            }
+            assertEquals("the depth does not depend on the load: $depths", 1, depths.distinct().size)
+            assertEquals(sleeveDepth(height, labelled), depths.first(), 0f)
+            assertTrue("never shorter than the box", depths.first() >= height)
+            if (labelled) assertEquals("the calculator's drawing is as tall as it was", height, depths.first(), 0f)
+        }
+    }
+
+    @Test
+    fun anUnlabelledDrawingHangsFromTheTopAndLeavesRoomUnderTheFullestSleeve() {
+        val layout = plateLayout(listOf(45.0, 45.0, 10.0), ez = false, width = 300f, height = 96f, labelled = false, barDp = 56f)
+        val inner = layout.draws.filter { it.sprite.file.startsWith("plate_") }.minByOrNull { it.z }!!
+        assertEquals("the inner plate's top sits a few dp under the box's", 4f, inner.top, 0.01f)
+        assertTrue("room is reserved under 96 dp for the deepest plate", layout.depth > 96f)
+    }
+
     // ---- the bar and the inventory come from Settings ----
 
     @Test

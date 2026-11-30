@@ -13,9 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageShader
@@ -38,8 +40,10 @@ import kotlin.math.max
  * content needs over it (`WashScrimLayer`), so two never stack.
  */
 @Composable
-fun FlowBackdrop(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().background(Wash.Ground)) {
+fun FlowBackdrop(modifier: Modifier = Modifier, visible: () -> Boolean = { true }) {
+    // Kept composed on Today, where it paints nothing: the still is decoded and the grain tile built once, at launch, and not in the
+    // frame that swaps Today for a flow screen, where they stalled the hand-over's fade-in into a pop. [visible] is read in draw only.
+    Box(modifier.fillMaxSize().drawWithContent { if (visible()) drawContent() }.background(Wash.Ground)) {
         Image(painterResource(R.drawable.flow_wash), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(
             Modifier.fillMaxSize().drawWithCache {
@@ -90,13 +94,20 @@ class HandOver {
     var running by mutableStateOf(false)
         private set
 
-    /** Plays the hand-over: [swap] runs between the halves, with the veil whole, and decides for itself whether the shell is still where it started; the veil is lifted either way. */
+    /**
+     * Plays the hand-over: [swap] runs between the halves, with the veil whole, and decides for itself whether the shell is still where it started;
+     * the veil is lifted either way. Each half starts on a frame that has already come and gone: a tween takes its start time from its first frame,
+     * so a first frame that composes a screen (the veil, or the one the swap brings) would eat the fade as it began and the content would pop in.
+     */
     suspend fun run(halfMs: Int = HalfMs, swap: () -> Unit) {
         running = true
         progress = 0f
         try {
+            withFrameNanos { }          // the veil composes here, at alpha 0
             animate(0f, HandOverCurve.Swap, animationSpec = tween(halfMs, easing = LinearEasing)) { v, _ -> progress = v }
             swap()
+            withFrameNanos { }          // the new screen composes and lays out here, and draws in the next, under the whole veil
+            withFrameNanos { }
             animate(HandOverCurve.Swap, 1f, animationSpec = tween(halfMs, easing = LinearEasing)) { v, _ -> progress = v }
         } finally {
             progress = 1f
@@ -106,14 +117,17 @@ class HandOver {
 
     companion object {
         const val HalfMs = 325
+
+        /** Back to Today and a tab to or from it: the same hand-over, quicker, since these are not a way into a flow. */
+        const val QuickHalfMs = 200
     }
 }
 
 /** The softened still over everything while a hand-over runs. It also takes every touch, so a second tap or a tab cannot move the shell mid-flight. */
 @Composable
 fun HandOverVeil(handOver: HandOver, modifier: Modifier = Modifier) {
+    val painter = painterResource(R.drawable.flow_mid)          // decoded at launch, not on the tap that starts a hand-over
     if (!handOver.running) return
-    val painter = painterResource(R.drawable.flow_mid)
     Box(
         modifier
             .fillMaxSize()

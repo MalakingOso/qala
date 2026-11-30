@@ -425,6 +425,7 @@ class WorkoutStore(
     fun next() { saveEdit(); edit { it.next() } }
     fun pickSet(set: Int) { saveEdit(); edit { it.pickSet(set) } }
     fun stepWeight(direction: Int) = edit { it.stepWeight(direction) }
+    fun setWeight(weight: Double) = edit { it.setWeight(weight) }
     fun stepReps(direction: Int) = edit { it.stepReps(direction) }
     fun pickRpe(rpe: Double) = edit { it.pickRpe(rpe) }
     fun toggleJointPain() = edit { it.toggleJointPain() }

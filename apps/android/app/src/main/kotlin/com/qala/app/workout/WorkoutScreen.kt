@@ -6,11 +6,31 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -170,9 +190,7 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
                 onBack = onBack,
                 onAllExercises = onAllExercises,
                 onWarmup = onWarmup,
-                onRest = onRest,
                 onFinish = { finishOpen = true },
-                clock = container.env.clock,
                 modifier = Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp),
             )
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -188,7 +206,7 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     key = { it },
                 ) { page ->
-                    ExercisePage(state, page, store, plates, gym.rest.showPlates, gym.plates.plates, saved, manualRest = !gym.rest.auto, onRest = onRest)
+                    ExercisePage(state, page, store, plates, gym.rest.showPlates, gym.plates.plates, saved, manualRest = !gym.rest.auto, onRest = onRest, restPill = state.rest?.let { rest -> { RestPill(rest, container.env.clock, onRest) } })
                 }
             }
             FlowBottomBar(onWash = true) {
@@ -246,31 +264,27 @@ private fun Header(
     onBack: () -> Unit,
     onAllExercises: () -> Unit,
     onWarmup: () -> Unit,
-    onRest: () -> Unit,
     onFinish: () -> Unit,
-    clock: com.qala.data.repo.DeviceClock,
     modifier: Modifier = Modifier,
 ) {
+    // One row: the way back to the warm-up is a button here, not a row of its own, so the card of sets has the height. The program's name is on
+    // Today; here the day and the time in are what fit beside three buttons.
     Column(modifier) {
-        WashHead("Workout", "${state.programName} · ${state.dayName} · ${formatClock(elapsedSec)} in", onBack) {
+        WashHead("Workout", "${state.dayName} · ${formatClock(elapsedSec)} in", onBack) {
+            GlassButton(onWarmup, icon = QalaIcons.Bike, description = "Warm-up")
             GlassButton(onAllExercises, icon = QalaIcons.LayoutGrid, description = "All exercises")
             GlassButton(onFinish, icon = QalaIcons.Check, description = "Finish workout")
-        }
-        // The way back to the warm-up, and the rest that is running: it stays one tap away from every set (S46).
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(onWarmup, icon = QalaIcons.Bike, label = "Warm-up", iconSize = 18.dp)
-            state.rest?.let { RestPill(it, clock, onRest) }
         }
     }
 }
 
-/** "Rest 1:42" counting down, then "Rest +0:12" for the time past the end: opens Rest. */
+/** "Rest 1:42" counting down: opens Rest. It is gone at zero, when the rest ends itself (S52). It sits at the right of the exercise's name, one tap from every set (S46). */
 @Composable
 private fun RestPill(rest: RestState, clock: com.qala.data.repo.DeviceClock, onClick: () -> Unit) {
     val now by rememberNow(clock, rest.startedAtMs)
     val timer = rest.timer
-    val over = timer.isUp(now)
-    val text = if (over) "Rest +${formatClock(timer.overSec(now))}" else "Rest ${formatClock(timer.remainingSec(now))}"
+    if (timer.isUp(now)) return
+    val text = "Rest ${formatClock(timer.remainingSec(now))}"
     val shape = RoundedCornerShape(QalaTokens.radius)
     Row(
         Modifier
@@ -279,7 +293,7 @@ private fun RestPill(rest: RestState, clock: com.qala.data.repo.DeviceClock, onC
             .background(Color(24, 14, 8, 140), shape)
             .border(QalaTokens.borderWidth, Wash.Ember, shape)
             .padding(horizontal = 12.dp)
-            .semantics(mergeDescendants = true) { contentDescription = if (over) "Rest is over, ${timer.overSec(now)} seconds ago" else "Rest, ${timer.remainingSec(now)} seconds left" },
+            .semantics(mergeDescendants = true) { contentDescription = "Rest, ${timer.remainingSec(now)} seconds left" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -301,6 +315,7 @@ private fun ExercisePage(
     saved: SetRef?,
     manualRest: Boolean,
     onRest: () -> Unit,
+    restPill: (@Composable () -> Unit)?,
 ) {
     val ex = state.exercises[page]
     val unit = ex.unit
@@ -314,26 +329,34 @@ private fun ExercisePage(
     // The name and the weight stay put (the hero of the screen); the card of sets scrolls under them. On a short page the hero is the compact one
     // (no kicker or last time, a smaller figure and sleeve), and on a window too short for even that the whole page scrolls.
     val hero: @Composable (Boolean) -> Unit = { compact ->
-        if (!compact) QalaText("Exercise ${page + 1} of ${state.exercises.size} · ${ex.setCount} sets".uppercase(), style = Wash.Kicker, color = Wash.Ember)
-        QalaText(ex.name, Modifier.padding(top = if (compact) 0.dp else 4.dp).semantics { heading() }, Wash.Title, Wash.Text)
-        if (!compact && ex.lastTime != null) QalaText("Last time ${ex.lastTime}", Modifier.padding(top = 2.dp), Wash.Small, Wash.Text2)
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            QalaText(ex.name, Modifier.weight(1f).semantics { heading() }, Wash.Title, Wash.Text, maxLines = 1)
+            if (page == state.current) restPill?.invoke()
+        }
+        if (ex.lastTime != null) QalaText("Last time ${ex.lastTime}", style = Wash.Small, color = Wash.Text2, maxLines = 1)
         // The open set's weight is the hero: big steppers and the loaded sleeve on the wash, where a thumb finds them (S49).
         ex.sets.getOrNull(ex.selected)?.takeIf { !it.skipped && it.weight != null }?.let {
             WeightHero(it, unit, store, interactive = page == state.current, sleeve = sleeveView, compact = compact)
         }
     }
     val sets: @Composable () -> Unit = {
-        WashCard(Modifier.padding(top = 10.dp)) {
+        WashCard(Modifier.padding(top = 4.dp), contentPadding = 8.dp) {
             if (ex.ramps.isNotEmpty()) {
-                ex.ramps.forEachIndexed { i, step ->
-                    RampRow(
-                        number = i + 1,
-                        step = step,
-                        unit = unit,
-                        faces = if (showPlates && ex.barbell && !step.bar) plates[step.load]?.perSide else null,
-                        inventory = inventory,
-                        onClick = { store.tickRamp(page, i) },
-                    )
+                // The ramp is for before the first work set. Once one is logged it folds into a line, so the sets that are left keep the room; a tap opens it again.
+                var rampsOpen by remember(page) { mutableStateOf(false) }
+                if (ex.doneCount > 0 && !rampsOpen) {
+                    RampSummary(ticked = ex.ramps.count { it.done }, total = ex.ramps.size, onClick = { rampsOpen = true })
+                } else {
+                    ex.ramps.forEachIndexed { i, step ->
+                        RampRow(
+                            number = i + 1,
+                            step = step,
+                            unit = unit,
+                            faces = if (showPlates && ex.barbell && !step.bar) plates[step.load]?.perSide else null,
+                            inventory = inventory,
+                            onClick = { store.tickRamp(page, i) },
+                        )
+                    }
                 }
                 Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(Qala.colors.border))
             }
@@ -349,22 +372,21 @@ private fun ExercisePage(
                     onClick = { if (!set.skipped) store.pickSet(i) },
                     // With Automatic rest off a done set offers the rest it would have started (D34).
                     onRest = if (manualRest && set.done) ({ if (store.startRest(SetRef(page, i))) onRest() }) else null,
+                    trailing = { PainToggle(set.jointPain, store::toggleJointPain) },
                 ) {
                     RepsAndRpe(set, store)
                 }
             }
         }
-        if (page == state.current) {
-            Spacer(Modifier.height(4.dp))
-            Tools(state.selectedSet?.jointPain == true, store::toggleJointPain)
-        }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val short = maxHeight < 560.dp
+        // Under about 680 dp of page the hero is the compact one, so the card of sets has the room to be seen whole; what still does not fit
+        // scrolls under a fade, never under a hard edge.
+        val short = maxHeight < 680.dp
         if (maxHeight >= 400.dp) {
             Column(Modifier.fillMaxSize().padding(end = 16.dp, top = 8.dp)) {
                 hero(short)
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 16.dp)) { sets() }
+                Column(Modifier.weight(1f).fillMaxWidth().fadeEdges(scroll).verticalScroll(scroll).padding(bottom = 4.dp)) { sets() }
             }
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(end = 16.dp, top = 8.dp, bottom = 16.dp)) {
@@ -410,6 +432,25 @@ private fun RampRow(number: Int, step: RampSetState, unit: WeightUnit, faces: Li
     }
 }
 
+/** The folded ramp: one line saying how much of it was done, which opens it. */
+@Composable
+private fun RampSummary(ticked: Int, total: Int, onClick: () -> Unit) {
+    val c = Qala.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .clickable(role = Role.Button, onClickLabel = "Show the warm-up sets", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "Warm-up sets, $ticked of $total ticked" },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = c.fgMuted)
+        QalaText("Warm-up sets", style = QalaType.log.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = c.fgSecondary, maxLines = 1)
+        QalaText("$ticked of $total ticked", Modifier.weight(1f), QalaType.hint.copy(fontSize = 11.sp, lineHeight = 14.sp), c.fgMuted, TextAlign.End, maxLines = 1)
+    }
+}
+
 /** The height of a plate face on a ramp row, small enough that a row stays a single line of weight and a line of plates. */
 private const val RampFaceDp = 16f
 
@@ -428,6 +469,7 @@ private fun SetRow(
     saved: Boolean,
     onClick: () -> Unit,
     onRest: (() -> Unit)?,
+    trailing: (@Composable () -> Unit)? = null,
     logger: @Composable () -> Unit,
 ) {
     val c = Qala.colors
@@ -444,17 +486,20 @@ private fun SetRow(
             .bringIntoViewRequester(bring)
             .drawBehind { if (!last) drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) },
     ) {
+        // The outline of the open row is on the outer row, so what sits at its right (the joint-pain flag) is inside it but is not part of the row's own tap.
+        Row(Modifier.fillMaxWidth().then(if (selected) Modifier.border(QalaTokens.borderWidth, c.accent, RoundedCornerShape(QalaTokens.radiusMd)) else Modifier), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
+                .weight(1f)
+                // The open row keeps the 44 dp touch height; the others are a little shorter so a five-set card fits under the weight, and are as wide as the card.
+                .heightIn(min = if (selected) 44.dp else 40.dp)
                 .clickable(enabled = !set.skipped, role = Role.Button, onClickLabel = "Go to set $number", onClick = onClick)
                 .semantics(mergeDescendants = true) {
                     contentDescription = "Set $number, " + (if (set.skipped) "dropped after a grind" else if (done != null) "done, $done" else target) + if (set.amrap) ", as many reps as you can" else ""
                     this.selected = selected
                 }
                 // The open row is outlined in ember, as the open node of the rail is filled with it.
-                .then(if (selected) Modifier.border(QalaTokens.borderWidth, c.accent, RoundedCornerShape(QalaTokens.radiusMd)).padding(horizontal = 6.dp) else Modifier),
+                .then(if (selected) Modifier.padding(start = 6.dp) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -489,6 +534,8 @@ private fun SetRow(
                 QalaText("AMRAP", Modifier.border(QalaTokens.borderWidth, c.accent, RoundedCornerShape(QalaTokens.radius)).padding(horizontal = 6.dp, vertical = 2.dp), QalaType.groupLabel.copy(fontSize = 10.sp), c.accent, maxLines = 1)
             }
         }
+        if (selected) trailing?.invoke() else Spacer(Modifier.width(0.dp))
+        }
         if (onRest != null) {
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.End) {
                 SecondaryButton("Rest", onRest, Modifier.semantics { contentDescription = "Start rest after set $number" }, small = true, icon = QalaIcons.Hourglass)
@@ -507,7 +554,7 @@ private fun SetRow(
 @Composable
 private fun WeightHero(set: SetState, unit: WeightUnit, store: WorkoutStore, interactive: Boolean, sleeve: SleeveView?, compact: Boolean = false) {
     val weight = set.weight ?: return
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassButton({ store.stepWeight(-1) }, icon = QalaIcons.Minus, description = "Less weight", size = 48.dp, iconSize = 26.dp, enabled = interactive && weight > 0)
             Row(
@@ -515,11 +562,11 @@ private fun WeightHero(set: SetState, unit: WeightUnit, store: WorkoutStore, int
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                QalaText(
-                    formatWeight(weight),
-                    style = QalaType.figure.copy(fontSize = if (compact) 60.sp else 76.sp, lineHeight = if (compact) 56.sp else 70.sp, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum, lnum", shadow = Wash.TextShadow),
-                    color = Wash.Text,
-                    maxLines = 1,
+                WeightFigure(
+                    weight,
+                    QalaType.figure.copy(fontSize = if (compact) 60.sp else 76.sp, lineHeight = if (compact) 56.sp else 70.sp, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum, lnum", shadow = Wash.TextShadow),
+                    enabled = interactive,
+                    onSet = { store.setWeight(it) },
                 )
                 QalaText(unitLabel(unit), Modifier.padding(bottom = 8.dp), Wash.Small.copy(fontSize = 15.sp), Wash.Text2, maxLines = 1)
             }
@@ -546,10 +593,64 @@ private fun WeightHero(set: SetState, unit: WeightUnit, store: WorkoutStore, int
     }
 }
 
+/**
+ * The weight figure, which is also the box to type it into: a tap turns it into a text field with the number selected, so typing replaces it,
+ * and Done (or a tap elsewhere) keeps what was typed. Anything that is not a number leaves the weight as it was. A faint rule under the
+ * figure says it can be tapped, and turns ember while it is being typed in. The minus and plus beside it stay for a nudge.
+ */
+@Composable
+private fun RowScope.WeightFigure(weight: Double, style: TextStyle, enabled: Boolean, onSet: (Double) -> Unit) {
+    var editing by remember(enabled) { mutableStateOf(false) }          // a page that stops being the open one stops being typed in
+    val rule = if (editing) Wash.Ember else Wash.Text2.copy(alpha = 0.45f)
+    val underline = Modifier.drawBehind {
+        val y = size.height - 1.dp.toPx()
+        drawLine(rule, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
+    }
+    if (!editing) {
+        QalaText(
+            formatWeight(weight),
+            Modifier.then(underline).clickable(enabled = enabled, role = Role.Button, onClickLabel = "Type the weight") { editing = true },
+            style,
+            Wash.Text,
+            maxLines = 1,
+        )
+        return
+    }
+    val shown = formatWeight(weight)
+    var text by remember { mutableStateOf(TextFieldValue(shown, TextRange(0, shown.length))) }
+    var focused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    fun commit() {
+        editing = false
+        text.text.replace(',', '.').toDoubleOrNull()?.let(onSet)
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BasicTextField(
+        value = text,
+        onValueChange = { v -> if (v.text.length <= 6 && v.text.all { it.isDigit() || it == '.' || it == ',' }) text = v },
+        modifier = Modifier
+            .weight(1f)          // the room between the minus and the unit, so a typed "227.5" is never cut off at the left
+            .then(underline)
+            .focusRequester(focus)
+            .onFocusChanged {
+                if (it.isFocused) focused = true
+                else if (focused && editing) commit()
+            }
+            .semantics { contentDescription = "Weight, type a number" },
+        textStyle = style.copy(fontSize = if (text.text.length >= 5) style.fontSize * 0.85f else style.fontSize, color = Wash.Text, textAlign = TextAlign.Center),
+        singleLine = true,
+        cursorBrush = SolidColor(Wash.Ember),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { commit() }),
+    )
+}
+
 /** The plates under the weight figure: the answer for this weight when there is one, else the last answer, and the inventory the colours come from. */
 private class SleeveView(val now: PlateHint?, val last: PlateHint?, val inventory: List<PlateEntry>)
 
-/** The open set's reps stepper and the RPE strip with its anchors and what the pick means, under its row in the card. */
+/**
+ * The open set's editor, under its row in the card: reps on one line, then the RPE line (what the pick means, or what is asked), then the strip. It is as short as it can be, because the card of sets has to fit under the weight on a phone.
+ */
 @Composable
 private fun RepsAndRpe(set: SetState, store: WorkoutStore) {
     val c = Qala.colors
@@ -558,8 +659,8 @@ private fun RepsAndRpe(set: SetState, store: WorkoutStore) {
             .fillMaxWidth()
             .background(c.bgRecessed, RoundedCornerShape(QalaTokens.radiusMd))
             .border(QalaTokens.borderWidth, c.border, RoundedCornerShape(QalaTokens.radiusMd))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Stepper(
             label = if (set.amrap) "Reps (as many as you can)" else "Reps",
@@ -568,28 +669,29 @@ private fun RepsAndRpe(set: SetState, store: WorkoutStore) {
             decreaseDescription = "Fewer reps",
             increaseDescription = "More reps",
             canDecrease = set.reps > 1,
+            inlineLabel = "Reps",
         )
-        Column {
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                GroupLabel("RPE")
-                if (set.targetRpe != null) QalaText("target ${formatWeight(set.targetRpe)}", style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = c.fgMuted)
-            }
-            ScalePicker(
-                labels = RpeValues.map { formatWeight(it) },
-                selected = RpeValues.indexOf(set.rpe).takeIf { it >= 0 },
-                onPick = { store.pickRpe(RpeValues[it]) },
-                groupLabel = "RPE",
-                describe = { "RPE ${formatWeight(RpeValues[it])}, ${rpeMeaning(RpeValues[it])}" },
-                cellHeight = 44.dp,
-                fontSize = 13.sp,
-            )
-            QalaText(
-                if (set.rpe != null) "RPE ${formatWeight(set.rpe)} · ${rpeMeaning(set.rpe)}" else "Optional. Tap how hard it was; tap again to clear.",
-                Modifier.padding(top = 6.dp),
-                QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
-                c.fgMuted,
-            )
-        }
+        QalaText(
+            when {
+                set.rpe != null -> "RPE ${formatWeight(set.rpe)} · ${rpeMeaning(set.rpe)}"
+                set.targetRpe != null -> "RPE · target ${formatWeight(set.targetRpe)}, optional"
+                else -> "RPE · optional"
+            },
+            Modifier.padding(start = 4.dp, top = 4.dp),
+            QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+            if (set.rpe != null) c.fg else c.fgMuted,
+            maxLines = 1,
+        )
+        ScalePicker(
+            labels = RpeValues.map { formatWeight(it) },
+            selected = RpeValues.indexOf(set.rpe).takeIf { it >= 0 },
+            onPick = { store.pickRpe(RpeValues[it]) },
+            groupLabel = "RPE",
+            describe = { "RPE ${formatWeight(RpeValues[it])}, ${rpeMeaning(RpeValues[it])}" },
+            cellHeight = 44.dp,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
     }
 }
 
@@ -597,25 +699,50 @@ private fun RepsAndRpe(set: SetState, store: WorkoutStore) {
 private const val SleeveHeightDp = 96f
 
 /** The same, on a short page, where the weight still has to share the screen with the card. */
-private const val CompactSleeveHeightDp = 64f
+private const val CompactSleeveHeightDp = 48f
 
-/** The tools under the card (DECISIONS U18). Only joint pain is wired today: it flags the set on the saved record. */
+/** The joint-pain flag (DECISIONS U18): it flags the set on the saved record. A 44 dp square at the right of the open set's row; ember when flagged. */
 @Composable
-private fun Tools(jointPain: Boolean, onJointPain: () -> Unit) {
+private fun PainToggle(flagged: Boolean, onClick: () -> Unit) {
     val c = Qala.colors
-    Row(
+    Box(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Switch, onClickLabel = "Flag this set as painful", onClick = onJointPain)
-            .semantics(mergeDescendants = true) { contentDescription = "Joint pain on this set" + if (jointPain) ", flagged" else ""; selected = jointPain },
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .size(44.dp)
+            .clickable(role = Role.Switch, onClickLabel = "Flag this set as painful", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "Joint pain on this set" + if (flagged) ", flagged" else ""; selected = flagged },
+        contentAlignment = Alignment.Center,
     ) {
-        QalaIcon(QalaIcons.TriangleAlert, null, size = 18.dp, tint = if (jointPain) Wash.Ember else Wash.Text2)
-        QalaText(if (jointPain) "Joint pain flagged on this set" else "Joint pain on this set", style = QalaType.button.copy(fontSize = 13.sp, shadow = Wash.TextShadow), color = if (jointPain) Wash.Ember else Wash.Text2)
+        QalaIcon(QalaIcons.TriangleAlert, null, size = 20.dp, tint = if (flagged) c.accent else c.fgMuted)
     }
 }
+
+/**
+ * Fades the top and bottom of a scrolling region to nothing as far as it can still scroll that way, so content passing under the edge dissolves
+ * instead of being cut by a line. At rest the top is untouched, and a region that does not scroll shows no fade at all.
+ */
+private fun Modifier.fadeEdges(scroll: ScrollState, length: Dp = 24.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val len = length.toPx()
+        val top = (scroll.value / len).coerceIn(0f, 1f)
+        val bottom = ((scroll.maxValue - scroll.value) / len).coerceIn(0f, 1f)
+        if (top > 0f) {
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 1f - top), Color.Black), startY = 0f, endY = len),
+                size = Size(size.width, len),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (bottom > 0f) {
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1f - bottom)), startY = size.height - len, endY = size.height),
+                topLeft = Offset(0f, size.height - len),
+                size = Size(size.width, len),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
 
 // ---- finishing ----
 

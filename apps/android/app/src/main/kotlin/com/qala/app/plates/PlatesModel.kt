@@ -6,6 +6,7 @@ import com.qala.data.core.PlateLoad
 import com.qala.data.core.PlatePairs
 import com.qala.data.model.PlateSettings
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
@@ -147,26 +148,68 @@ const val DrawHeightDp = 226f
 private const val LabelHeight = 18f
 private const val MaxScale = 0.4f
 
+/** The z of the sleeve's end sprite: it stands over the plates, clipped to the bore (see [PlateLayout.bore]). */
+const val SleeveEndZ = 40
+
+/** Where an unlabelled drawing hangs from: the inner 45's top sits this far under the top of its box. */
+private const val TopInset = 4f
+
+/** The sleeve's radius in inches and the camera's turn round the plate's normal, from the Blender scene (`SLEEVE_R`, `COS_AZ` in plates.tsx). */
+private const val SleeveRadiusIn = 0.985f
+private const val CameraAzimuthDeg = 52.0
+
 /** One sprite placed in the drawing: its image box in dp and its stacking order. */
 data class SpriteDraw(val sprite: PlateSprite, val left: Float, val top: Float, val width: Float, val height: Float, val z: Int)
 
 /** A weight written under an inner plate whose face the next plate covers. */
 data class PlateLabel(val text: String, val centerX: Float, val top: Float)
 
-/** The soft ellipse the loaded bar sits on. */
-data class FloorEllipse(val cx: Float, val cy: Float, val rx: Float, val ry: Float)
+/** An ellipse in the drawing's dp: the soft floor the loaded bar sits on, and the sleeve's bore in the outer plate's face. */
+data class Ellipse(val cx: Float, val cy: Float, val rx: Float, val ry: Float)
 
-data class PlateLayout(val draws: List<SpriteDraw>, val labels: List<PlateLabel>, val floor: FloorEllipse?)
+/**
+ * [bore] is the hole the sleeve comes out of, in the outermost plate's face; the sleeve's end sprite is clipped to it plus everything
+ * to its right, so the steel stands out of the hub and is not drawn across the plate. [depth] is the height the drawing needs for the
+ * fullest sleeve; see [sleeveDepth].
+ */
+data class PlateLayout(val draws: List<SpriteDraw>, val labels: List<PlateLabel>, val floor: Ellipse?, val bore: Ellipse?, val depth: Float)
+
+/** The drawing's scale if only the [height] held it: what the plates are drawn at unless the width is the tighter limit. */
+private fun heightScale(height: Float, labelH: Float): Float =
+    min(MaxScale, (height - labelH - 6f) / PlateSprites.sprites.getValue("plate_45_blue").h.toFloat())
+
+/** How far below its axis a plate sprite reaches, the deepest of them (the 55). */
+private val DeepestPlate: Float = PlateSprites.sprites.filterKeys { it.startsWith("plate_") }.values.maxOf { it.h - it.oy }
+
+/**
+ * The height a drawing of [height] dp needs so the plates and the floor under them stay inside it, whatever is on the bar: the deepest
+ * plate at the sleeve's full length along the bar's slope, and the floor's reach under it. It depends on the size alone, never on the
+ * load or the width, so the numbers set under the drawing do not move as the weight steps (S46). A [labelled] drawing centres in its
+ * box and keeps its strip for weights, so it needs no more than [height]; neither kind is ever shorter than [height].
+ */
+fun sleeveDepth(height: Float, labelled: Boolean): Float {
+    if (labelled) return height
+    val s = heightScale(height, 0f)
+    val axisY = TopInset + PlateSprites.sprites.getValue("plate_45_blue").oy * s
+    val reach = axisY + (PlateSprites.SLEEVE_LEN * PlateSprites.AXIS_Y + DeepestPlate) * s
+    return max(height, reach + FloorBelowPlatePx * s + FloorPad)
+}
+
+/** The floor ellipse is `10 s + 4` tall either side of a centre `6 s` above the plate's bottom, so it reaches `4 s + 4` dp under it. */
+private const val FloorBelowPlatePx = 4f
+private const val FloorPad = 4f
 
 /**
  * Where every sprite goes for one loaded side, in a drawing [width] dp wide.
  * `u` is inches along the bar from the collar's face; a sprite's `ox, oy` is the
- * point on its image that sits on the axis at `u`. Mirrors the web drawing,
- * apart from the sleeve-end bore clip (noted in the plates report). With [barDp] the bar behind the collar is only that long in dp, a short
+ * point on its image that sits on the axis at `u`. Mirrors the web drawing. With [barDp] the bar behind the collar is only that long in dp, a short
  * stub instead of one that runs to the edge of the drawing (the workout wants the plates, not the bar).
+ * A [labelled] drawing centres in [height]; an unlabelled one hangs from the top, so what sits under it (the per-side numbers)
+ * can start at [PlateLayout.depth] and clear the plates at any load.
  */
 fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: List<PlateEntry> = DefaultLbPlates, height: Float = DrawHeightDp, labelled: Boolean = true, barDp: Float? = null): PlateLayout {
-    if (width <= 0f) return PlateLayout(emptyList(), emptyList(), null)
+    val depth = sleeveDepth(height, labelled)
+    if (width <= 0f) return PlateLayout(emptyList(), emptyList(), null, null, depth)
     val ax = PlateSprites.AXIS_X
     val ay = PlateSprites.AXIS_Y
     val tile = PlateSprites.TILE_IN
@@ -188,11 +231,10 @@ fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: Lis
     val leftPx = widest + 1.2f * ax
     val rightPx = (uEnd - endIn) * ax + (endSprite.w - endSprite.ox)
     val needW = leftPx + rightPx
-    val plateH = PlateSprites.sprites.getValue("plate_45_blue").h.toFloat()
     val labelH = if (labelled) LabelHeight else 0f
-    val s = min(MaxScale, min((width - 8f) / needW, (height - labelH - 6f) / plateH))
+    val s = min(heightScale(height, labelH), (width - 8f) / needW)
     val p0x = (width - needW * s) / 2f + leftPx * s
-    val p0y = (height - labelH) / 2f + 6f
+    val p0y = if (labelled) (height - labelH) / 2f + 6f else TopInset + PlateSprites.sprites.getValue("plate_45_blue").oy * s
     fun at(uu: Float): Pair<Float, Float> = (p0x + uu * ax * s) to (p0y + uu * ay * s)
     fun draw(sprite: PlateSprite, uu: Float, z: Int): SpriteDraw {
         val (x, y) = at(uu)
@@ -218,7 +260,7 @@ fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: Lis
         su += tile
     }
     plateSprites.forEachIndexed { i, sp -> if (sp != null) draws.add(draw(sp, starts[i], 10 + i)) }
-    draws.add(draw(endSprite, uEnd - endIn, 40))
+    draws.add(draw(endSprite, uEnd - endIn, SleeveEndZ))
     var lowest = p0y
     plateSprites.forEachIndexed { i, sp ->
         if (sp != null) lowest = max(lowest, at(starts[i]).second + (sp.h - sp.oy) * s)
@@ -232,11 +274,15 @@ fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: Lis
         lastX = x
         labels.add(PlateLabel(fmtWeight(perSide[i]), x, lowest + 4f))
     }
-    val floor = if (perSide.isEmpty()) null else FloorEllipse(
+    val floor = if (perSide.isEmpty()) null else Ellipse(
         cx = at(uOuter / 2f).first + 20f * s,
         cy = lowest - 6f * s,
         rx = max(40f, (uOuter * ax + 330f) * s * 0.55f),
-        ry = 10f * s + 4f,
+        ry = 10f * s + FloorPad,
     )
-    return PlateLayout(draws, labels, floor)
+    val bore = if (perSide.isEmpty()) null else at(uOuter).let { (x, y) ->
+        val ry = SleeveRadiusIn * PlateSprites.PX_PER_IN * s
+        Ellipse(x, y, ry * cos(Math.toRadians(CameraAzimuthDeg)).toFloat(), ry)
+    }
+    return PlateLayout(draws, labels, floor, bore, depth)
 }

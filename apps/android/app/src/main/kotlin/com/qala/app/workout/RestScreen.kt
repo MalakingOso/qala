@@ -53,11 +53,13 @@ import com.qala.design.WashCard
 /**
  * Rest (DESIGN 7.6, DECISIONS U18): the countdown is the screen. A ticking figure in the hero numeral face, the rest it
  * is counting off, a bar that runs down, then the next set, and the ledger of why the rest is as long as it is. Ready
- * early is the one primary (it reads "Start set 3" once the time is up) and +30 s lengthens the rest. Going back, or
- * starting the set, returns to the workout, which is already on the next set.
+ * early is the one primary and +30 s lengthens the rest. Going back, or ending it early, returns to the workout, which is
+ * already on the next set.
  *
- * The countdown's warning and end are not this screen's: the shell answers them from any screen (S45), and at zero it moves to the
- * workout and leaves the rest open, so this screen shows the time past the end ("+0:12") until the next set is logged.
+ * The rest ends itself at zero (S52): the figure only counts down, and at zero this screen goes back to the workout, also when the
+ * app comes back to it after the zero passed in the background. The countdown's warning and end are not this screen's: the shell
+ * answers them from any screen (S45) and moves to the workout. The rest stays in the draft past zero, unseen, until the next set is
+ * logged, and the time past the end then counts as rest, less what that set took itself.
  *
  * The next set's plates come from the running rest ([RestState.perSide] and [RestState.plateInstruction], computed by the
  * store off the main thread from the Rust plate math on the bar and plates in Settings): the loaded sleeve with the per-side
@@ -82,7 +84,9 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
     val now by rememberNow(container.env.clock, rest.startedAtMs)
     val timer = rest.timer
     val remaining = timer.remainingSec(now)
+    // Zero: the rest is over and so is this screen. Also what runs when the app comes back to Rest after the zero went by while it was away.
     val up = timer.isUp(now)
+    LaunchedEffect(up) { if (up) onBack() }
 
     val gym by store.gym.collectAsState()
     val from = state.restLogged()
@@ -114,15 +118,12 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
                     QalaText(logged, style = Wash.Body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = Wash.Text2)
                 }
                 QalaText(
-                    // Past the end the rest is still open, counting what is taken on top of what was asked.
-                    if (up) "+${formatClock(timer.overSec(now))}" else formatClock(remaining),
+                    formatClock(remaining),
                     Modifier
                         .padding(top = 2.dp)
-                        .semantics {
-                            contentDescription = if (up) "Rest is over, ${timer.overSec(now)} seconds past" else "${remaining / 60} minutes ${remaining % 60} seconds left"
-                        },
+                        .semantics { contentDescription = "${remaining / 60} minutes ${remaining % 60} seconds left" },
                     QalaType.ticking.copy(fontSize = 104.sp, lineHeight = 96.sp, shadow = Wash.TextShadow),
-                    if (up) Wash.Ember else Wash.Text,
+                    Wash.Text,
                     maxLines = 1,
                 )
                 QalaText("of ${formatClock(timer.budgetSec)}", Modifier.padding(top = 6.dp), Wash.Kicker, Wash.Text2)
@@ -168,12 +169,7 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
         FlowBottomBar(onWash = true) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryButton("+30 s", { store.addRest(30) }, Modifier.weight(0.45f))
-                PrimaryButton(
-                    if (up) (if (next != null) (if (next.newExercise) "Start ${next.exerciseName}" else "Start set ${next.setNumber}") else "Done") else "Ready early",
-                    ready,
-                    Modifier.weight(1f),
-                    large = true,
-                )
+                PrimaryButton("Ready early", ready, Modifier.weight(1f), large = true)
             }
         }
     }

@@ -28,12 +28,29 @@ class WorkoutModelTest {
         assertNull(ended.rest)
         assertEquals(listOf(95, plan.base, plan.adjust, plan.seconds), listOf(set.restTakenSec, set.restBaseSec, set.restAdjustSec, set.restPlannedSec))
         assertEquals("it reaches the stored record", 95, set.asLogged()!!.rest!!.takenSec)
-        // Logging the next set with the rest still running ends it the same way.
+        // Logging the next set with the rest still running ends it the same way, less the time that set took itself (S52): 40 s in, 3 reps.
         val next = rested.log(1_000L + 40_000)!!.state
         assertNull(next.rest)
-        assertEquals(40, next.exercises[0].sets[0].restTakenSec)
+        assertEquals(40 - setSeconds(open.exercises[0].sets[1].reps), next.exercises[0].sets[0].restTakenSec)
         // Ending without a clock (a plain close) keeps nothing.
         assertNull(rested.endRest().exercises[0].sets[0].restTakenSec)
+    }
+
+    @Test
+    fun aRestThatRanOverIsSettledWhenTheNextSetIsLoggedAndTheSetItselfIsNotRest() {
+        val rested = open.log(1_000L)!!.state.startRest(SetRef(0, 0), SetRef(0, 1), 1_000L)
+        val budget = rested.rest!!.seconds
+        val over = budget + 50
+        val reps = rested.exercises[0].sets[1].reps
+        assertEquals("15 s and 4 a rep", 27, setSeconds(3.0))
+        // The zero went by unseen; the next set is logged 50 s later. Past zero counts, less what the set took.
+        val logged = rested.log(1_000L + over * 1_000L)!!.state
+        assertNull(logged.rest)
+        assertEquals(over - setSeconds(reps), logged.exercises[0].sets[0].restTakenSec)
+        // Ready early records the exact time, with no set to take out.
+        assertEquals(30, rested.endRest(1_000L + 30_000L).exercises[0].sets[0].restTakenSec)
+        // A set quicker than its allowance cannot make the rest negative.
+        assertEquals(0, rested.log(1_000L + 5_000L)!!.state.exercises[0].sets[0].restTakenSec)
     }
 
     @Test
@@ -171,6 +188,15 @@ class WorkoutModelTest {
         var low = open
         repeat(40) { low = low.stepWeight(-1) }
         assertEquals(0.0, low.exercise.sets[0].weight!!, 0.0)
+    }
+
+    @Test
+    fun aTypedWeightIsKeptToATenthAndHeldBetweenZeroAndTheMost() {
+        assertEquals(227.5, open.setWeight(227.5).exercise.sets[0].weight!!, 0.0)
+        assertEquals(227.3, open.setWeight(227.26).exercise.sets[0].weight!!, 0.0)
+        assertEquals(0.0, open.setWeight(-5.0).exercise.sets[0].weight!!, 0.0)
+        assertEquals(MaxWeight, open.setWeight(99999.0).exercise.sets[0].weight!!, 0.0)
+        assertEquals(150.0, open.setWeight(Double.NaN).exercise.sets[0].weight!!, 0.0)          // not a number leaves it as it was
     }
 
     @Test

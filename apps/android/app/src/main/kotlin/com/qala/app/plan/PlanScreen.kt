@@ -1,9 +1,13 @@
 package com.qala.app.plan
 
 import android.text.format.DateFormat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +37,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -75,6 +83,7 @@ import com.qala.design.SecondaryButton
 import com.qala.design.SheetCard
 import com.qala.design.SheetPage
 import com.qala.design.Wash
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val PlanNavSaver: Saver<PlanNav, List<Int>> = Saver(
@@ -89,7 +98,8 @@ private val PlanNavSaver: Saver<PlanNav, List<Int>> = Saver(
  *
  * The week is laid out by the data module from the records behind the engine snapshot, off the main thread, so it is
  * the week Today's strip and rail show, and any other week the arrows reach. Where the user is looking (week, day and
- * view) is saved across a recreated activity and starts again on this week and today when the tab is left.
+ * view) is saved across a recreated activity and starts again on this week and today when the tab is left. A horizontal swipe on the week
+ * area at the top (the switcher and the day pills) moves a week back or forward, as the arrows do.
  */
 @Composable
 fun PlanScreen(
@@ -115,6 +125,9 @@ private fun PlanShell(scroll: ScrollState, eyebrow: String, note: String?) {
     }
 }
 
+/** How far a swipe on the week area has to go, in dp, before it changes the week. */
+private const val WeekSwipeDp = 48f
+
 private val BodyStyle = QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp)
 
 @Composable
@@ -139,6 +152,12 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
     val next = remember(today) { (today as? TodayLoad.Ready)?.model?.let { todayNext(it) } }
     val model = remember(data, shown, bounds, use24h, next) { PlanModel(data, shown, bounds, use24h, next) }
     val c = Qala.colors
+    // The week area follows a horizontal drag at a third of the finger's distance and, past [WeekSwipeDp], changes the week. The detector
+    // outlives recompositions, so it reads where the user is through these.
+    val shownNow by rememberUpdatedState(shown)
+    val boundsNow by rememberUpdatedState(bounds)
+    val pull = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
 
     // No program: the empty week gives way to the way out of it. A run plan still has days worth showing under it.
     val hasProgram = data.programName != null
@@ -153,26 +172,50 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
                     actions = { if (hasProgram) GlassButton(onChangePlan, Modifier.padding(top = 10.dp), label = "Change plan") },
                 )
                 if (showWeek) {
-                    GlassWeekSwitcher(
-                        model.week,
-                        onPrevious = { nav = shown.previous(bounds) },
-                        onNext = { nav = shown.next(bounds) },
-                        Modifier.padding(top = 10.dp),
-                    )
-                    if (!model.week.onThisWeek) {
-                        LinkButton(
-                            "Back to this week",
-                            onClick = { nav = shown.thisWeek(IsoTime.weekdayIndex(snapshot.date)) },
-                            Modifier.align(Alignment.CenterHorizontally),
-                            color = Wash.Text,
+                    Column(
+                        Modifier
+                            .graphicsLayer { translationX = pull.value }
+                            .pointerInput(Unit) {
+                                val threshold = WeekSwipeDp.dp.toPx()
+                                var total = 0f
+                                val release = { scope.launch { pull.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }; Unit }
+                                detectHorizontalDragGestures(
+                                    onDragStart = { total = 0f },
+                                    onDragEnd = {
+                                        // Left is the next week, right the one before; both stop at the ends of the plan.
+                                        if (total <= -threshold) nav = shownNow.next(boundsNow) else if (total >= threshold) nav = shownNow.previous(boundsNow)
+                                        release()
+                                    },
+                                    onDragCancel = { release() },
+                                    onHorizontalDrag = { change, amount ->
+                                        change.consume()
+                                        total += amount
+                                        scope.launch { pull.snapTo(total / 3f) }
+                                    },
+                                )
+                            },
+                    ) {
+                        GlassWeekSwitcher(
+                            model.week,
+                            onPrevious = { nav = shown.previous(bounds) },
+                            onNext = { nav = shown.next(bounds) },
+                            Modifier.padding(top = 10.dp),
+                        )
+                        if (!model.week.onThisWeek) {
+                            LinkButton(
+                                "Back to this week",
+                                onClick = { nav = shown.thisWeek(IsoTime.weekdayIndex(snapshot.date)) },
+                                Modifier.align(Alignment.CenterHorizontally),
+                                color = Wash.Text,
+                            )
+                        }
+                        GlassDayTabs(
+                            items = model.tabs.map { it.item() },
+                            onSelect = { nav = shown.select(it) },
+                            groupLabel = "Days of the week",
+                            Modifier.padding(top = 8.dp),
                         )
                     }
-                    GlassDayTabs(
-                        items = model.tabs.map { it.item() },
-                        onSelect = { nav = shown.select(it) },
-                        groupLabel = "Days of the week",
-                        Modifier.padding(top = 8.dp),
-                    )
                 }
             }
         },

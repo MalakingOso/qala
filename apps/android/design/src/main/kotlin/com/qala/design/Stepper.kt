@@ -66,25 +66,30 @@ fun Stepper(
     unit: String? = null,
     canDecrease: Boolean = true,
     canIncrease: Boolean = true,
+    inlineLabel: String? = null,
 ) {
     val c = Qala.colors
+    // The inline form is for a screen short of height: the label sits at the left of the one row, and the buttons and the figure are smaller.
+    val button = if (inlineLabel != null) 44.dp else 52.dp
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        GroupLabel(label)
+        if (inlineLabel == null) GroupLabel(label)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            StepButton(QalaIcons.Minus, decreaseDescription, canDecrease) { onStep(-1) }
-            val figure = QalaType.figure.copy(fontSize = 38.sp, lineHeight = 46.sp, fontFeatureSettings = "tnum, lnum")
+            if (inlineLabel != null) GroupLabel(inlineLabel, Modifier.width(52.dp))
+            StepButton(QalaIcons.Minus, decreaseDescription, canDecrease, size = button) { onStep(-1) }
+            val figure = if (inlineLabel != null) QalaType.figure.copy(fontSize = 30.sp, lineHeight = 36.sp, fontFeatureSettings = "tnum, lnum")
+            else QalaType.figure.copy(fontSize = 38.sp, lineHeight = 46.sp, fontFeatureSettings = "tnum, lnum")
             val describe = Modifier.semantics(mergeDescendants = true) { contentDescription = "$label, $value" + (unit?.let { " $it" } ?: "") }
             if (unit == null) {
-                QalaText(value, Modifier.weight(1f).defaultMinSize(minHeight = 52.dp).then(describe), figure, c.fg, TextAlign.Center, maxLines = 1)
+                QalaText(value, Modifier.weight(1f).defaultMinSize(minHeight = button).then(describe), figure, c.fg, TextAlign.Center, maxLines = 1)
             } else {
                 // The number and its unit are two texts either side of the middle: the number ends where the unit begins, so a
                 // figure that gains a digit (95 to 100) grows to the left and the unit stays put, instead of the pair re-centring.
-                Row(Modifier.weight(1f).defaultMinSize(minHeight = 52.dp).then(describe), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).defaultMinSize(minHeight = button).then(describe), verticalAlignment = Alignment.CenterVertically) {
                     QalaText(value, Modifier.weight(1f), figure, c.fg, TextAlign.End, maxLines = 1)
                     QalaText(unit, Modifier.weight(1f).padding(start = 5.dp), QalaType.figure.copy(fontSize = 13.sp, lineHeight = 46.sp), c.fgMuted, TextAlign.Start, maxLines = 1)
                 }
             }
-            StepButton(QalaIcons.Plus, increaseDescription, canIncrease) { onStep(1) }
+            StepButton(QalaIcons.Plus, increaseDescription, canIncrease, size = button) { onStep(1) }
         }
     }
 }

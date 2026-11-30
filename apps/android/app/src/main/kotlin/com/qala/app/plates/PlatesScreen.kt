@@ -37,11 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -203,7 +208,9 @@ private fun PlateDrawing(perSide: List<Double>, ez: Boolean, caption: String, in
 }
 
 /**
- * The loaded sleeve at a fixed [height]: the one place the plate sprites are laid out. With [animated] each plate slides to its
+ * The loaded sleeve at a fixed [height]: the one place the plate sprites are laid out. A drawing that is not [labelled] is hung from
+ * the top of its box and the box is as tall as the fullest sleeve needs ([sleeveDepth]), which can be a little over [height]; whatever
+ * is set under it then clears the plates and the floor at any load. With [animated] each plate slides to its
  * place as the load changes and a new plate slides on, so a stepper that moves the weight moves only the plates. The
  * [labelled] weights under the inner plates are for the large drawing; a small one leaves them to the numbers beside it. [barLength] cuts the bar
  * behind the collar down to a stub that long; the default draws it to the edge.
@@ -227,7 +234,7 @@ fun LoadedSleeve(
     val c = Qala.colors
     BoxWithConstraints(
         modifier
-            .height(height)
+            .height(sleeveDepth(height.value, labelled).dp)
             .semantics { if (description != null) contentDescription = description else hideFromAccessibility() },
     ) {
         val layout = remember(perSide, ez, maxWidth, inventory, height, labelled, barLength) { plateLayout(perSide, ez, maxWidth.value, inventory, height.value, labelled, barLength?.value) }
@@ -241,11 +248,45 @@ fun LoadedSleeve(
                 )
             }
         }
-        for (draw in layout.draws.sortedBy { it.z }) {
+        for (draw in layout.draws.filter { it.z < SleeveEndZ }.sortedBy { it.z }) {
             val bitmap = bitmaps[draw.sprite.file] ?: continue
             if (animated && draw.z in PlateZ) {
                 key(draw.z) { PlateSpriteImage(bitmap, draw) }
             } else {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .offset(x = draw.left.dp, y = draw.top.dp)
+                        .size(width = draw.width.dp, height = draw.height.dp),
+                    contentScale = ContentScale.FillBounds,
+                )
+            }
+        }
+        // The sleeve's end is one sprite with the tube's last inches and its cap, which starts inside the plate stack: clipped to the bore
+        // and what lies past the outer face, so the steel comes out of the hub and is not drawn across the plate.
+        val bore = layout.bore
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                if (bore == null) {
+                    drawContent()
+                } else {
+                    val cx = bore.cx.dp.toPx()
+                    val cy = bore.cy.dp.toPx()
+                    val rx = bore.rx.dp.toPx()
+                    val ry = bore.ry.dp.toPx()
+                    // Two shapes of one winding, so where they overlap they stay filled: the oval of the bore and everything right of its centre.
+                    val hole = Path().apply {
+                        fillType = PathFillType.NonZero
+                        addOval(Rect(cx - rx, cy - ry, cx + rx, cy + ry))
+                        addRect(Rect(cx, 0f, size.width, size.height))
+                    }
+                    clipPath(hole) { this@drawWithContent.drawContent() }
+                }
+            },
+        ) {
+            for (draw in layout.draws.filter { it.z >= SleeveEndZ }) {
+                val bitmap = bitmaps[draw.sprite.file] ?: continue
                 Image(
                     bitmap = bitmap,
                     contentDescription = null,

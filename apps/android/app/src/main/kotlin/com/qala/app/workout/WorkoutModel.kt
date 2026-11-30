@@ -138,6 +138,15 @@ const val WarmupRestLabel = "Rest between warm-up sets"
 /** How many presses of the weight stepper either way get their plates worked out ahead of the press. */
 const val StepperReach = 6
 
+/**
+ * What one set takes by itself, in seconds: 15 and 4 a rep. A rest ends when the next set is logged, so the time from its zero to that log
+ * counts as rest, less this much for the set itself ([WorkoutState.endRest], S52).
+ */
+fun setSeconds(reps: Double): Int = Math.round(15 + 4 * reps).toInt()
+
+/** The most a typed weight can be, so a slipped key cannot make a four-digit bar of it. */
+const val MaxWeight = 2000.0
+
 /** One step of the warm-up ramp as the workout carries it: [done] once it was ticked. [bar] means the empty bar. */
 @Serializable
 data class RampSetState(val load: Double, val reps: Int, val restSec: Int, val bar: Boolean = false, val extra: Boolean = false, val done: Boolean = false)
@@ -322,6 +331,11 @@ data class WorkoutState(
         if (s.weight == null) s else s.copy(weight = (s.weight + direction * weightStep(exercise.unit)).coerceAtLeast(0.0))
     }
 
+    /** Sets the weight of the selected set to a [weight] that was typed: to the nearest tenth, between zero and [MaxWeight]. A set with no weight (a bodyweight one) keeps none. */
+    fun setWeight(weight: Double): WorkoutState = editSelected { s ->
+        if (s.weight == null || !weight.isFinite()) s else s.copy(weight = Math.round(weight.coerceIn(0.0, MaxWeight) * 10) / 10.0)
+    }
+
     /** Moves the reps of the selected set by one, never under one. */
     fun stepReps(direction: Int): WorkoutState = editSelected { it.copy(reps = (it.reps + direction).coerceAtLeast(1.0)) }
 
@@ -343,8 +357,9 @@ data class WorkoutState(
         val set = ex.sets.getOrNull(i) ?: return null
         val first = !set.done
         val ref = SetRef(current, i)
-        // Logging the next set is the end of a rest that is still running: its numbers are kept before the new set is marked done.
-        val rested = if (first) endRest(nowMs) else this
+        // Logging the next set is the end of a rest that is still running (past its end too, where the screens no longer show it): its numbers are
+        // kept before the new set is marked done, less the time this set took itself.
+        val rested = if (first) endRest(nowMs, setSeconds(set.reps)) else this
         val marked = rested.copy(
             exercises = rested.exercises.replace(current, ex.copy(sets = rested.exercises[current].sets.replace(i, set.copy(done = true, loggedAtMs = set.loggedAtMs ?: nowMs)))),
             dirty = null,
@@ -443,7 +458,7 @@ data class WorkoutState(
     fun tickRamp(exercise: Int, step: Int, nowMs: Long): WorkoutState {
         val ex = exercises.getOrNull(exercise) ?: return this
         val ramp = ex.ramps.getOrNull(step) ?: return this
-        val ended = endRest(nowMs)
+        val ended = endRest(nowMs, if (ramp.done) 0 else setSeconds(ramp.reps.toDouble()))     // ticking a step on is a set just done; ticking it off is not
         val ticked = ex.ramps.replace(step, ramp.copy(done = !ramp.done))
         val state = ended.copy(exercises = ended.exercises.replace(exercise, ended.exercises[exercise].copy(ramps = ticked)))
         // Un-ticking a step only takes the tick back; ticking one starts its rest.
@@ -455,12 +470,14 @@ data class WorkoutState(
     /**
      * Ends the rest. With [nowMs] the numbers of the rest (what was taken against what was asked) are kept on the set it
      * followed, which is what the learned pace reads later (D32); a ramp rest adds what it took to the exercise's warm-up time.
+     * [setSec] is time inside that span which went on the next set, when this end is that set being logged ([setSeconds]); it is not rest.
+     * Ready early passes none and records the exact time.
      */
-    fun endRest(nowMs: Long? = null): WorkoutState {
+    fun endRest(nowMs: Long? = null, setSec: Int = 0): WorkoutState {
         val r = rest ?: return this
         if (nowMs == null) return copy(rest = null)
         val ex = exercises.getOrNull(r.logged.exercise) ?: return copy(rest = null)
-        val taken = ((nowMs - r.startedAtMs) / 1000).toInt().coerceAtLeast(0)
+        val taken = (((nowMs - r.startedAtMs) / 1000).toInt() - setSec).coerceAtLeast(0)
         if (r.ramp != null) return copy(exercises = exercises.replace(r.logged.exercise, ex.copy(rampRestSec = ex.rampRestSec + taken)), rest = null)
         val set = ex.sets.getOrNull(r.logged.set) ?: return copy(rest = null)
         val noted = set.copy(restTakenSec = taken, restBaseSec = r.base, restAdjustSec = r.adjust, restPlannedSec = r.seconds)

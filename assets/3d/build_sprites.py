@@ -65,16 +65,16 @@ COLORS = {
     "charcoal": ((0.17, 0.18, 0.22), "white"),
     "silver": ((0.72, 0.75, 0.79), "dark"),
 }
-# weight -> (diameter in, thickness in, bumper?)
+# weight -> (diameter in, thickness in); the 5, 2.5 and 1.25 are small bumper-style change plates (see small_front)
 PLATES = {
-    55: (17.7, 3.3, True),
-    45: (17.7, 2.9, True),
-    35: (17.7, 2.3, True),
-    25: (17.7, 1.67, True),
-    10: (17.7, 0.94, True),
-    5: (9.0, 0.75, False),
-    2.5: (6.5, 0.6, False),
-    1.25: (5.0, 0.5, False),
+    55: (17.7, 3.3),
+    45: (17.7, 2.9),
+    35: (17.7, 2.3),
+    25: (17.7, 1.67),
+    10: (17.7, 0.94),
+    5: (9.0, 0.75),
+    2.5: (6.5, 0.6),
+    1.25: (5.0, 0.5),
 }
 
 
@@ -235,13 +235,38 @@ def new_frame(name):
 
 # ---------------------------------------------------------------------------
 # a plate
+SMALL_DIA = 10.0          # plates under this diameter (the 5, 2.5 and 1.25) use the small profile
+INSERT_R = 1.30           # steel insert of a small plate (the 17.7" bumpers use 1.64)
+
+
+def small_front(R, T):
+    """Front half-profile, rim to bore, of a change plate: the bumper's shapes (rounded corner, lip, narrow groove,
+    lower field, raised ring round the hub), the distances in from the rim scaled down and the ring narrowed so a
+    face is left even on the 1.25. Returns the points and the radii the lettering has to fit between."""
+    q = 0.25 + 0.065 * R                  # how far the bumper's rim distances shrink (0.54 on the 5, 0.41 on the 1.25)
+    qg = max(q, 0.5)                      # the groove keeps a width the eye can find
+    cr = 0.30 * q                         # rounded outer corner
+    rl = R - 0.90 * q                     # inner edge of the lip band
+    rr = INSERT_R + (0.42 if R > 4 else 0.34 if R > 3 else 0.24)       # outer edge of the ring round the hub
+    groove = [(0.05, 0.06), (0.13, 0.24), (0.33, 0.24), (0.41, 0.06), (0.49, 0.12)]   # the bumper's, (distance, depth)
+    pts = [(R, T / 2), (R, T - cr), (R - 0.4 * cr, T - 0.27 * cr), (R - cr, T), (rl, T)]
+    pts += [(rl - d * qg, T - 0.5 * h) for d, h in groove]
+    field_out = rl - 0.49 * qg
+    pts += [(rr + 0.08, T - 0.06), (rr + 0.04, T - 0.02), (rr, T - 0.015), (INSERT_R + 0.12, T - 0.015),
+            (INSERT_R + 0.06, T - 0.05), (BORE_R + 0.02, T - 0.05)]
+    return pts, rr, field_out
+
+
 def build_plate(weight, color, lettering=True):
-    dia, T, bumper = PLATES[weight]
+    dia, T = PLATES[weight]
     R = dia / 2
+    small = dia < SMALL_DIA
     rgb, ink = COLORS[color]
     frame = new_frame(f"plate_{weight}_{color}")
-    rubber = principled(f"Rubber_{color}", rgb, 0.52 if bumper else 0.38, 0.0 if bumper else 0.55)
-    if bumper:
+    rubber = principled(f"Rubber_{color}", rgb, 0.52)
+    if small:
+        front, ring_r, field_out = small_front(R, T)
+    else:
         front = [
             (R, T / 2), (R, T - 0.30), (R - 0.12, T - 0.08), (R - 0.30, T),           # rounded outer corner
             (7.95, T),                                                                  # outer lip band (highest)
@@ -251,40 +276,76 @@ def build_plate(weight, color, lettering=True):
             (2.52, T - 0.04), (2.40, T - 0.02), (1.70, T - 0.02),                       # raised ring round the hub
             (1.62, T - 0.08), (BORE_R + 0.02, T - 0.08),
         ]
-    else:  # plain iron change plate
-        front = [(R, T / 2), (R, T - 0.12), (R - 0.14, T), (BORE_R + 0.5, T), (BORE_R + 0.42, T - 0.05), (BORE_R + 0.02, T - 0.05)]
     back = [(r, T - z) for (r, z) in reversed(front)]
-    prof = front + back[1:-1] + [back[-1]]
+    # The big plates leave out back[0] (a cone from the front step to the back ring, hidden inside the steel insert);
+    # the small ones keep it, so the hole has a wall of its own at the bore radius.
+    prof = front + back if small else front + back[1:-1] + [back[-1]]
     prof = [p for i, p in enumerate(prof) if i == 0 or p != prof[i - 1]]
     revolve("Body", prof, rubber, frame)
-    if bumper:
+    if small:
+        ri = INSERT_R
+        revolve("Insert", [(BORE_R + 0.06, 0.0), (BORE_R, 0.05), (BORE_R, T - 0.05), (BORE_R + 0.06, T), (ri - 0.10, T), (ri, T - 0.06),
+                           (ri, 0.06), (ri - 0.10, 0.0)], STEEL, frame)
+    else:
         revolve("Insert", [(BORE_R, 0.25), (BORE_R, T - 0.06), (BORE_R + 0.08, T), (1.52, T), (1.64, T - 0.07), (1.64, 0.25)],
                 STEEL, frame)
-        inkmat = principled("Ink", (0.93, 0.95, 1.0) if ink == "white" else (0.06, 0.08, 0.13), 0.42)
-        z = T - 0.12 + 0.04
-        if not lettering:
-            return frame
-        label = f"{weight:g}LB"
-        text(label, 1.75, (-5.0, 0, z), 0, inkmat, frame, "W_left")
-        text(label, 1.75, (5.0, 0, z), math.pi, inkmat, frame, "W_right")
-        # QALA along an arc, tops of the letters outward; the bottom copy is turned 180 degrees
-        r, size, track = 5.75, 3.15, 0.30
+    if not lettering:
+        return frame
+    inkmat = principled("Ink", (0.93, 0.95, 1.0) if ink == "white" else (0.06, 0.08, 0.13), 0.42)
+    if small:
+        small_lettering(frame, weight, R, T, ring_r, field_out, inkmat)
+        return frame
+    z = T - 0.12 + 0.04
+    label = f"{weight:g}LB"
+    text(label, 1.75, (-5.0, 0, z), 0, inkmat, frame, "W_left")
+    text(label, 1.75, (5.0, 0, z), math.pi, inkmat, frame, "W_right")
+    # QALA along an arc, tops of the letters outward; the bottom copy is turned 180 degrees
+    r, size, track = 5.75, 3.15, 0.30
+    widths = []
+    for ch in "QALA":
+        t = text(ch, size, (0, 0, z), 0, inkmat, frame, "m")
+        bpy.context.view_layer.update()
+        widths.append(t.dimensions.x)
+        bpy.data.objects.remove(t, do_unlink=True)
+    ang = math.pi / 2 + ((sum(widths) + track * 3) / r) / 2
+    for ch, wd in zip("QALA", widths):
+        a = ang - (wd / 2) / r
+        text(ch, size, (r * math.cos(a), r * math.sin(a), z), a - math.pi / 2, inkmat, frame, "L_" + ch)
+        text(ch, size, (-r * math.cos(a), -r * math.sin(a), z), a + math.pi / 2, inkmat, frame, "Lb_" + ch)
+        ang -= (wd + track) / r
+    return frame
+
+
+def small_lettering(frame, weight, R, T, ring_r, field_out, inkmat):
+    """The weight either side of the hub, as the bumpers carry it, as bold as the field between the ring and the groove
+    allows (none on the 1.25); QALA round the top and bottom only on the 5, which is the one with room."""
+    z, ext = T - 0.06 + 0.02, 0.035
+    label = f"{weight:g}LB" if R > 4 else f"{weight:g}"
+    lo, hi = ring_r + 0.06, field_out - 0.06
+    probe = text(label, 1.0, (0, 0, z), 0, inkmat, frame, "m", ext)
+    bpy.context.view_layer.update()
+    w1 = probe.dimensions.x
+    bpy.data.objects.remove(probe, do_unlink=True)
+    size = (hi - lo) / w1
+    if size < 0.3:                      # the 1.25's field is too narrow for anything but a dash
+        return
+    cx = (lo + hi) / 2
+    text(label, size, (-cx, 0, z), 0, inkmat, frame, "W_left", ext)
+    text(label, size, (cx, 0, z), math.pi, inkmat, frame, "W_right", ext)
+    if R > 4:
+        r, qs, track = cx, size, 0.10
         widths = []
         for ch in "QALA":
-            t = text(ch, size, (0, 0, z), 0, inkmat, frame, "m")
+            t = text(ch, qs, (0, 0, z), 0, inkmat, frame, "m", ext)
             bpy.context.view_layer.update()
             widths.append(t.dimensions.x)
             bpy.data.objects.remove(t, do_unlink=True)
         ang = math.pi / 2 + ((sum(widths) + track * 3) / r) / 2
         for ch, wd in zip("QALA", widths):
             a = ang - (wd / 2) / r
-            text(ch, size, (r * math.cos(a), r * math.sin(a), z), a - math.pi / 2, inkmat, frame, "L_" + ch)
-            text(ch, size, (-r * math.cos(a), -r * math.sin(a), z), a + math.pi / 2, inkmat, frame, "Lb_" + ch)
+            text(ch, qs, (r * math.cos(a), r * math.sin(a), z), a - math.pi / 2, inkmat, frame, "L_" + ch, ext)
+            text(ch, qs, (-r * math.cos(a), -r * math.sin(a), z), a + math.pi / 2, inkmat, frame, "Lb_" + ch, ext)
             ang -= (wd + track) / r
-    elif lettering:
-        inkmat = principled("InkSmall", (0.93, 0.95, 1.0) if ink == "white" else (0.06, 0.08, 0.13), 0.42)
-        text(f"{weight:g}", min(1.5, R * 0.34), (-(BORE_R + R) / 2 + 0.05, 0, T + 0.0), 0, inkmat, frame, "W_small", 0.03)
-    return frame
 
 
 # ---------------------------------------------------------------------------
@@ -798,8 +859,7 @@ cam = make_camera(AZ, EL, CANVAS / PX_PER_IN)
 back, sleeve, tile = build_bar()
 
 for weight in PLATES:
-    colors = list(COLORS) if PLATES[weight][2] else ["charcoal", "silver"]
-    for color in colors:
+    for color in COLORS:
         fr = build_plate(weight, color)
         render(f"plate_{weight:g}_{color}", [fr], cam)
         delete_tree(fr)
@@ -818,8 +878,7 @@ sc.cycles.samples = SAMPLES
 # nearly face-on plates for the small chips (the same sprite, from the front)
 fcam = make_camera(6.0, 4.0, 19.0)
 for weight in PLATES:
-    colors = list(COLORS) if PLATES[weight][2] else ["charcoal", "silver"]
-    for color in colors:
+    for color in COLORS:
         fr = build_plate(weight, color, lettering=False)
         render(f"face_{weight:g}_{color}", [fr], fcam, size=192)
         delete_tree(fr)
