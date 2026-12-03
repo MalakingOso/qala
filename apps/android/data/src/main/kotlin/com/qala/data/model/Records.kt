@@ -47,6 +47,8 @@ data class LiftSetRecord(
 data class LiftEntryRecord(
     val exerciseId: String,
     val sets: List<LiftSetRecord> = emptyList(),
+    /** `barbell`, `dumbbell`, ...; null when it was not recorded, which reads as the exercise's default equipment. */
+    val equipment: String? = null,
 )
 
 /** A stored session of either kind, tagged on `kind` (`"lift"` or `"run"`). */

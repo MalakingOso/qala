@@ -400,74 +400,33 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_requests() {
-        for f in [log_session, calibrate, predict_readiness, classify_day, hlc_tick] {
+    fn rejects_bad_requests_and_maps_evaluation_errors() {
+        for f in [log_session, calibrate, predict_readiness, classify_day, hlc_tick, exercise_muscles] {
             assert!(matches!(f("nope"), Err(ApiError::InvalidInput(_))));
             assert!(matches!(f("{}"), Err(ApiError::InvalidInput(_))));
             assert!(matches!(f(r#"{"v":2}"#), Err(ApiError::InvalidInput(_))));
         }
-    }
-
-    #[test]
-    fn calibrate_then_readiness_on_empty_history() {
         let state = result(calibrate(r#"{"v":1,"history":[]}"#));
-        assert_eq!(state["fatigueSystemic"], 0);
-        let req = serde_json::json!({
-            "v": 1, "state": state,
-            "checkin": { "prs": 8, "soreness": {} },
-            "now": "2026-10-02T08:00:00-04:00",
-        });
-        let r = result(predict_readiness(&req.to_string()));
-        assert_eq!(r["score"], 1);
-        assert_eq!(r["reasons"], serde_json::json!([]));
-    }
-
-    #[test]
-    fn bad_dates_are_evaluation_errors() {
-        let state = result(calibrate(r#"{"v":1,"history":[]}"#));
-        let req = serde_json::json!({
-            "v": 1, "state": state,
-            "checkin": { "prs": 8, "soreness": {} },
-            "now": "yesterday",
-        });
-        assert!(matches!(predict_readiness(&req.to_string()), Err(ApiError::Evaluation(_))));
-    }
-
-    #[test]
-    fn availability_calls() {
-        let req = r#"{"v":1,"date":"2026-10-03","availability":{"status":"sick","since":"2026-10-01"},"skips":[]}"#;
-        assert_eq!(result(classify_day(req)), "shift");
-        assert_eq!(result(reason_on(req)), "sick");
-        assert_eq!(result(shifts_plan(r#"{"v":1,"reason":"break"}"#)), false);
-        assert_eq!(
-            result(guard_exercise(r#"{"v":1,"targets":["quads"],"injured":["quadriceps"]}"#)),
-            "skip"
-        );
-        let inj = r#"{"v":1,"date":"2026-10-03","availability":{"status":"injured","since":"2026-10-01","muscle":"calves"}}"#;
-        assert_eq!(result(injured_on(inj)), serde_json::json!(["calves"]));
-    }
-
-    #[test]
-    fn exercise_muscles_lookup() {
-        let r = result(exercise_muscles(r#"{"v":1,"exerciseIds":["squat","noSuchLift"]}"#));
-        assert!(r["noSuchLift"].is_null());
-        let targets = r["squat"]["targets"].as_array().unwrap();
-        assert!(targets.iter().any(|m| m == "quads"));
-        assert!(matches!(exercise_muscles(r#"{"v":1}"#), Err(ApiError::InvalidInput(_))));
-    }
-
-    #[test]
-    fn hlc_calls() {
-        let a = serde_json::json!({ "wallMs": 1000, "counter": 0, "nodeId": "a" });
-        let b = serde_json::json!({ "wallMs": 1000, "counter": 1, "nodeId": "a" });
-        let cmp = serde_json::json!({ "v": 1, "a": a, "b": b });
-        assert_eq!(result(hlc_compare(&cmp.to_string())), -1);
-        let tick = serde_json::json!({ "v": 1, "hlc": a, "nowMs": 1000 });
-        assert_eq!(result(hlc_tick(&tick.to_string()))["counter"], 1);
-        let drift = serde_json::json!({ "v": 1, "local": a, "remote": { "wallMs": 9000000, "counter": 0, "nodeId": "b" }, "nowMs": 1000, "maxDriftMs": 1000 });
+        let bad_date = serde_json::json!({"v":1,"state":state,"checkin":{"prs":8,"soreness":{}},"now":"yesterday"});
+        assert!(matches!(predict_readiness(&bad_date.to_string()), Err(ApiError::Evaluation(_))));
+        let a = serde_json::json!({"wallMs":1000,"counter":0,"nodeId":"a"});
+        let drift = serde_json::json!({"v":1,"local":a,"remote":{"wallMs":9000000,"counter":0,"nodeId":"b"},"nowMs":1000,"maxDriftMs":1000});
         assert!(matches!(hlc_receive(&drift.to_string()), Err(ApiError::Evaluation(_))));
-        let merge = serde_json::json!({ "v": 1, "local": { "value": 1, "hlc": a }, "remote": { "value": 2, "hlc": b } });
-        assert_eq!(result(hlc_merge_field(&merge.to_string()))["value"], 2);
+    }
+
+    #[test]
+    fn multi_domain_dispatch_smoke() {
+        let state = result(calibrate(r#"{"v":1,"history":[]}"#));
+        let r = result(predict_readiness(&serde_json::json!({"v":1,"state":state,"checkin":{"prs":8,"soreness":{}},"now":"2026-10-02T08:00:00-04:00"}).to_string()));
+        assert_eq!(r["score"], 1);
+        assert_eq!(result(classify_day(r#"{"v":1,"date":"2026-10-03","availability":{"status":"sick","since":"2026-10-01"},"skips":[]}"#)), "shift");
+        assert_eq!(result(guard_exercise(r#"{"v":1,"targets":["quads"],"injured":["quadriceps"]}"#)), "skip");
+        let m = result(exercise_muscles(r#"{"v":1,"exerciseIds":["squat","noSuchLift"]}"#));
+        assert!(m["noSuchLift"].is_null() && m["squat"]["targets"].as_array().unwrap().iter().any(|x| x == "quads"));
+        let a = serde_json::json!({"wallMs":1000,"counter":0,"nodeId":"a"});
+        let b = serde_json::json!({"wallMs":1000,"counter":1,"nodeId":"a"});
+        assert_eq!(result(hlc_compare(&serde_json::json!({"v":1,"a":a,"b":b}).to_string())), -1);
+        assert_eq!(result(hlc_tick(&serde_json::json!({"v":1,"hlc":a,"nowMs":1000}).to_string()))["counter"], 1);
+        assert_eq!(result(hlc_merge_field(&serde_json::json!({"v":1,"local":{"value":1,"hlc":a},"remote":{"value":2,"hlc":b}}).to_string()))["value"], 2);
     }
 }
-

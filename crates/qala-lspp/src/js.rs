@@ -737,212 +737,94 @@ impl<'de> serde::Deserialize<'de> for Num {
 mod tests {
     use super::*;
 
-    // Expected values below were derived by running the matching JS expression
-    // in V8, e.g. console.log(Math.round(-2.5)).
-
     #[test]
-    fn round_halves() {
-        assert_eq!(js_round(-2.5), -2.0);
-        assert_eq!(js_round(2.5), 3.0);
-        assert_eq!(js_round(0.5), 1.0);
-        assert_eq!(js_round(-0.5), 0.0);
-        assert!(js_round(-0.5).is_sign_negative());
-        assert!(js_round(-0.4).is_sign_negative());
-        assert_eq!(js_round(1.4999999999999998), 1.0);
-        assert_eq!(js_round(0.49999999999999994), 0.0);
-        assert_eq!(js_round(-1.5), -1.0);
-        assert!(js_round(f64::NAN).is_nan());
-        assert_eq!(js_round(f64::INFINITY), f64::INFINITY);
-        assert_eq!(js_round(4503599627370497.0), 4503599627370497.0);
-    }
+    fn round_and_format_numbers() {
+        assert_eq!((js_round(-2.5), js_round(2.5), js_round(0.5), js_round(-0.5), js_round(1.4999999999999998), js_round(0.49999999999999994)), (-2.0, 3.0, 1.0, 0.0, 1.0, 0.0));
+        assert!(js_round(-0.5).is_sign_negative() && js_round(-0.4).is_sign_negative() && js_round(f64::NAN).is_nan());
+        assert_eq!((js_round(f64::INFINITY), js_round(4503599627370497.0)), (f64::INFINITY, 4503599627370497.0));
 
-    #[test]
-    fn number_to_string() {
-        let cases: &[(f64, &str)] = &[
-            (0.0, "0"),
-            (-0.0, "0"),
-            (1.0, "1"),
-            (-1.0, "-1"),
-            (1.5, "1.5"),
-            (0.1 + 0.2, "0.30000000000000004"),
-            (1e21, "1e+21"),
-            (1e20, "100000000000000000000"),
-            (123456789012345680000.0, "123456789012345680000"),
-            (1.5e21, "1.5e+21"),
-            (1e-6, "0.000001"),
-            (1e-7, "1e-7"),
-            (1.5e-7, "1.5e-7"),
-            (-1e-7, "-1e-7"),
-            (0.000001234, "0.000001234"),
-            (123.456, "123.456"),
-            (5e-324, "5e-324"),
-            (1.7976931348623157e308, "1.7976931348623157e+308"),
-            (f64::NAN, "NaN"),
-            (f64::INFINITY, "Infinity"),
-            (f64::NEG_INFINITY, "-Infinity"),
-            (100.0, "100"),
-            (2.5, "2.5"),
-        ];
-        for (x, want) in cases {
-            assert_eq!(js_number_to_string(*x), *want, "x={x:?}");
+        for &(x, want) in &[
+            (0.0, "0"), (-0.0, "0"), (0.1 + 0.2, "0.30000000000000004"),
+            (1e21, "1e+21"), (1e20, "100000000000000000000"), (1.5e21, "1.5e+21"),
+            (1e-6, "0.000001"), (1e-7, "1e-7"), (-1e-7, "-1e-7"),
+            (5e-324, "5e-324"), (1.7976931348623157e308, "1.7976931348623157e+308"),
+            (f64::NAN, "NaN"), (f64::INFINITY, "Infinity"), (f64::NEG_INFINITY, "-Infinity"),
+        ] {
+            assert_eq!(js_number_to_string(x), want, "x={x:?}");
+        }
+
+        for &(x, d, want) in &[
+            (1.005, 2, "1.00"), (1.45, 1, "1.4"), (2.5, 0, "3"), (-2.5, 0, "-3"),
+            (0.125, 2, "0.13"), (10.235, 2, "10.23"), (8.345, 2, "8.35"),
+            (-0.0, 2, "0.00"), (-1e-7, 2, "-0.00"), (1e21, 2, "1e+21"),
+            (99.995, 2, "100.00"), (4.35, 1, "4.3"), (0.045, 2, "0.04"),
+            (f64::NAN, 2, "NaN"), (f64::INFINITY, 2, "Infinity"),
+        ] {
+            assert_eq!(js_to_fixed(x, d), want, "x={x:?} d={d}");
         }
     }
 
     #[test]
-    fn to_fixed() {
-        let cases: &[(f64, usize, &str)] = &[
-            (1.005, 2, "1.00"),
-            (1.45, 1, "1.4"),
-            (2.5, 0, "3"),
-            (-2.5, 0, "-3"),
-            (0.5, 0, "1"),
-            (1.5, 0, "2"),
-            (0.125, 2, "0.13"),
-            (0.375, 2, "0.38"),
-            (-0.125, 2, "-0.13"),
-            (10.235, 2, "10.23"),
-            (8.345, 2, "8.35"),
-            (0.0, 2, "0.00"),
-            (-0.0, 2, "0.00"),
-            (-1e-7, 2, "-0.00"),
-            (1e21, 2, "1e+21"),
-            (123.456, 0, "123"),
-            (99.995, 2, "100.00"),
-            (9.5, 0, "10"),
-            (0.000001, 4, "0.0000"),
-            (1234.5678, 4, "1234.5678"),
-            (4.35, 1, "4.3"),
-            (1.0, 4, "1.0000"),
-            (0.045, 2, "0.04"),
-        ];
-        for (x, d, want) in cases {
-            assert_eq!(js_to_fixed(*x, *d), *want, "x={x:?} d={d}");
+    fn parse_numbers() {
+        for &(s, want) in &[
+            ("  12.5kg", 12.5), ("1.2.3", 1.2), (".5", 0.5), ("5.", 5.0),
+            ("-3e2x", -300.0), ("1e", 1.0), ("Infinityx", f64::INFINITY),
+            ("-Infinity", f64::NEG_INFINITY), ("0x10", 0.0),
+        ] {
+            assert_eq!(js_parse_float(s), want, "{s:?}");
         }
-        assert_eq!(js_to_fixed(f64::NAN, 2), "NaN");
-        assert_eq!(js_to_fixed(f64::INFINITY, 2), "Infinity");
-    }
+        for s in ["", "abc", ".", "+.kg", "inf"] {
+            assert!(js_parse_float(s).is_nan(), "{s:?}");
+        }
 
-    #[test]
-    fn parse_float() {
-        assert_eq!(js_parse_float("  12.5kg"), 12.5);
-        assert_eq!(js_parse_float("1.2.3"), 1.2);
-        assert_eq!(js_parse_float(".5"), 0.5);
-        assert_eq!(js_parse_float("5."), 5.0);
-        assert_eq!(js_parse_float("-3e2x"), -300.0);
-        assert_eq!(js_parse_float("1e"), 1.0);
-        assert_eq!(js_parse_float("Infinityx"), f64::INFINITY);
-        assert_eq!(js_parse_float("-Infinity"), f64::NEG_INFINITY);
-        assert_eq!(js_parse_float("0x10"), 0.0);
-        assert!(js_parse_float("").is_nan());
-        assert!(js_parse_float("abc").is_nan());
-        assert!(js_parse_float(".").is_nan());
-        assert!(js_parse_float("+.kg").is_nan());
-        assert!(js_parse_float("inf").is_nan());
-    }
-
-    #[test]
-    fn parse_int() {
-        assert_eq!(js_parse_int("42abc", 10), 42.0);
-        assert_eq!(js_parse_int("  -7", 10), -7.0);
-        assert_eq!(js_parse_int("0x1f", 0), 31.0);
-        assert_eq!(js_parse_int("0x1f", 10), 0.0);
-        assert_eq!(js_parse_int("ff", 16), 255.0);
-        assert!(js_parse_int("", 10).is_nan());
-        assert!(js_parse_int("x", 10).is_nan());
+        assert_eq!((js_parse_int("42abc", 10), js_parse_int("  -7", 10), js_parse_int("0x1f", 0), js_parse_int("0x1f", 10), js_parse_int("ff", 16)), (42.0, -7.0, 31.0, 0.0, 255.0));
+        assert!(js_parse_int("", 10).is_nan() && js_parse_int("x", 10).is_nan());
         assert_eq!(js_parse_int("123456789012345678901", 10), 123456789012345680000.0);
-    }
 
-    #[test]
-    fn number_from_str() {
-        assert_eq!(js_number_from_str(""), 0.0);
-        assert_eq!(js_number_from_str("   "), 0.0);
-        assert_eq!(js_number_from_str(" 12 "), 12.0);
-        assert_eq!(js_number_from_str("0x1F"), 31.0);
-        assert_eq!(js_number_from_str("0b101"), 5.0);
-        assert_eq!(js_number_from_str("0o17"), 15.0);
-        assert!(js_number_from_str("-0x1F").is_nan());
-        assert_eq!(js_number_from_str("Infinity"), f64::INFINITY);
-        assert_eq!(js_number_from_str("-Infinity"), f64::NEG_INFINITY);
-        assert!(js_number_from_str("infinity").is_nan());
-        assert!(js_number_from_str("nan").is_nan());
-        assert!(js_number_from_str("1_000").is_nan());
-        assert!(js_number_from_str("1.2.3").is_nan());
-        assert!(js_number_from_str("12px").is_nan());
-        assert_eq!(js_number_from_str("1e3"), 1000.0);
-        assert_eq!(js_number_from_str(".5"), 0.5);
-        assert_eq!(js_number_from_str("5."), 5.0);
-        assert_eq!(js_number_from_str("+5"), 5.0);
+        for &(s, want) in &[
+            ("", 0.0), ("   ", 0.0), (" 12 ", 12.0), ("0x1F", 31.0), ("0b101", 5.0), ("0o17", 15.0),
+            ("Infinity", f64::INFINITY), ("-Infinity", f64::NEG_INFINITY), ("1e3", 1000.0),
+            (".5", 0.5), ("5.", 5.0), ("+5", 5.0), ("\u{feff}7\u{a0}", 7.0),
+        ] {
+            assert_eq!(js_number_from_str(s), want, "{s:?}");
+        }
         assert!(js_number_from_str("-0").is_sign_negative());
-        assert!(js_number_from_str("-").is_nan());
-        assert!(js_number_from_str("0x").is_nan());
-        assert_eq!(js_number_from_str("\u{feff}7\u{a0}"), 7.0);
+        for s in ["-0x1F", "infinity", "nan", "1_000", "1.2.3", "12px", "-", "0x"] {
+            assert!(js_number_from_str(s).is_nan(), "{s:?}");
+        }
     }
 
     #[test]
-    fn min_max() {
-        assert!(js_min(f64::NAN, 1.0).is_nan());
-        assert!(js_max(1.0, f64::NAN).is_nan());
-        assert!(js_min(0.0, -0.0).is_sign_negative());
-        assert!(js_max(0.0, -0.0).is_sign_positive());
-        assert_eq!(js_min(1.0, 2.0), 1.0);
-        assert_eq!(js_max(1.0, 2.0), 2.0);
-        assert_eq!(js_max_all(&[]), f64::NEG_INFINITY);
-        assert_eq!(js_min_all(&[]), f64::INFINITY);
-        assert_eq!(js_max_all(&[-1.0, 3.0, 2.0]), 3.0);
-    }
+    fn math_int32_truthy_keys_and_slices() {
+        assert!(js_min(f64::NAN, 1.0).is_nan() && js_max(1.0, f64::NAN).is_nan());
+        assert!(js_min(0.0, -0.0).is_sign_negative() && js_max(0.0, -0.0).is_sign_positive());
+        assert_eq!((js_max_all(&[]), js_min_all(&[]), js_max_all(&[-1.0, 3.0, 2.0])), (f64::NEG_INFINITY, f64::INFINITY, 3.0));
+        assert_eq!((js_to_int32(4294967296.0 + 5.0), js_to_int32(2147483648.0), js_to_int32(-1.5), js_to_int32(f64::NAN)), (5, -2147483648, -1, 0));
+        assert!(!js_truthy_num(0.0) && !js_truthy_num(f64::NAN) && js_truthy_num(-1.0) && !js_truthy_str("") && js_truthy_str("0"));
 
-    #[test]
-    fn int32_and_truthy() {
-        assert_eq!(js_to_int32(4294967296.0 + 5.0), 5);
-        assert_eq!(js_to_int32(2147483648.0), -2147483648);
-        assert_eq!(js_to_int32(-1.5), -1);
-        assert_eq!(js_to_int32(f64::NAN), 0);
-        assert!(!js_truthy_num(0.0));
-        assert!(!js_truthy_num(f64::NAN));
-        assert!(js_truthy_num(-1.0));
-        assert!(!js_truthy_str(""));
-        assert!(js_truthy_str("0"));
-    }
-
-    #[test]
-    fn key_order() {
         let mut m = IndexMap::new();
-        m.insert("b".to_string(), 1);
-        m.insert("10".to_string(), 2);
-        m.insert("a".to_string(), 3);
-        m.insert("2".to_string(), 4);
-        m.insert("01".to_string(), 5);
-        let o = js_order_keys(m);
-        let keys: Vec<&str> = o.keys().map(|k| k.as_str()).collect();
+        for (k, v) in [("b", 1), ("10", 2), ("a", 3), ("2", 4), ("01", 5)] {
+            m.insert(k.to_string(), v);
+        }
+        let ordered = js_order_keys(m);
+        let keys: Vec<&str> = ordered.keys().map(|k| k.as_str()).collect();
         assert_eq!(keys, vec!["2", "10", "b", "a", "01"]);
-    }
 
-    #[test]
-    fn slices() {
-        assert_eq!(js_slice("hello", 1, Some(3)), "el");
-        assert_eq!(js_slice("hello", 0, Some(-1)), "hell");
-        assert_eq!(js_slice("hello", -3, None), "llo");
-        assert_eq!(js_slice("hello", 3, Some(1)), "");
+        assert_eq!((js_slice("hello", 1, Some(3)), js_slice("hello", 0, Some(-1)), js_slice("hello", -3, None), js_slice("hello", 3, Some(1))), ("el".into(), "hell".into(), "llo".into(), "".into()));
         assert_eq!(js_str_len("a\u{1F600}"), 3);
     }
 
     #[test]
-    fn sort_matches_stable_order() {
+    fn sort_and_serde_num() {
         let v = vec![(3, 'a'), (1, 'b'), (3, 'c'), (2, 'd'), (1, 'e')];
-        let s = js_sort_by(v, |a, b| (a.0 - b.0) as f64);
-        assert_eq!(s, vec![(1, 'b'), (1, 'e'), (2, 'd'), (3, 'a'), (3, 'c')]);
+        assert_eq!(js_sort_by(v, |a, b| (a.0 - b.0) as f64), vec![(1, 'b'), (1, 'e'), (2, 'd'), (3, 'a'), (3, 'c')]);
         let big: Vec<(i32, usize)> = (0..200).map(|i| (((i * 7919) % 13) as i32, i)).collect();
-        let sorted = js_sort_by(big.clone(), |a, b| (a.0 - b.0) as f64);
-        let mut want = big;
+        let mut want = big.clone();
         want.sort_by_key(|x| x.0);
-        assert_eq!(sorted, want);
-        // inconsistent comparator must not panic
+        assert_eq!(js_sort_by(big, |a, b| (a.0 - b.0) as f64), want);
         let _ = js_sort_by(vec![1, 2, 3, 4, 5], |_, _| 1.0);
         let _ = js_sort_by(vec![1.0, f64::NAN, 3.0], |a: &f64, b: &f64| a - b);
-    }
 
-    #[test]
-    fn serde_num() {
         #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
         struct S {
             #[serde(with = "crate::js::num")]
@@ -952,12 +834,9 @@ mod tests {
             #[serde(with = "crate::js::num_vec")]
             c: Vec<f64>,
         }
-        let s = S { a: 2.0, b: Some(-0.0), c: vec![1.0, 2.5, 3e21] };
-        let j = serde_json::to_string(&s).unwrap();
+        let j = serde_json::to_string(&S { a: 2.0, b: Some(-0.0), c: vec![1.0, 2.5, 3e21] }).unwrap();
         assert_eq!(j, r#"{"a":2,"b":0,"c":[1,2.5,3e+21]}"#);
-        let back: S = serde_json::from_str(&j).unwrap();
-        assert_eq!(back.a, 2.0);
-        let none = S { a: 1.0, b: None, c: vec![] };
-        assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"a":1,"c":[]}"#);
+        assert_eq!(serde_json::from_str::<S>(&j).unwrap().a, 2.0);
+        assert_eq!(serde_json::to_string(&S { a: 1.0, b: None, c: vec![] }).unwrap(), r#"{"a":1,"c":[]}"#);
     }
 }

@@ -36,11 +36,14 @@ fun flowNodes(state: WorkoutState, hourglass: Boolean): List<FlowNode> = buildLi
                     ex.complete -> StageDotState.Done
                     else -> StageDotState.Later
                 },
-                description = "${ex.name}, ${ex.doneCount} of ${ex.setCount} sets done",
+                description = state.partnerOf(i)?.let { "${ex.name}, superset with ${it.name}, ${ex.doneCount} of ${ex.setCount} rounds done" }
+                    ?: "${ex.name}, ${ex.doneCount} of ${ex.setCount} sets done",
                 text = "${i + 1}",
                 icon = if (current && hourglass) QalaIcons.Hourglass else null,
                 label = if (current || ex.complete) null else shortName(ex.name),
+                joinNext = ex.superset != null && state.exercises.getOrNull(i + 1)?.superset == ex.superset,
             ),
         )
     }
 }
+

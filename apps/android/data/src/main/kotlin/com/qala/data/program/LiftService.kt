@@ -1,11 +1,16 @@
 package com.qala.data.program
 
+import com.qala.data.core.CatalogExercise
 import com.qala.data.core.ExerciseMuscles
+import com.qala.data.core.changeExerciseName
 import com.qala.data.core.QalaCore
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.ProgramEntity
 import com.qala.data.model.WeightUnit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.qala.data.repo.NewLiftSession
 import com.qala.data.repo.ProgramAdvance
 import com.qala.data.repo.ProgramRepository
@@ -30,7 +35,7 @@ class PlannedDay(
     val exerciseData: JsonObject,
     /** Engine muscle ids by exercise id; null for an id the core does not know. */
     val muscles: Map<String, ExerciseMuscles?>,
-    /** The working sets of the most recent session with each exercise, by exercise id; absent when never lifted. */
+    /** The working sets of the most recent session with each exercise, by [liftKey] (id and equipment); absent when never lifted. */
     val lastTime: Map<String, List<LastSet>>,
 )
 
@@ -42,6 +47,10 @@ class LiftedExercise(
     val planned: List<PlannedSet>,
     /** One per prescribed set; null for a set that was not done. */
     val sets: List<LoggedSet?>,
+    /** Added by the lifter on the day, not part of the program: it is saved with the session but the finish-day scripts never see it. */
+    val added: Boolean = false,
+    /** `barbell`, `dumbbell`, ...; null when the entry does not say. It files the session's sets under that lift, not under its namesake. */
+    val equipment: String? = null,
 )
 
 /** A workout to save. [sessionId] is minted when the workout opens, so saving it twice rewrites one session. */
@@ -68,13 +77,37 @@ fun LiftedSession.toNewLiftSession(unit: WeightUnit): NewLiftSession = NewLiftSe
     programDayIndex = day,
     entries = exercises
         .filter { ex -> ex.sets.any { it != null } }
-        .map { liftEntryRecord(it.exerciseId, it.planned, it.sets, unit) },
+        .map { liftEntryRecord(it.exerciseId, it.planned, it.sets, unit, it.equipment) },
     minutes = Math.round((finishedAtMs - startedAtMs).coerceAtLeast(0) / 60_000.0).toDouble(),
     id = sessionId,
     warmupSec = warmupSec,
     liftSec = liftSec,
     restSec = restSec,
 )
+
+/** The outcome of renaming a lift across the plan: it is [Swapped] and the program stored, or [Refused] with the reason to show and nothing written. */
+sealed interface PlanSwap {
+    data object Swapped : PlanSwap
+
+    data class Refused(val reason: String) : PlanSwap
+}
+
+/** A lift to name in a plan: a library exercise on one piece of equipment, with the display names that put it in text. */
+class PlanLift(val exercise: CatalogExercise, val equipment: String?, private val equipmentNames: Map<String, String>) {
+    /** The lift's key in LS++'s `exerciseData` and in the history lookups. */
+    val key: String get() = liftKey(exercise.id, equipment ?: exercise.defaultEquipment)
+
+    /** The name as a plan line writes it: bare for the exercise's usual equipment, else with the equipment after a comma ("Bench Press, Dumbbell"). */
+    val written: String
+        get() = if (equipment == null || equipment == exercise.defaultEquipment) exercise.name else "${exercise.name}, ${equipmentNames[equipment] ?: equipment}"
+
+    /** Every way a plan can write this lift: the bare name only when the equipment is the usual one, and always the name with its equipment. */
+    val forms: Set<String>
+        get() = buildSet {
+            if (equipment == null || equipment == exercise.defaultEquipment) add(exercise.name)
+            (equipment ?: exercise.defaultEquipment)?.let { add("${exercise.name}, ${equipmentNames[it] ?: it}") }
+        }
+}
 
 /** What a finish did. [errors] is what the finish-day scripts said went wrong; the program is then left as it was. */
 data class FinishOutcome(
@@ -139,7 +172,7 @@ class LiftService(
             mainLifts = l.mainLifts,
             exerciseData = l.exerciseData,
             muscles = muscles,
-            lastTime = ids.distinct().mapNotNull { id -> lastTime(history, id)?.let { id to it } }.toMap(),
+            lastTime = plan.exercises.map { it.oneRepMaxKey }.distinct().mapNotNull { k -> lastTime(history, k)?.let { k to it } }.toMap(),
         )
     }
 
@@ -171,7 +204,7 @@ class LiftService(
         if (l != null && lifted.programId != null && l.program.id == lifted.programId) {
             try {
                 val entries = lifted.exercises
-                    .filter { ex -> ex.sets.any { it != null } }
+                    .filter { ex -> !ex.added && ex.sets.any { it != null } }
                     .map { completeEntry(it.entry, it.sets, l.unit) }
                 val fd = engine.finishDay(l.evaluated, lifted.day, entries)
                 errors += fd.errors
@@ -191,10 +224,59 @@ class LiftService(
         FinishOutcome(id, saved = true, advanced = advance != null, nextDay = nextDay, errors = errors)
     }
 
-    private fun lastTime(history: List<LiftSessionWithEntries>, exerciseId: String): List<LastSet>? {
+    /**
+     * Swaps [from] for [to] in every line of the active program that names it (S61): the text is rewritten by LS++'s own rename, so the lift's
+     * progress script stays attached to the new name, and, when [fiveRepWeight] is given, the new lift's 1RM is set so that weight is what it
+     * starts from. Nothing is written unless the renamed program evaluates without new errors, no longer uses [from] and uses [to]; [to] must
+     * not already be somewhere in the plan, or two lifts would merge into one and share its progress. Returns what was done.
+     */
+    suspend fun swapInPlan(from: PlanLift, to: PlanLift, fiveRepWeight: Double?): PlanSwap = withContext(env.work) {
+        val l = load() ?: return@withContext PlanSwap.Refused("There is no program to change.")
+        if (from.key == to.key) return@withContext PlanSwap.Refused("That is the same lift.")
+        fun keysOf(p: EvaluatedProgram) = (1..p.dayCount).flatMap { d -> engine.usedExercises(p, d) }.map { liftKey(it.exerciseId, it.equipment) }.toSet()
+        val before = keysOf(l.evaluated)
+        if (from.key !in before) return@withContext PlanSwap.Refused("${from.exercise.name} is not in this plan.")
+        if (to.key in before) return@withContext PlanSwap.Refused("${to.exercise.name} is already in this plan. Swapping would merge the two.")
+        // A line may carry a label ("Supinated Row: Bent Over Row, Barbell"), which is part of what the rename matches, so each written name is renamed as it stands.
+        val written = l.program.text.lineSequence().map { it.substringBefore('/').trim() }
+            .filter { it.substringAfter(':').trim() in from.forms }.toSet()
+        if (written.isEmpty()) return@withContext PlanSwap.Refused("${from.exercise.name} is not written in this plan's text.")
+        var text = l.program.text
+        for (name in written) {
+            val target = if (':' in name) name.substringBefore(':') + ": " + to.written else to.written
+            text = QalaCore.changeExerciseName(text, name, target, l.evaluated.settings)
+        }
+        if (text == l.program.text) return@withContext PlanSwap.Refused("The plan was not changed.")
+        val after = try {
+            engine.evaluate(text, l.program.name, l.unit, l.exerciseData)
+        } catch (e: QalaException) {
+            return@withContext PlanSwap.Refused("The renamed plan does not work: ${e.message}")
+        }
+        fun errorCount(p: EvaluatedProgram) = (p.program["errors"] as? JsonArray)?.size ?: 0
+        if (errorCount(after) > errorCount(l.evaluated)) return@withContext PlanSwap.Refused("The renamed plan has errors, so nothing was changed.")
+        val used = keysOf(after)
+        if (from.key in used || to.key !in used) return@withContext PlanSwap.Refused("Some lines could not be renamed, so nothing was changed.")
+        val data = fiveRepWeight?.let { w ->
+            val rm1 = buildJsonObject {
+                // Rounded up, as the starting-weights step does: LS++ rounds a prescribed weight down to the plates.
+                put("value", Math.ceil(w / Builtins.FiveRepShare * 100) / 100.0)
+                put("unit", l.unit.name.lowercase())
+            }
+            val entry = l.exerciseData[to.key] as? JsonObject ?: JsonObject(emptyMap())
+            JsonObject(l.exerciseData + (to.key to JsonObject(entry + ("rm1" to rm1))))
+        }
+        programs.swapExercise(l.program.id, text, data)
+        PlanSwap.Swapped
+    }
+
+    /** The sets of the last session with this lift, null when it was never lifted: where an added or swapped-in exercise starts. */
+    suspend fun lastSets(exerciseId: String, equipment: String?): List<LastSet>? =
+        withContext(env.work) { lastTime(sessions.liftSessions.first(), liftKey(exerciseId, equipment)) }
+
+    private fun lastTime(history: List<LiftSessionWithEntries>, key: String): List<LastSet>? {
         for (s in history.asReversed()) {
             if (s.session.stub) continue
-            val entry = s.entries.sortedBy { it.entry.position }.firstOrNull { it.entry.exerciseId == exerciseId } ?: continue
+            val entry = s.entries.sortedBy { it.entry.position }.firstOrNull { it.entry.liftKey() == key } ?: continue
             val sets = entry.sets.filter { it.completed && !it.warmup }.sortedBy { it.position }
             if (sets.isNotEmpty()) return sets.map { LastSet(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, it.reps) }
         }

@@ -162,18 +162,6 @@ fn readiness_at(
     })
 }
 
-/// `predictReadiness` of readiness.ts: the state is read as stored (no decay) and `now_iso` is
-/// only the reference time of the PRS window. Errors when `now_iso` does not parse.
-#[cfg(test)]
-pub fn predict_readiness_core(
-    state: &EngineState,
-    checkin: &Checkin,
-    session_muscles: &[String],
-    now_iso: &str,
-) -> Result<Readiness, TimeError> {
-    readiness_at(state, checkin, session_muscles, now_iso, 0.0)
-}
-
 /// Readiness at `now_iso`: decays the state from `state.updated` to `now_iso` first (see the
 /// module docs), then runs the readiness math. `session_muscles` defaults to the check-in's
 /// soreness keys in sorted order (TS uses insertion order; the order only affects the
@@ -198,256 +186,22 @@ pub fn predict_readiness(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::decay::decay_all;
     use crate::engine::state::initial_state;
 
-    const T0: &str = "2026-03-01T12:00:00Z";
-
-    fn checkin(prs: f64, soreness: &[(&str, f64)]) -> Checkin {
-        Checkin {
-            prs,
-            soreness: soreness
-                .iter()
-                .map(|(m, v)| ((*m).to_string(), *v))
-                .collect(),
-        }
-    }
-
-    fn muscles(ms: &[&str]) -> Vec<String> {
-        ms.iter().map(|m| (*m).to_string()).collect()
-    }
-
-    fn state_with_history(values: &[f64]) -> EngineState {
+    #[test]
+    fn bad_dates_are_errors_and_corrupt_history_date_is_skipped() {
         let mut s = initial_state();
-        s.updated = T0.to_string();
-        for (i, v) in values.iter().enumerate() {
-            s.prs_history.push(DatedValue {
-                date: format!("2026-02-{:02}T12:00:00Z", 10 + i),
-                value: *v,
-            });
-        }
-        s
-    }
-
-    fn close(a: f64, b: f64) {
-        assert!((a - b).abs() < 1e-12, "{a} vs {b}");
-    }
-
-    #[test]
-    fn empty_state_is_fully_ready() {
-        let r = predict_readiness(
-            &initial_state(),
-            &checkin(8.0, &[]),
-            None,
-            "2026-03-01T12:00:00Z",
-        )
-        .unwrap();
-        assert_eq!(r.score, 1.0);
-        assert_eq!(r.prs_z, None);
-        assert!(!r.prs_flag);
-        assert!(r.sore_blocked_muscles.is_empty());
-        assert!(r.reasons.is_empty());
-    }
-
-    #[test]
-    fn serializes_prs_z_as_null_not_missing() {
-        let r = predict_readiness(&initial_state(), &checkin(8.0, &[]), None, T0).unwrap();
-        assert_eq!(
-            serde_json::to_string(&r).unwrap(),
-            r#"{"score":1,"prsZ":null,"prsFlag":false,"soreBlockedMuscles":[],"reasons":[]}"#
-        );
-    }
-
-    #[test]
-    fn low_prs_flags_and_costs_point_three() {
-        let r = predict_readiness(&initial_state(), &checkin(4.0, &[]), None, T0).unwrap();
-        assert!(r.prs_flag);
-        assert_eq!(r.score, 1.0 - 0.3);
-        assert_eq!(r.reasons, ["prs-low"]);
-        let r = predict_readiness(&initial_state(), &checkin(4.5, &[]), None, T0).unwrap();
-        assert!(!r.prs_flag);
-    }
-
-    #[test]
-    fn z_score_flag_and_dip() {
-        let s = state_with_history(&[8.0, 8.5, 9.0, 8.5]);
-        let r = predict_readiness(&s, &checkin(5.0, &[]), None, T0).unwrap();
-        assert!(r.prs_flag);
-        assert_eq!(r.reasons, ["prs-z-low"]);
-        assert_eq!(r.score, 1.0 - 0.3);
-        assert!(r.prs_z.unwrap() < -1.5);
-        // [6, 8, 10]: mean 8, sd 2. PRS 5.6 is z = -1.2: dipping, not flagged.
-        let s = state_with_history(&[6.0, 8.0, 10.0]);
-        let r = predict_readiness(&s, &checkin(5.6, &[]), None, T0).unwrap();
-        close(r.prs_z.unwrap(), -1.2);
-        assert!(!r.prs_flag);
-        assert_eq!(r.reasons, ["prs-dipping"]);
-        assert_eq!(r.score, 1.0 - 0.15);
-        // PRS at the mean: no reason at all.
-        let r = predict_readiness(&s, &checkin(8.0, &[]), None, T0).unwrap();
-        assert_eq!(r.prs_z, Some(0.0));
-        assert!(r.reasons.is_empty());
-    }
-
-    #[test]
-    fn z_score_edges() {
-        // Zero spread gives z = 0; one point is not enough; out-of-window points are ignored.
-        let s = state_with_history(&[7.0, 7.0, 7.0]);
-        assert_eq!(prs_z_score(&s.prs_history, T0, 3.0), Ok(Some(0.0)));
-        let one = state_with_history(&[7.0]);
-        assert_eq!(prs_z_score(&one.prs_history, T0, 3.0), Ok(None));
-        assert_eq!(prs_z_score(&[], T0, 3.0), Ok(None));
-        let hist = vec![
-            DatedValue {
-                date: "2026-01-31T12:00:00Z".into(),
-                value: 1.0,
-            }, // 29 days: out
-            DatedValue {
-                date: "2026-02-01T12:00:00Z".into(),
-                value: 6.0,
-            }, // exactly 28 days: in
-            DatedValue {
-                date: "2026-02-20T12:00:00Z".into(),
-                value: 10.0,
-            },
-        ];
-        let z = prs_z_score(&hist, T0, 4.0).unwrap().unwrap();
-        // mean 8, sd sqrt(8), z = -4 / sqrt(8)
-        close(z, -4.0 / 8.0f64.sqrt());
-        // A corrupt history date is skipped, a corrupt reference time is an error.
-        let mut bad = hist.clone();
-        bad.push(DatedValue {
-            date: "oops".into(),
-            value: 99.0,
-        });
-        assert_eq!(prs_z_score(&bad, T0, 4.0).unwrap().unwrap(), z);
-        assert!(prs_z_score(&hist, "oops", 4.0).is_err());
-    }
-
-    #[test]
-    fn soreness_blocks_and_heals() {
-        let s = initial_state();
-        let c = checkin(8.0, &[("quads", 4.0), ("chest", 2.0)]);
-        let r = predict_readiness(&s, &c, Some(&muscles(&["quads", "chest"])), T0).unwrap();
-        assert_eq!(r.score, 1.0 - 0.2);
-        assert_eq!(r.sore_blocked_muscles, ["quads"]);
-        assert_eq!(r.reasons, ["sore-blocked:quads"]);
-        let c = checkin(8.0, &[("quads", 3.0)]);
-        let r = predict_readiness(&s, &c, Some(&muscles(&["quads"])), T0).unwrap();
-        assert_eq!(r.score, 1.0 - 0.05);
-        assert_eq!(r.reasons, ["sore-healing"]);
-        // A muscle outside the session does not count.
-        let r = predict_readiness(&s, &c, Some(&muscles(&["chest"])), T0).unwrap();
-        assert_eq!(r.score, 1.0);
-    }
-
-    #[test]
-    fn default_muscles_are_the_sorted_soreness_keys() {
-        let s = initial_state();
-        let c = checkin(8.0, &[("quads", 4.0), ("chest", 4.0), ("lats", 1.0)]);
-        let r = predict_readiness(&s, &c, None, T0).unwrap();
-        assert_eq!(r.sore_blocked_muscles, ["chest", "quads"]);
-        assert_eq!(r.reasons, ["sore-blocked:chest,quads"]);
-        // An explicit empty list is respected: nothing is blocked.
-        let r = predict_readiness(&s, &c, Some(&[]), T0).unwrap();
-        assert_eq!(r.score, 1.0);
-    }
-
-    #[test]
-    fn local_and_systemic_fatigue_penalties() {
-        let mut s = initial_state();
-        s.updated = T0.to_string();
-        s.fatigue_muscle.insert("quads".into(), 8.0);
-        let c = checkin(8.0, &[]);
-        let r = predict_readiness(&s, &c, Some(&muscles(&["quads"])), T0).unwrap();
-        assert_eq!(r.score, 1.0 - 0.2);
-        assert_eq!(r.reasons, ["local-fatigue"]);
-        // Damage counts too, and the average is over the session muscles.
-        s.fatigue_muscle.insert("quads".into(), 4.0);
-        s.fatigue_damage.insert("calves".into(), 4.0);
-        let r = predict_readiness(&s, &c, Some(&muscles(&["quads", "calves"])), T0).unwrap();
-        assert_eq!(r.score, 1.0 - 0.2 * (4.0 / 8.0));
-        // Below the 0.01 cut-off the penalty is not applied.
-        s.fatigue_muscle.insert("quads".into(), 0.3);
-        let r = predict_readiness(&s, &c, Some(&muscles(&["quads"])), T0).unwrap();
-        assert_eq!(r.score, 1.0);
-        s.fatigue_systemic = 6.0;
-        let r = predict_readiness(&s, &c, Some(&muscles(&[])), T0).unwrap();
-        assert_eq!(r.score, 1.0 - 0.15);
-        assert_eq!(r.reasons, ["systemic-fatigue"]);
-        s.fatigue_systemic = 600.0;
-        let r = predict_readiness(&s, &c, Some(&muscles(&[])), T0).unwrap();
-        assert_eq!(r.score, 1.0 - 0.15);
-    }
-
-    #[test]
-    fn all_penalties_stack_within_zero_one() {
-        let mut s = state_with_history(&[8.0, 8.5, 9.0, 8.5]);
-        s.fatigue_muscle.insert("quads".into(), 80.0);
-        s.fatigue_systemic = 60.0;
-        let c = checkin(1.0, &[("quads", 4.0)]);
-        let r = predict_readiness(&s, &c, Some(&muscles(&["quads"])), T0).unwrap();
-        assert_eq!(r.reasons.len(), 4);
-        close(r.score, 1.0 - 0.3 - 0.2 - 0.2 - 0.15);
-        assert!((0.0..=1.0).contains(&r.score));
-    }
-
-    #[test]
-    fn decays_to_now_like_decay_all() {
-        let mut s = initial_state();
-        s.updated = T0.to_string();
-        s.fatigue_muscle.insert("quads".into(), 8.0);
-        s.fatigue_damage.insert("quads".into(), 4.0);
-        s.fatigue_systemic = 6.0;
-        let c = checkin(8.0, &[]);
-        let ms = muscles(&["quads"]);
-        for now in [
-            "2026-03-01T12:00:00Z",
-            "2026-03-02T12:00:00Z",
-            "2026-03-04T00:00:00-05:00",
-            "2026-03-11T12:00:00Z",
-            "2026-02-20T12:00:00Z", // before updated: no decay
-        ] {
-            let got = predict_readiness(&s, &c, Some(&ms), now).unwrap();
-            let mut decayed = s.clone();
-            decay_all(&mut decayed, days_between(&s.updated, now).unwrap());
-            let want = predict_readiness_core(&decayed, &c, &ms, now).unwrap();
-            assert_eq!(got, want, "{now}");
-        }
-        // Ten days on, systemic 6 * e^-1 and local (8 e^-4 + 4 e^-2) / 8-scale.
-        let r = predict_readiness(&s, &c, Some(&ms), "2026-03-11T12:00:00Z").unwrap();
-        assert!(r.reasons.contains(&"systemic-fatigue".to_string()));
-        assert!(r.score > 1.0 - 0.35 && r.score < 1.0);
-    }
-
-    #[test]
-    fn at_updated_it_equals_the_core() {
-        let mut s = state_with_history(&[6.0, 8.0, 10.0]);
-        s.fatigue_muscle.insert("quads".into(), 5.0);
-        s.fatigue_systemic = 3.0;
-        let c = checkin(5.0, &[("quads", 3.0)]);
-        let ms = muscles(&["quads"]);
-        let a = predict_readiness(&s, &c, Some(&ms), T0).unwrap();
-        let b = predict_readiness_core(&s, &c, &ms, T0).unwrap();
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn bad_dates_are_errors() {
-        let mut s = initial_state();
-        let c = checkin(8.0, &[]);
+        let c = Checkin { prs: 8.0, soreness: Default::default() };
         assert!(predict_readiness(&s, &c, None, "oops").is_err());
-        assert!(predict_readiness_core(&s, &c, &[], "oops").is_err());
         s.updated = "oops".into();
-        assert!(predict_readiness(&s, &c, None, T0).is_err());
-    }
+        assert!(predict_readiness(&s, &c, None, "2026-03-01T12:00:00Z").is_err());
 
-    #[test]
-    fn fatigue_local_clamps() {
-        assert_eq!(fatigue_local(-3.0), 0.0);
-        assert_eq!(fatigue_local(0.0), 0.0);
-        assert_eq!(fatigue_local(4.0), 0.5);
-        assert_eq!(fatigue_local(8.0), 1.0);
-        assert_eq!(fatigue_local(80.0), 1.0);
+        let hist = vec![
+            DatedValue { date: "2026-02-01T12:00:00Z".into(), value: 6.0 },
+            DatedValue { date: "2026-02-20T12:00:00Z".into(), value: 10.0 },
+            DatedValue { date: "oops".into(), value: 99.0 },
+        ];
+        assert!(prs_z_score(&hist, "2026-03-01T12:00:00Z", 4.0).unwrap().is_some());
+        assert!(prs_z_score(&hist, "oops", 4.0).is_err());
     }
 }

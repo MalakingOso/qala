@@ -9,11 +9,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -59,6 +62,7 @@ import com.qala.data.core.PlateEntry
 import com.qala.data.model.GymSettings
 import com.qala.app.skip.skipIcon
 import com.qala.app.today.CtaIcon
+import com.qala.app.exercise.ExerciseRef
 import com.qala.app.today.Destination
 import com.qala.app.today.TodayLoad
 import com.qala.data.IsoTime
@@ -108,12 +112,13 @@ fun PlanScreen(
     scroll: ScrollState,
     onGo: (Destination) -> Unit,
     onChangePlan: () -> Unit,
+    onExercise: (ExerciseRef) -> Unit = {},
 ) {
     val input = snapshot.input
     when {
         snapshot.error != null -> PlanShell(scroll, "Plan could not be worked out.", snapshot.error)
         !snapshot.loaded || input == null -> PlanShell(scroll, "Getting your plan ready.", null)
-        else -> PlanContent(snapshot, today, scroll, onGo, onChangePlan)
+        else -> PlanContent(snapshot, today, scroll, onGo, onChangePlan, onExercise)
     }
 }
 
@@ -131,7 +136,7 @@ private const val WeekSwipeDp = 48f
 private val BodyStyle = QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp)
 
 @Composable
-private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: ScrollState, onGo: (Destination) -> Unit, onChangePlan: () -> Unit) {
+private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: ScrollState, onGo: (Destination) -> Unit, onChangePlan: () -> Unit, onExercise: (ExerciseRef) -> Unit) {
     val container = LocalAppContainer.current
     val input = snapshot.input!!
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
@@ -162,6 +167,8 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
     // No program: the empty week gives way to the way out of it. A run plan still has days worth showing under it.
     val hasProgram = data.programName != null
     val showWeek = hasProgram || snapshot.hasRunPlan
+    var addSheet by remember { mutableStateOf(AddSheet.None) }
+    Box(Modifier.fillMaxSize()) {
     SheetPage(
         scroll,
         head = {
@@ -228,7 +235,8 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
             }
         }
         if (showWeek) {
-            DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo)
+            DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise)
+            model.addDate?.let { date -> AddToDayButtons(date == snapshot.date, data.dayCount, onSheet = { addSheet = it }, onGo = onGo) }
             Group(model.summary.title) {
                 GroupRow(last = true) {
                     Column {
@@ -238,6 +246,8 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
                 }
             }
         }
+    }
+    model.addDate?.let { date -> AddToDaySheets(addSheet, date, snapshot.date, data.dayCount, data.unit, onClose = { addSheet = AddSheet.None }, onGo = onGo) }
     }
 }
 
@@ -341,7 +351,7 @@ private fun CtaIcon.vector() = when (this) {
 
 /** The selected day on a sheet card. Today's eyebrow is ember, and its button is the one ember fill on the screen. */
 @Composable
-private fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destination) -> Unit) {
+private fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destination) -> Unit, onExercise: (ExerciseRef) -> Unit) {
     val c = Qala.colors
     SheetCard {
         GroupLabel(card.eyebrow, color = if (card.hero) c.accent else c.fgMuted)
@@ -382,7 +392,7 @@ private fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destin
                 card.views.forEach { view -> ChoiceChip(view.label, view == card.view, onClick = { onPick(view) }, Modifier.weight(1f)) }
             }
         }
-        if (card.exercises.isNotEmpty()) ExerciseList(card)
+        if (card.exercises.isNotEmpty()) ExerciseList(card, onExercise)
         card.run?.let { run ->
             Row(
                 // The last exercise row has its own bottom padding, so the rule sits right under it.
@@ -411,7 +421,7 @@ private fun Modifier.rule(): Modifier {
 }
 
 @Composable
-private fun ExerciseList(card: DayCard) {
+private fun ExerciseList(card: DayCard, onExercise: (ExerciseRef) -> Unit) {
     val c = Qala.colors
     val rows = if (card.view == PlanView.WarmUp) card.exercises.filter { it.warmups.isNotEmpty() } else card.exercises
     // Plate faces next to the prescribed weights, as "Show plates" in Settings has them (S46).
@@ -419,11 +429,11 @@ private fun ExerciseList(card: DayCard) {
     val perSide = rememberPerSide(rows.flatMap { it.plateWeights }.filterNotNull(), gym.plates, enabled = gym.rest.showPlates && card.view != PlanView.WarmUp)
     Column(Modifier.padding(top = 12.dp)) {
         rows.forEachIndexed { i, e ->
-            // TODO: a tap on an exercise should open it in All exercises (as the mockup's chevron implies) once that route exists.
             Row(
                 Modifier
                     .fillMaxWidth()
                     .then(if (i == 0) Modifier else Modifier.rule())
+                    .then(if (e.exerciseId.isEmpty()) Modifier else Modifier.clickable(onClickLabel = "Open ${e.name}") { onExercise(ExerciseRef(e.exerciseId, e.equipment)) })
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

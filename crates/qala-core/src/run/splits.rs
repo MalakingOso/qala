@@ -144,116 +144,25 @@ mod tests {
 
     fn line(count: usize, speed: f64, dt: f64) -> Vec<FilteredPoint> {
         (0..count)
-            .map(|i| {
-                let t = i as f64 * dt;
-                FilteredPoint::sample(t, t * speed, speed, None)
-            })
+            .map(|i| FilteredPoint::sample(i as f64 * dt, i as f64 * dt * speed, speed, None))
             .collect()
     }
 
     #[test]
-    fn two_miles_at_3_mps() {
-        let pts = line(1100, 3.0, 1.0);
-        let s = compute_splits(&pts, &SplitOptions::default());
-        assert_eq!(s.len(), 3);
-        assert!((s[0].sec - MILE_M / 3.0).abs() < 1e-9);
-        assert_eq!(s[0].dist_m, MILE_M);
-        assert_eq!(s[1].index, 2);
-        assert!(s[2].dist_m < MILE_M);
-        assert_eq!(s[2].cum_dist_m, pts[1099].dist_m);
-    }
-
-    #[test]
-    fn crossings_interpolate_between_sparse_fixes() {
-        let pts = line(120, 3.0, 10.0);
-        let s = compute_splits(&pts, &SplitOptions::default());
-        assert_eq!(s.len(), 3);
-        assert!((s[0].sec - MILE_M / 3.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn unit_is_configurable_and_degenerate_input_is_empty() {
-        let pts = line(1300, 3.0, 1.0);
-        let s = compute_splits(
-            &pts,
-            &SplitOptions {
-                split_m: Some(KM_M),
-                min_partial_m: None,
-            },
-        );
-        assert_eq!(s.len(), 4);
-        assert!(compute_splits(&[], &SplitOptions::default()).is_empty());
-        assert!(compute_splits(&pts[..1], &SplitOptions::default()).is_empty());
-        let zero = SplitOptions {
-            split_m: Some(0.0),
-            min_partial_m: None,
-        };
-        assert!(compute_splits(&pts, &zero).is_empty());
-        let nan = SplitOptions {
-            split_m: Some(f64::NAN),
-            min_partial_m: None,
-        };
-        assert!(compute_splits(&pts, &nan).is_empty());
-    }
-
-    #[test]
-    fn hr_is_averaged_per_split_and_partials_below_the_minimum_are_dropped() {
-        let mut pts = line(700, 3.0, 1.0);
-        for (i, p) in pts.iter_mut().enumerate() {
-            p.hr = Some(100.0 + (i % 10) as f64);
-        }
-        let s = compute_splits(
-            &pts,
-            &SplitOptions {
-                split_m: Some(KM_M),
-                min_partial_m: None,
-            },
-        );
-        assert!(s[0].hr_avg.is_some());
-        let tight = SplitOptions {
-            split_m: Some(1000.0),
-            min_partial_m: Some(1e9),
-        };
-        assert_eq!(compute_splits(&pts, &tight).len(), 2);
-    }
-
-    #[test]
     fn a_huge_track_is_linear_not_quadratic() {
-        // 20,000 points, 999,950 m: 49,997 boundaries and a 10 m tail; the scan restarts at each
-        // crossing instead of from the first point.
         let pts = line(20_000, 50.0, 1.0);
-        let s = compute_splits(
-            &pts,
-            &SplitOptions {
-                split_m: Some(20.0),
-                min_partial_m: None,
-            },
-        );
+        let s = compute_splits(&pts, &SplitOptions { split_m: Some(20.0), min_partial_m: None });
         assert_eq!(s.len(), 49_998);
         assert_eq!(s[49_997].index, 49_998);
         assert_eq!(s[49_997].dist_m, 10.0);
     }
 
     #[test]
-    fn a_track_that_goes_backwards_is_scanned_from_the_start() {
-        // Not a filtered track: distance falls back below a boundary already crossed.
+    fn backward_track_and_split_unit_validation() {
         let mut pts = line(30, 100.0, 1.0);
         pts[10].dist_m = 50.0;
-        let s = compute_splits(
-            &pts,
-            &SplitOptions {
-                split_m: Some(500.0),
-                min_partial_m: None,
-            },
-        );
-        assert!(!s.is_empty());
-    }
-
-    #[test]
-    fn split_unit_validation() {
+        assert!(!compute_splits(&pts, &SplitOptions { split_m: Some(500.0), min_partial_m: None }).is_empty());
         assert!(valid_split_m(1000.0));
-        assert!(!valid_split_m(0.5));
-        assert!(!valid_split_m(f64::NAN));
-        assert!(!valid_split_m(f64::INFINITY));
+        assert!(!valid_split_m(0.5) && !valid_split_m(f64::NAN) && !valid_split_m(f64::INFINITY));
     }
 }

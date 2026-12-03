@@ -233,6 +233,11 @@ pub fn force_evaluate_text(request: String) -> Result<String, QalaError> {
 }
 
 #[uniffi::export]
+pub fn change_exercise_name(request: String) -> Result<String, QalaError> {
+    Ok(api::change_exercise_name(&request)?)
+}
+
+#[uniffi::export]
 pub fn evaluate_qala_program(request: String) -> Result<String, QalaError> {
     Ok(api::evaluate_qala_program(&request)?)
 }
@@ -245,6 +250,11 @@ pub fn qala_settings_to_liftoscript(request: String) -> Result<String, QalaError
 #[uniffi::export]
 pub fn create_engine_bindings(request: String) -> Result<String, QalaError> {
     Ok(api::create_engine_bindings(&request)?)
+}
+
+#[uniffi::export]
+pub fn exercise_catalog(request: String) -> Result<String, QalaError> {
+    Ok(api::exercise_catalog(&request)?)
 }
 
 #[uniffi::export]

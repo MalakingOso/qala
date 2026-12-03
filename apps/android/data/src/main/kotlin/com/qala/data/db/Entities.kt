@@ -69,6 +69,8 @@ data class LiftEntryEntity(
     val position: Int,
     /** Liftosaur library id. */
     val exerciseId: String,
+    /** `barbell`, `dumbbell`, ...; null on rows written before v3, which read as the exercise's default equipment. */
+    val equipment: String? = null,
 )
 
 @Entity(

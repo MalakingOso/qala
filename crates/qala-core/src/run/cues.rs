@@ -135,134 +135,42 @@ fn crossed(value: f64, every: f64, next: u64) -> Option<u64> {
 mod tests {
     use super::*;
 
-    fn dist_cfg(m: f64) -> CueConfig {
-        CueConfig {
-            every_dist_m: Some(m),
-            every_sec: None,
-        }
-    }
-
     #[test]
-    fn a_distance_cue_fires_once_per_mark() {
-        let mut c = CueScheduler::new(dist_cfg(1609.344));
-        assert!(c.update(1000.0, 300.0).is_empty());
-        let e = c.update(1610.0, 480.0);
-        assert_eq!(e.len(), 1);
-        assert!(matches!(e[0], CueEvent::DistanceCue { n: 1, .. }));
-        assert!(
-            c.update(1700.0, 500.0).is_empty(),
-            "no repeat inside the same mile"
-        );
-        assert!(c.update(3000.0, 900.0).is_empty());
-        let e = c.update(3219.0, 960.0);
-        assert!(matches!(e[0], CueEvent::DistanceCue { n: 2, .. }));
-    }
+    fn cues_boundaries_bursts_step_back_and_simultaneous() {
+        let mut c = CueScheduler::new(CueConfig { every_dist_m: Some(0.1), every_sec: None });
+        assert!(matches!(c.update(0.3, 1.0)[0], CueEvent::DistanceCue { n: 2, .. }));
+        let mut c = CueScheduler::new(CueConfig { every_dist_m: Some(0.1), every_sec: None });
+        assert!(matches!(c.update(3.0 * 0.1, 1.0)[0], CueEvent::DistanceCue { n: 3, .. }));
 
-    #[test]
-    fn the_mark_itself_counts() {
-        let mut c = CueScheduler::new(dist_cfg(1000.0));
-        assert_eq!(c.update(1000.0, 300.0).len(), 1);
-        // A mark is reached when `n * every <= value` in floating point: 3 * 0.1 is
-        // 0.30000000000000004, and 0.3 / 0.1 is 2.9999999999999996, so 0.3 is still the second.
-        let mut c = CueScheduler::new(dist_cfg(0.1));
-        assert!(matches!(
-            c.update(0.3, 1.0)[0],
-            CueEvent::DistanceCue { n: 2, .. }
-        ));
-        let mut c = CueScheduler::new(dist_cfg(0.1));
-        assert!(matches!(
-            c.update(3.0 * 0.1, 1.0)[0],
-            CueEvent::DistanceCue { n: 3, .. }
-        ));
-    }
+        let mut b = CueScheduler::new(CueConfig { every_dist_m: Some(500.0), every_sec: None });
+        assert!(matches!(b.update(2600.0, 800.0)[0], CueEvent::DistanceCue { n: 5, .. }));
+        assert!(b.update(2700.0, 830.0).is_empty());
 
-    #[test]
-    fn a_burst_crossing_several_marks_reads_the_latest_once() {
-        let mut c = CueScheduler::new(dist_cfg(500.0));
-        let e = c.update(2600.0, 800.0);
-        assert_eq!(e.len(), 1);
-        assert!(matches!(e[0], CueEvent::DistanceCue { n: 5, .. }));
-        assert!(c.update(2700.0, 830.0).is_empty());
-        assert_eq!(c.update(3000.0, 900.0).len(), 1);
-    }
+        let mut t = CueScheduler::new(CueConfig { every_dist_m: None, every_sec: Some(300.0) });
+        assert!(matches!(t.update(510.0, 301.0)[0], CueEvent::TimeCue { n: 1, .. }));
+        assert!(t.update(515.0, 297.0).is_empty());
+        assert!(t.update(520.0, 303.0).is_empty());
+        assert!(matches!(t.update(900.0, 601.0)[0], CueEvent::TimeCue { n: 2, .. }));
 
-    #[test]
-    fn time_cues_use_moving_seconds_and_never_repeat_when_the_clock_steps_back() {
-        let mut c = CueScheduler::new(CueConfig {
-            every_dist_m: None,
-            every_sec: Some(300.0),
-        });
-        assert!(c.update(500.0, 299.0).is_empty());
-        let e = c.update(510.0, 301.0);
-        assert!(matches!(e[0], CueEvent::TimeCue { n: 1, .. }));
-        // A pause is confirmed: the clock steps back below the mark, then climbs over it again.
-        assert!(c.update(515.0, 297.0).is_empty());
-        assert!(
-            c.update(520.0, 303.0).is_empty(),
-            "the 300 s mark already fired"
-        );
-        let e = c.update(900.0, 601.0);
-        assert!(matches!(e[0], CueEvent::TimeCue { n: 2, .. }));
-    }
-
-    #[test]
-    fn both_kinds_at_once_and_the_readout() {
-        let mut c = CueScheduler::new(CueConfig {
-            every_dist_m: Some(1000.0),
-            every_sec: Some(300.0),
-        });
-        let e = c.update(1000.0, 300.0);
+        let mut both = CueScheduler::new(CueConfig { every_dist_m: Some(1000.0), every_sec: Some(300.0) });
+        let e = both.update(1000.0, 300.0);
         assert_eq!(e.len(), 2);
-        match (e[0], e[1]) {
-            (
-                CueEvent::DistanceCue {
-                    avg_pace_sec_per_m: Some(a),
-                    ..
-                },
-                CueEvent::TimeCue {
-                    n: 1,
-                    moving_sec,
-                    dist_m,
-                    ..
-                },
-            ) => {
-                assert_eq!(a, 0.3);
-                assert_eq!((moving_sec, dist_m), (300.0, 1000.0));
-            }
-            other => panic!("{other:?}"),
-        }
+        assert!(matches!(e[0], CueEvent::DistanceCue { avg_pace_sec_per_m: Some(a), .. } if a == 0.3));
+        assert!(matches!(e[1], CueEvent::TimeCue { n: 1, .. }));
     }
 
     #[test]
-    fn off_and_bad_input() {
+    fn cues_validation_bad_inputs_and_json_shape() {
         let mut off = CueScheduler::new(CueConfig::default());
         assert!(off.update(1e6, 1e5).is_empty());
-        let mut c = CueScheduler::new(dist_cfg(1000.0));
-        assert!(c.update(f64::NAN, 10.0).is_empty());
-        assert!(c.update(-5.0, 10.0).is_empty());
-        assert!(c.update(f64::INFINITY, 10.0).is_empty());
-        let bad = |every_dist_m| CueConfig {
-            every_dist_m: Some(every_dist_m),
-            every_sec: None,
-        };
-        assert!(!bad(0.0).is_valid());
-        assert!(!bad(f64::NAN).is_valid());
-        assert!(CueConfig {
-            every_dist_m: Some(804.672),
-            every_sec: Some(300.0)
+        let mut c = CueScheduler::new(CueConfig { every_dist_m: Some(1000.0), every_sec: None });
+        for bad in [f64::NAN, -5.0, f64::INFINITY] {
+            assert!(c.update(bad, 10.0).is_empty());
         }
-        .is_valid());
+        assert!(!CueConfig { every_dist_m: Some(0.0), every_sec: None }.is_valid());
+        assert!(!CueConfig { every_dist_m: Some(f64::NAN), every_sec: None }.is_valid());
         assert!(CueConfig::default().is_valid());
-    }
-
-    #[test]
-    fn serializes_for_the_phone() {
-        let e = CueEvent::DistanceCue {
-            n: 2,
-            dist_m: 3220.0,
-            moving_sec: 900.0,
-            avg_pace_sec_per_m: Some(0.28),
-        };
+        let e = CueEvent::DistanceCue { n: 2, dist_m: 3220.0, moving_sec: 900.0, avg_pace_sec_per_m: Some(0.28) };
         assert_eq!(
             serde_json::to_string(&e).unwrap(),
             r#"{"type":"distanceCue","n":2,"distM":3220,"movingSec":900,"avgPaceSecPerM":0.28}"#

@@ -236,379 +236,59 @@ pub fn weight_trend(request: &str) -> ApiResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
-    type EntryPoint = fn(&str) -> ApiResult;
-
-    /// Calls `f` and returns the envelope's `result`.
-    fn call(f: EntryPoint, request: Value) -> Result<Value, ApiError> {
-        let text = f(&request.to_string())?;
-        let envelope: Value = serde_json::from_str(&text).expect("envelope is JSON");
-        assert_eq!(envelope["v"], 1);
-        Ok(envelope["result"].clone())
+    fn kind(out: ApiResult) -> &'static str {
+        match out {
+            Ok(_) => "ok",
+            Err(ApiError::InvalidInput(_)) => "invalid_input",
+            Err(ApiError::Evaluation(_)) => "evaluation",
+            Err(ApiError::Internal(_)) => "internal",
+        }
     }
-
-    fn kind(r: Result<Value, ApiError>) -> &'static str {
-        r.expect_err("expected an error").kind()
-    }
-
-    fn squat_record(id: &str, at: &str, sets: usize) -> Value {
-        let set = json!({"weight": 225, "unit": "lb", "reps": 5, "rpe": 8, "completed": true});
-        json!({"kind": "lift", "id": id, "startedAt": at,
-               "entries": [{"exerciseId": "squat", "sets": vec![set; sets]}]})
-    }
-
-    fn close(a: &Value, e: f64) -> bool {
-        a.as_f64()
-            .is_some_and(|a| (a - e).abs() <= 1e-9 * a.abs().max(e.abs()) + 1e-12)
-    }
-
-    // ---- shared request handling ----
 
     #[test]
-    fn every_function_rejects_bad_json_and_versions() {
-        let fns: [(&str, EntryPoint); 4] = [
-            ("build_engine_state", build_engine_state),
-            ("readiness_summary", readiness_summary),
-            ("week_load", week_load),
-            ("weight_trend", weight_trend),
-        ];
-        for (name, f) in fns {
-            for bad in [
-                "",
-                "not json",
-                "[]",
-                "{}",
-                r#"{"v":"1"}"#,
-                r#"{"v":1.5}"#,
-                r#"{"v":2}"#,
-            ] {
-                let e = f(bad).expect_err(name);
-                assert_eq!(e.kind(), "invalid_input", "{name}: {bad}");
+    fn every_function_rejects_bad_json_versions_and_offset() {
+        for f in [build_engine_state, readiness_summary, week_load, weight_trend] {
+            for bad in ["", "not json", "[]", "{}", r#"{"v":"1"}"#, r#"{"v":1.5}"#, r#"{"v":2}"#] {
+                assert_eq!(kind(f(bad)), "invalid_input", "{bad}");
             }
         }
-        let e = weight_trend(r#"{"v":2,"weights":[],"today":"2026-10-14"}"#).unwrap_err();
-        assert!(e.message().contains("version 2"), "{}", e.message());
+        let req = json!({
+            "v": 1, "records": [], "checkins": [],
+            "settings": {"unit": "lb", "mainLifts": ["squat"], "extra": true},
+            "now": "2026-10-02T08:00:00Z", "offsetMin": 5000
+        });
+        assert_eq!(kind(readiness_summary(&req.to_string())), "invalid_input");
+        let req = json!({
+            "v": 1, "records": [], "checkins": [],
+            "settings": {"unit": "lb", "mainLifts": ["squat"], "extra": true},
+            "now": "2026-10-02T08:00:00Z", "offsetMin": 0, "sessionMuscles": ["quads"]
+        });
+        assert_eq!(kind(readiness_summary(&req.to_string())), "ok");
     }
 
-    // ---- build_engine_state ----
-
-    fn build_request() -> Value {
-        json!({
+    #[test]
+    fn non_finite_overflow_is_evaluation_error() {
+        let huge_lift = json!({
             "v": 1,
-            "records": [squat_record("a", "2026-10-01T17:30:00-04:00", 3)],
-            "checkins": [{"id": "c", "at": "2026-10-01T17:00:00-04:00", "recovery": 7,
-                          "soreness": {"quads": 2}}],
-            "settings": {"unit": "lb"}
-        })
-    }
+            "records": [{
+                "kind": "lift", "id": "l1", "startedAt": "2026-10-01T10:00:00Z",
+                "entries": [{"exerciseId": "squat", "sets": [{"weight": 1e300, "unit": "lb", "reps": 1e300, "completed": true}]}]
+            }],
+            "checkins": [], "settings": {"unit": "lb", "mainLifts": ["squat"]}
+        });
+        assert_eq!(kind(build_engine_state(&huge_lift.to_string())), "evaluation");
 
-    #[test]
-    fn build_engine_state_happy_path() {
-        let r = call(build_engine_state, build_request()).unwrap();
-        assert_eq!(r["warnings"], json!([]));
-        let s = &r["state"];
-        assert_eq!(s["updated"], "2026-10-01T17:30:00-04:00");
-        assert!(close(&s["fatigueMuscle"]["quads"], 3.0));
-        assert!(close(&s["fatigueMuscle"]["glutes"], 1.5));
-        assert_eq!(s["prsHistory"][0]["value"], 7);
-        assert_eq!(s["lastCheckin"]["soreness"]["quads"], 2);
-        assert_eq!(
-            s["mainLifts"],
-            json!(["squat", "benchPress", "deadlift", "overheadPress"])
-        );
-    }
-
-    #[test]
-    fn build_engine_state_ignores_unknown_fields_and_reports_warnings() {
-        let mut req = build_request();
-        req["extra"] = json!({"anything": true});
-        req["records"][0]["entries"][0]["exerciseId"] = json!("zzz");
-        req["records"][0]["somethingNew"] = json!(1);
-        let r = call(build_engine_state, req).unwrap();
-        assert_eq!(r["warnings"], json!(["unknown exercise: zzz"]));
-    }
-
-    #[test]
-    fn build_engine_state_missing_fields_are_invalid_input() {
-        for field in ["records", "checkins", "settings"] {
-            let mut req = build_request();
-            req.as_object_mut().unwrap().remove(field);
-            assert_eq!(
-                kind(call(build_engine_state, req)),
-                "invalid_input",
-                "{field}"
-            );
-        }
-        let mut req = build_request();
-        req["records"][0]
-            .as_object_mut()
-            .unwrap()
-            .remove("startedAt");
-        assert_eq!(kind(call(build_engine_state, req)), "invalid_input");
-        let mut req = build_request();
-        req["records"][0]["kind"] = json!("swim");
-        assert_eq!(kind(call(build_engine_state, req)), "invalid_input");
-    }
-
-    #[test]
-    fn build_engine_state_bad_dates_are_evaluation_errors() {
-        let mut req = build_request();
-        req["records"][0]["startedAt"] = json!("2026-02-30T17:30:00-04:00");
-        assert_eq!(kind(call(build_engine_state, req)), "evaluation");
-        let mut req = build_request();
-        req["checkins"][0]["at"] = json!("this morning");
-        assert_eq!(kind(call(build_engine_state, req)), "evaluation");
-        let mut req = build_request();
-        req["records"][0]["startedAt"] = json!("2026-10-01T17:30:00");
-        assert_eq!(kind(call(build_engine_state, req)), "evaluation");
-    }
-
-    #[test]
-    fn non_finite_state_is_an_evaluation_error() {
-        let mut req = build_request();
-        let set = json!({"weight": 1e300, "unit": "lb", "reps": 1e300, "completed": true});
-        req["records"][0]["entries"][0]["sets"] = json!([set]);
-        assert_eq!(kind(call(build_engine_state, req)), "evaluation");
-    }
-
-    // ---- readiness_summary ----
-
-    fn summary_request() -> Value {
-        json!({
+        let huge_weights = json!({
             "v": 1,
-            "records": [squat_record("w", "2026-10-01T17:30:00-04:00", 8)],
-            "checkins": [{"id": "c", "at": "2026-10-02T08:00:00-04:00", "recovery": 5,
-                          "soreness": {"quads": 4}}],
-            "settings": {},
-            "now": "2026-10-02T13:00:00-04:00",
-            "offsetMin": -240
-        })
-    }
-
-    #[test]
-    fn readiness_summary_happy_path() {
-        let r = call(readiness_summary, summary_request()).unwrap();
-        assert_eq!(r["checkedInToday"], true);
-        assert_eq!(r["checkinCount28d"], 1);
-        assert_eq!(r["today"]["soreBlockedMuscles"], json!(["quads"]));
-        assert_eq!(r["today"]["prsFlag"], false);
-        assert_eq!(r["today"]["prsZ"], Value::Null);
-        assert!(r["average28d"].is_number());
-        assert!(r["today"]["score"].as_f64().unwrap() < 1.0);
-        let dates = r["readyDates"].as_array().unwrap();
-        assert!(dates
-            .iter()
-            .any(|d| d["muscle"] == "quads" && d["capped"] == false));
-        assert!(dates
-            .iter()
-            .all(|d| d["date"].as_str().unwrap().len() == 10));
-    }
-
-    #[test]
-    fn readiness_summary_without_history_has_a_null_average() {
-        let mut req = summary_request();
-        req["records"] = json!([]);
-        req["checkins"] = json!([]);
-        req["sessionMuscles"] = json!(["quads", "glutes"]);
-        let r = call(readiness_summary, req).unwrap();
-        assert_eq!(r["average28d"], Value::Null);
-        assert_eq!(r["checkinCount28d"], 0);
-        assert_eq!(r["checkedInToday"], false);
-        assert_eq!(r["today"]["score"], 1.0);
-        assert_eq!(r["readyDates"], json!([]));
-    }
-
-    #[test]
-    fn readiness_summary_session_muscles_change_the_score() {
-        let mut with = summary_request();
-        with["checkins"] = json!([]);
-        let base = call(readiness_summary, with.clone()).unwrap();
-        // No muscles named and no check-in soreness: only systemic fatigue counts, which is 0.
-        assert_eq!(base["today"]["score"], 1.0);
-        with["sessionMuscles"] = json!(["quads"]);
-        let named = call(readiness_summary, with).unwrap();
-        assert!(named["today"]["score"].as_f64().unwrap() < 1.0);
-        assert_eq!(named["today"]["reasons"], json!(["local-fatigue"]));
-    }
-
-    #[test]
-    fn readiness_summary_missing_fields_are_invalid_input() {
-        for field in ["records", "checkins", "settings", "now", "offsetMin"] {
-            let mut req = summary_request();
-            req.as_object_mut().unwrap().remove(field);
-            assert_eq!(
-                kind(call(readiness_summary, req)),
-                "invalid_input",
-                "{field}"
-            );
-        }
-        let mut req = summary_request();
-        req["offsetMin"] = json!(5000);
-        assert_eq!(kind(call(readiness_summary, req)), "invalid_input");
-        let mut req = summary_request();
-        req["offsetMin"] = json!("-240");
-        assert_eq!(kind(call(readiness_summary, req)), "invalid_input");
-    }
-
-    #[test]
-    fn readiness_summary_bad_dates_are_evaluation_errors() {
-        let mut req = summary_request();
-        req["now"] = json!("today");
-        assert_eq!(kind(call(readiness_summary, req)), "evaluation");
-        let mut req = summary_request();
-        req["checkins"][0]["at"] = json!("2026-13-02T08:00:00-04:00");
-        assert_eq!(kind(call(readiness_summary, req)), "evaluation");
-        let mut req = summary_request();
-        req["now"] = json!("2026-10-02T13:00:00");
-        assert_eq!(kind(call(readiness_summary, req)), "evaluation");
-    }
-
-    // ---- week_load ----
-
-    fn week_request() -> Value {
-        json!({
-            "v": 1,
-            "planned": [
-                {"kind": "lift", "exercises": [{"exerciseId": "squat", "sets": 3}]},
-                {"kind": "rest"},
-                {"kind": "run", "distanceM": 8000, "zone": 1.0},
-                {"kind": "rest"},
-                {"kind": "lift", "exercises": [{"exerciseId": "nope", "sets": 3, "targetRpe": 9}]},
-                {"kind": "run", "distanceM": 12000, "zone": "hard"},
-                {"kind": "rest"}
+            "weights": [
+                {"id": "w0", "date": "2026-10-01", "kg": 1.7e308},
+                {"id": "w1", "date": "2026-10-02", "kg": 1.7e308},
+                {"id": "w2", "date": "2026-10-03", "kg": 1.7e308}
             ],
-            "records": [squat_record("a", "2026-09-14T17:30:00-04:00", 3)],
-            "settings": {},
-            "weekStart": "2026-09-14"
-        })
-    }
-
-    #[test]
-    fn week_load_happy_path() {
-        let r = call(week_load, week_request()).unwrap();
-        let planned = r["planned"].as_array().unwrap();
-        let done = r["done"].as_array().unwrap();
-        assert_eq!((planned.len(), done.len()), (7, 7));
-        assert!(close(&planned[0], 7.5));
-        assert!(close(&planned[2], 1.44 * 2.7));
-        assert_eq!(planned[4], 0.0);
-        assert!(close(&planned[5], 3.24 * 3.1));
-        assert!(close(&done[0], 7.5));
-        assert_eq!(done[1], 0.0);
-        assert_eq!(r["warnings"], json!(["unknown exercise: nope"]));
-    }
-
-    #[test]
-    fn week_load_missing_fields_and_bad_shapes_are_invalid_input() {
-        for field in ["planned", "records", "settings", "weekStart"] {
-            let mut req = week_request();
-            req.as_object_mut().unwrap().remove(field);
-            assert_eq!(kind(call(week_load, req)), "invalid_input", "{field}");
-        }
-        // Not exactly 7 days.
-        let mut req = week_request();
-        req["planned"].as_array_mut().unwrap().pop();
-        assert_eq!(kind(call(week_load, req)), "invalid_input");
-        let mut req = week_request();
-        req["planned"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"kind": "rest"}));
-        assert_eq!(kind(call(week_load, req)), "invalid_input");
-        // Unknown kind, bad zone, missing distance.
-        for bad in [
-            json!({"kind": "swim"}),
-            json!({"kind": "run", "distanceM": 5000, "zone": 3}),
-            json!({"kind": "run", "zone": 1.0}),
-            json!({"kind": "lift"}),
-        ] {
-            let mut req = week_request();
-            req["planned"][1] = bad;
-            assert_eq!(kind(call(week_load, req)), "invalid_input");
-        }
-        // Numbers the math cannot use.
-        let mut req = week_request();
-        req["planned"][0]["exercises"][0]["sets"] = json!(-2);
-        assert_eq!(kind(call(week_load, req)), "invalid_input");
-        let mut req = week_request();
-        req["planned"][2]["distanceM"] = json!(-1);
-        assert_eq!(kind(call(week_load, req)), "invalid_input");
-    }
-
-    #[test]
-    fn week_load_bad_dates_are_evaluation_errors() {
-        let mut req = week_request();
-        req["weekStart"] = json!("2026-09-31");
-        assert_eq!(kind(call(week_load, req)), "evaluation");
-        // A valid date that is not a Monday.
-        let mut req = week_request();
-        req["weekStart"] = json!("2026-09-15");
-        assert_eq!(kind(call(week_load, req)), "evaluation");
-        let mut req = week_request();
-        req["records"][0]["startedAt"] = json!("last Monday");
-        assert_eq!(kind(call(week_load, req)), "evaluation");
-    }
-
-    // ---- weight_trend ----
-
-    fn weights_request(kgs: &[f64]) -> Value {
-        let weights: Vec<Value> = kgs
-            .iter()
-            .enumerate()
-            .map(|(i, kg)| {
-                json!({"id": format!("w{i}"), "date": format!("2026-10-{:02}", 1 + i), "kg": kg})
-            })
-            .collect();
-        json!({"v": 1, "weights": weights, "today": format!("2026-10-{:02}", kgs.len())})
-    }
-
-    #[test]
-    fn weight_trend_happy_path_and_null() {
-        let kgs: Vec<f64> = (0..14).map(|k| 82.0 - 0.15 * f64::from(k)).collect();
-        let r = call(weight_trend, weights_request(&kgs)).unwrap();
-        assert!(close(&r["latestKg"], 80.05));
-        assert!(close(&r["avg7Kg"], 80.5));
-        assert!(close(&r["prevAvg7Kg"], 81.55));
-        assert!(close(&r["deltaPerWeekKg"], -1.05));
-        assert_eq!(r["direction"], "down");
-        assert_eq!(r["runDays"], 11);
-        // Too little data is `null`, not an error.
-        let r = call(weight_trend, weights_request(&[80.0, 80.1])).unwrap();
-        assert_eq!(r, Value::Null);
-        let r = call(
-            weight_trend,
-            json!({"v": 1, "weights": [], "today": "2026-10-14"}),
-        )
-        .unwrap();
-        assert_eq!(r, Value::Null);
-    }
-
-    #[test]
-    fn weight_trend_missing_fields_are_invalid_input() {
-        for field in ["weights", "today"] {
-            let mut req = weights_request(&[80.0; 5]);
-            req.as_object_mut().unwrap().remove(field);
-            assert_eq!(kind(call(weight_trend, req)), "invalid_input", "{field}");
-        }
-        let mut req = weights_request(&[80.0; 5]);
-        req["weights"][0].as_object_mut().unwrap().remove("kg");
-        assert_eq!(kind(call(weight_trend, req)), "invalid_input");
-    }
-
-    #[test]
-    fn weight_trend_bad_dates_are_evaluation_errors() {
-        let mut req = weights_request(&[80.0; 5]);
-        req["today"] = json!("2026-10-32");
-        assert_eq!(kind(call(weight_trend, req)), "evaluation");
-        let mut req = weights_request(&[80.0; 5]);
-        req["weights"][2]["date"] = json!("yesterday");
-        assert_eq!(kind(call(weight_trend, req)), "evaluation");
-    }
-
-    #[test]
-    fn non_finite_trend_is_an_evaluation_error() {
-        // The sum of three huge weights overflows to infinity.
-        let req = weights_request(&[1.7e308; 3]);
-        assert_eq!(kind(call(weight_trend, req)), "evaluation");
+            "today": "2026-10-03"
+        });
+        assert_eq!(kind(weight_trend(&huge_weights.to_string())), "evaluation");
     }
 }

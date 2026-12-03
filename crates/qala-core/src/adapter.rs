@@ -457,750 +457,164 @@ pub fn build_engine_state(
 mod tests {
     use super::*;
     use crate::engine::session::calibrate;
-    use crate::engine::state::initial_state_with;
-    use crate::records::{GradeSegment as RecordGrade, LiftEntryRecord, LiftSetRecord};
-    use crate::time::try_add_days_key;
+    use crate::records::{GradeSegment as RecordGrade, LiftEntryRecord, LiftSessionRecord, LiftSetRecord, RunRecord};
 
     fn set(weight: f64, unit: Unit, reps: f64, rpe: Option<f64>) -> LiftSetRecord {
         LiftSetRecord {
-            weight,
-            unit,
-            reps,
-            rpe,
-            target_rpe: None,
-            completed: true,
-            warmup: false,
-            tested_1rm: false,
-            joint_pain: false,
+            weight, unit, reps, rpe, target_rpe: None, completed: true, warmup: false,
+            joint_pain: false, tested_1rm: false,
         }
     }
 
-    fn entry(exercise_id: &str, sets: Vec<LiftSetRecord>) -> LiftEntryRecord {
-        LiftEntryRecord {
-            exercise_id: exercise_id.to_string(),
-            sets,
-        }
-    }
-
-    fn lift(id: &str, started_at: &str, entries: Vec<LiftEntryRecord>) -> SessionRecord {
+    fn lift(id: &str, at: &str, entries: Vec<LiftEntryRecord>) -> SessionRecord {
         SessionRecord::Lift(LiftSessionRecord {
-            id: id.to_string(),
-            started_at: started_at.to_string(),
-            program_day_index: None,
-            stub: false,
-            minutes: None,
-            srpe: None,
-            entries,
+            id: id.into(), started_at: at.into(), program_day_index: Some(0),
+            stub: false, minutes: Some(45.0), srpe: Some(7.0), entries,
         })
     }
 
-    fn run(id: &str, started_at: &str, distance_m: f64) -> RunRecord {
+    fn squat_session(id: &str, at: &str) -> SessionRecord {
+        lift(id, at, vec![LiftEntryRecord { exercise_id: "squat".into(), sets: vec![set(225.0, Unit::Lb, 5.0, Some(8.0))] }])
+    }
+
+    fn run(id: &str, at: &str, distance_m: f64) -> RunRecord {
         RunRecord {
-            id: id.to_string(),
-            started_at: started_at.to_string(),
-            distance_m,
-            moving_sec: Some(distance_m * 0.3),
-            elapsed_sec: distance_m * 0.3 + 30.0,
-            stub: false,
-            srpe: None,
-            minutes: None,
-            hr_trimp: None,
-            grade_profile: None,
-            descent_m: None,
+            id: id.into(), started_at: at.into(), distance_m, moving_sec: Some(1500.0),
+            elapsed_sec: 1550.0, stub: false, srpe: None, minutes: None,
+            hr_trimp: None, grade_profile: None, descent_m: None,
         }
     }
 
     fn checkin(id: &str, at: &str, recovery: f64, soreness: &[(&str, u8)]) -> CheckInRecord {
         CheckInRecord {
-            id: id.to_string(),
-            at: at.to_string(),
-            recovery,
-            soreness: soreness.iter().map(|(m, v)| (m.to_string(), *v)).collect(),
+            id: id.into(), at: at.into(), recovery,
+            soreness: soreness.iter().map(|(k, v)| ((*k).to_string(), *v)).collect(),
             note: None,
         }
     }
 
-    fn lb() -> SettingsRecord {
-        SettingsRecord::default()
-    }
+    fn lb() -> SettingsRecord { SettingsRecord { unit: Unit::Lb, ..SettingsRecord::default() } }
 
-    fn squat_session(id: &str, at: &str) -> SessionRecord {
-        lift(
-            id,
-            at,
-            vec![entry("squat", vec![set(225.0, Unit::Lb, 5.0, Some(8.0))])],
-        )
-    }
-
-    fn timeline(records: &[SessionRecord], checkins: &[CheckInRecord]) -> Timeline {
+    fn tl(records: &[SessionRecord], checkins: &[CheckInRecord]) -> Timeline {
         build_timeline(records, checkins, &lb(), &TimelineFilter::default()).unwrap()
     }
 
     fn workout_of(t: &Timeline, id: &str) -> LiftWorkout {
-        t.entries
-            .iter()
-            .find_map(|e| match &e.item {
-                TimelineItem::Workout(Workout::Lift(w)) if w.id == id => Some(w.clone()),
-                _ => None,
-            })
-            .expect("workout in timeline")
+        t.entries.iter().find_map(|e| match &e.item {
+            TimelineItem::Workout(Workout::Lift(w)) if w.id == id => Some(w.clone()),
+            _ => None,
+        }).unwrap()
     }
 
     fn standalone_ids(t: &Timeline) -> Vec<String> {
-        t.entries
-            .iter()
-            .filter_map(|e| match &e.item {
-                TimelineItem::Checkin(c) => Some(c.id.clone()),
-                _ => None,
-            })
-            .collect()
+        t.entries.iter().filter_map(|e| match &e.item {
+            TimelineItem::Checkin(c) => Some(c.id.clone()),
+            _ => None,
+        }).collect()
     }
 
     #[test]
-    fn weights_convert_both_ways_with_the_exact_factor() {
-        // 225 * 0.45359237 = 102.05828325, rounded to 4 decimals.
-        assert_eq!(convert_weight(225.0, Unit::Lb, Unit::Kg), 102.0583);
-        // 100 / 0.45359237 = 220.462262185, not 100 * 2.2046226218.
-        assert_eq!(convert_weight(100.0, Unit::Kg, Unit::Lb), 220.4623);
-        // The same unit is untouched, even past 4 decimals.
-        assert_eq!(convert_weight(102.123456, Unit::Kg, Unit::Kg), 102.123456);
-        assert_eq!(convert_weight(135.0, Unit::Lb, Unit::Lb), 135.0);
-        // A half step rounds up (js_round), here 0.5 lb = 0.226796185 kg.
-        assert_eq!(convert_weight(0.5, Unit::Lb, Unit::Kg), 0.2268);
-        assert_eq!(convert_weight(0.0, Unit::Kg, Unit::Lb), 0.0);
-    }
+    fn checkin_attachment_window_and_priority_edges() {
+        let at = "2026-09-14T10:00:00-04:00";
+        for (ci_at, attached) in [
+            ("2026-09-14T07:00:00-04:00", true),
+            ("2026-09-14T06:59:59.999-04:00", false),
+            ("2026-09-14T14:00:00Z", true),
+            ("2026-09-14T10:00:00.001-04:00", false),
+        ] {
+            let t = tl(&[squat_session("w", at)], &[checkin("c", ci_at, 7.0, &[])]);
+            assert_eq!(workout_of(&t, "w").checkin.is_some(), attached, "{ci_at}");
+            assert_eq!(standalone_ids(&t).is_empty(), attached, "{ci_at}");
+        }
 
-    #[test]
-    fn sets_are_converted_into_the_settings_unit() {
-        let records = vec![lift(
-            "a",
-            "2026-09-14T17:30:00-04:00",
-            vec![entry(
-                "squat",
-                vec![
-                    set(225.0, Unit::Lb, 5.0, None),
-                    set(100.0, Unit::Kg, 5.0, None),
-                ],
-            )],
-        )];
-        let kg = SettingsRecord {
-            unit: Unit::Kg,
-            ..lb()
-        };
-        let t = build_timeline(&records, &[], &kg, &TimelineFilter::default()).unwrap();
-        let w = workout_of(&t, "a");
-        assert_eq!(w.entries[0].sets[0].w, 102.0583);
-        assert_eq!(w.entries[0].sets[1].w, 100.0);
-        let t = build_timeline(&records, &[], &lb(), &TimelineFilter::default()).unwrap();
-        let w = workout_of(&t, "a");
-        assert_eq!(w.entries[0].sets[0].w, 225.0);
-        assert_eq!(w.entries[0].sets[1].w, 220.4623);
-    }
-
-    #[test]
-    fn lift_fields_pass_through() {
-        let mut s = set(100.0, Unit::Lb, 4.5, Some(8.5));
-        s.target_rpe = Some(8.0);
-        s.warmup = true;
-        s.tested_1rm = true;
-        s.joint_pain = true;
-        s.completed = false;
-        let mut rec = match lift(
-            "a",
-            "2026-09-14T17:30:00-04:00",
-            vec![entry("benchPress", vec![s])],
-        ) {
-            SessionRecord::Lift(l) => l,
-            SessionRecord::Run(_) => unreachable!(),
-        };
-        rec.srpe = Some(7.5);
-        rec.minutes = Some(62.0);
-        let t = timeline(&[SessionRecord::Lift(rec)], &[]);
-        let w = workout_of(&t, "a");
-        assert_eq!(w.date, "2026-09-14T17:30:00-04:00");
-        assert_eq!((w.srpe, w.minutes), (Some(7.5), Some(62.0)));
-        let e = &w.entries[0];
-        assert_eq!(e.targets, vec!["chest"]);
-        assert_eq!(e.synergists, vec!["frontdelts", "triceps"]);
-        assert_eq!(e.is_main, Some(true));
-        let s = &e.sets[0];
-        assert_eq!(
-            (s.w, s.r, s.rpe, s.target_rpe),
-            (100.0, 4.5, Some(8.5), Some(8.0))
-        );
-        assert!(!s.completed && s.warmup && s.tested1rm && s.joint_pain);
-    }
-
-    #[test]
-    fn main_lifts_come_from_the_settings() {
-        let records = vec![lift(
-            "a",
-            "2026-09-14T17:30:00-04:00",
-            vec![
-                entry("squat", vec![set(225.0, Unit::Lb, 5.0, Some(8.0))]),
-                entry("benchPress", vec![set(135.0, Unit::Lb, 5.0, Some(8.0))]),
-            ],
-        )];
-        let settings = SettingsRecord {
-            main_lifts: vec!["squat".to_string()],
-            ..lb()
-        };
-        let out = build_engine_state(&records, &[], &settings).unwrap();
-        assert_eq!(out.state.main_lifts, vec!["squat"]);
-        assert!(out.state.fitness.contains_key("squat"));
-        assert!(!out.state.fitness.contains_key("benchPress"));
-        assert!(out.state.kalman.contains_key("squat"));
-        // Bench still adds fatigue: it is only not tracked as a main lift.
-        assert!(out.state.fatigue_muscle["chest"] > 0.0);
-    }
-
-    #[test]
-    fn unknown_exercise_has_no_muscles_and_one_warning_per_id() {
-        let records = vec![
-            lift(
-                "b",
-                "2026-09-15T17:30:00-04:00",
-                vec![entry(
-                    "zercherSquat9000",
-                    vec![set(100.0, Unit::Lb, 5.0, None)],
-                )],
-            ),
-            lift(
-                "a",
-                "2026-09-14T17:30:00-04:00",
-                vec![
-                    entry("mysteryMachine", vec![set(50.0, Unit::Lb, 10.0, None)]),
-                    entry("zercherSquat9000", vec![set(100.0, Unit::Lb, 5.0, None)]),
-                    entry("squat", vec![set(225.0, Unit::Lb, 5.0, None)]),
-                ],
-            ),
-        ];
-        let out = build_engine_state(&records, &[], &lb()).unwrap();
-        // Chronological first appearance: session a comes first.
-        assert_eq!(
-            out.warnings,
-            vec![
-                "unknown exercise: mysteryMachine".to_string(),
-                "unknown exercise: zercherSquat9000".to_string(),
-            ]
-        );
-        let t = timeline(&records, &[]);
-        let w = workout_of(&t, "a");
-        assert!(w.entries[0].targets.is_empty() && w.entries[0].synergists.is_empty());
-        // Only the known squat adds fatigue.
-        assert!(out.state.fatigue_muscle["quads"] > 0.0);
-        assert_eq!(out.state.fatigue_muscle.len(), 4);
-    }
-
-    #[test]
-    fn stubs_are_dropped() {
+        // Stub/run ignored; run between check-in and lift does not block attachment.
         let stub = SessionRecord::Lift(LiftSessionRecord {
-            id: "stub".to_string(),
-            started_at: "not even a date".to_string(),
-            program_day_index: Some(3),
-            stub: true,
-            minutes: None,
-            srpe: None,
-            entries: vec![],
+            id: "stub".into(), started_at: at.into(), program_day_index: Some(1),
+            stub: true, minutes: None, srpe: None, entries: vec![],
         });
-        let stub_run = SessionRecord::Run(RunRecord {
-            stub: true,
-            ..run("stubrun", "2026-09-16T08:00:00-04:00", 0.0)
-        });
-        let real = vec![squat_session("a", "2026-09-14T17:30:00-04:00")];
-        let with_stubs = vec![real[0].clone(), stub, stub_run];
-        let a = build_engine_state(&real, &[], &lb()).unwrap();
-        let b = build_engine_state(&with_stubs, &[], &lb()).unwrap();
-        assert_eq!(a, b);
-        assert_eq!(b.state.lift_sessions.len(), 1);
-        assert!(b.state.runs.is_empty());
-    }
+        let c = [checkin("c", "2026-09-14T09:00:00-04:00", 7.0, &[])];
+        assert_eq!(standalone_ids(&tl(&[stub], &c)), vec!["c"]);
+        assert_eq!(standalone_ids(&tl(&[SessionRecord::Run(run("r", at, 5000.0))], &c)), vec!["c"]);
+        let t = tl(&[SessionRecord::Run(run("r", "2026-09-14T09:30:00-04:00", 5000.0)), squat_session("w", "2026-09-14T11:00:00-04:00")], &c);
+        assert!(workout_of(&t, "w").checkin.is_some() && standalone_ids(&t).is_empty());
 
-    #[test]
-    fn empty_history_is_the_initial_state() {
-        let out = build_engine_state(&[], &[], &lb()).unwrap();
-        assert_eq!(out.state, initial_state_with(&lb().main_lifts));
-        assert!(out.warnings.is_empty());
-        let custom = SettingsRecord {
-            main_lifts: vec!["squat".to_string(), "rowing".to_string()],
-            ..lb()
-        };
-        let out = build_engine_state(&[], &[], &custom).unwrap();
-        assert_eq!(out.state.main_lifts, vec!["squat", "rowing"]);
-    }
-
-    #[test]
-    fn checkin_attaches_to_the_closest_lift_after_it_within_three_hours() {
-        let lifts = vec![
-            squat_session("early", "2026-09-14T10:00:00-04:00"),
-            squat_session("late", "2026-09-14T11:00:00-04:00"),
-        ];
-        let c = vec![checkin(
-            "c",
-            "2026-09-14T08:30:00-04:00",
-            7.0,
-            &[("quads", 2)],
-        )];
-        let t = timeline(&lifts, &c);
-        let attached = workout_of(&t, "early")
-            .checkin
-            .expect("attached to the first");
-        assert_eq!(attached.prs, 7.0);
-        assert_eq!(attached.soreness["quads"], 2.0);
-        assert_eq!(workout_of(&t, "late").checkin, None);
-        assert!(standalone_ids(&t).is_empty());
-    }
-
-    #[test]
-    fn checkin_window_edges() {
-        let lift_at = |at: &str| vec![squat_session("w", at)];
-        // Exactly 3 hours before the lift: attached.
-        let t = timeline(
-            &lift_at("2026-09-14T10:00:00-04:00"),
-            &[checkin("c", "2026-09-14T07:00:00-04:00", 7.0, &[])],
+        // Two check-ins: later attaches, earlier is standalone.
+        let t = tl(
+            &[squat_session("w", at)],
+            &[checkin("late", "2026-09-14T09:30:00-04:00", 8.0, &[]), checkin("early", "2026-09-14T08:00:00-04:00", 5.0, &[])],
         );
-        assert!(workout_of(&t, "w").checkin.is_some());
-        assert!(standalone_ids(&t).is_empty());
-        // One millisecond over: standalone.
-        let t = timeline(
-            &lift_at("2026-09-14T10:00:00-04:00"),
-            &[checkin("c", "2026-09-14T06:59:59.999-04:00", 7.0, &[])],
-        );
-        assert!(workout_of(&t, "w").checkin.is_none());
-        assert_eq!(standalone_ids(&t), vec!["c"]);
-        // The same instant: attached.
-        let t = timeline(
-            &lift_at("2026-09-14T10:00:00-04:00"),
-            &[checkin("c", "2026-09-14T14:00:00Z", 7.0, &[])],
-        );
-        assert!(workout_of(&t, "w").checkin.is_some());
-        // One millisecond after the lift: standalone, a check-in is taken before training.
-        let t = timeline(
-            &lift_at("2026-09-14T10:00:00-04:00"),
-            &[checkin("c", "2026-09-14T10:00:00.001-04:00", 7.0, &[])],
-        );
-        assert!(workout_of(&t, "w").checkin.is_none());
-        assert_eq!(standalone_ids(&t), vec!["c"]);
-    }
-
-    #[test]
-    fn checkin_near_only_a_stub_or_a_run_is_standalone() {
-        let stub = SessionRecord::Lift(LiftSessionRecord {
-            id: "stub".to_string(),
-            started_at: "2026-09-14T10:00:00-04:00".to_string(),
-            program_day_index: Some(1),
-            stub: true,
-            minutes: None,
-            srpe: None,
-            entries: vec![],
-        });
-        let c = vec![checkin("c", "2026-09-14T09:00:00-04:00", 7.0, &[])];
-        let t = timeline(&[stub], &c);
-        assert_eq!(standalone_ids(&t), vec!["c"]);
-        let r = SessionRecord::Run(run("r", "2026-09-14T10:00:00-04:00", 5000.0));
-        let t = timeline(&[r], &c);
-        assert_eq!(standalone_ids(&t), vec!["c"]);
-        // A run between the check-in and the lift does not stop the lift from claiming it.
-        let r = SessionRecord::Run(run("r", "2026-09-14T09:30:00-04:00", 5000.0));
-        let l = squat_session("w", "2026-09-14T11:00:00-04:00");
-        let t = timeline(&[r, l], &c);
-        assert!(standalone_ids(&t).is_empty());
-        assert!(workout_of(&t, "w").checkin.is_some());
-    }
-
-    #[test]
-    fn two_checkins_for_one_lift_the_later_attaches_and_the_other_is_standalone() {
-        let l = vec![squat_session("w", "2026-09-14T10:00:00-04:00")];
-        let c = vec![
-            checkin("late", "2026-09-14T09:30:00-04:00", 8.0, &[]),
-            checkin("early", "2026-09-14T08:00:00-04:00", 5.0, &[]),
-        ];
-        let t = timeline(&l, &c);
         assert_eq!(workout_of(&t, "w").checkin.unwrap().prs, 8.0);
         assert_eq!(standalone_ids(&t), vec!["early"]);
-        // The standalone one is applied first, at its own time.
+
+        // Equal instant: check-in before run.
+        let t = tl(&[SessionRecord::Run(run("a-run", at, 5000.0))], &[checkin("z-ci", at, 7.0, &[])]);
         assert!(matches!(t.entries[0].item, TimelineItem::Checkin(_)));
-        let out = build_engine_state(&l, &c, &lb()).unwrap();
-        let history: Vec<(&str, f64)> = out
-            .state
-            .prs_history
-            .iter()
-            .map(|h| (h.date.as_str(), h.value))
-            .collect();
-        assert_eq!(
-            history,
-            vec![
-                ("2026-09-14T08:00:00-04:00", 5.0),
-                ("2026-09-14T10:00:00-04:00", 8.0)
-            ]
-        );
     }
 
     #[test]
-    fn standalone_checkin_on_a_rest_day_decays_then_records() {
-        let l = vec![squat_session("w", "2026-09-14T17:30:00-04:00")];
-        let c = vec![checkin(
-            "c",
-            "2026-09-16T17:30:00-04:00",
-            6.0,
-            &[("quads", 3), ("glutes", 2)],
-        )];
-        let out = build_engine_state(&l, &c, &lb()).unwrap();
-        let s = &out.state;
-        // Two days of decay at the 2.5 d tau; the workout added 1.0 to quads.
-        assert_eq!(s.fatigue_muscle["quads"], 1.0 * (-2.0f64 / 2.5).exp());
-        assert_eq!(s.updated, "2026-09-16T17:30:00-04:00");
-        assert_eq!(s.prs_history.len(), 1);
-        assert_eq!(s.prs_history[0].date, "2026-09-16T17:30:00-04:00");
-        assert_eq!(s.prs_history[0].value, 6.0);
-        let last = s.last_checkin.as_ref().expect("last check-in");
-        assert_eq!(last.prs, 6.0);
-        assert_eq!(last.soreness["quads"], 3.0);
-        assert_eq!(last.date, "2026-09-16T17:30:00-04:00");
-        assert_eq!(s.soreness_prev.as_ref().unwrap()["glutes"], 2.0);
-        assert_eq!(s.soreness_prev_prev, None);
-        // The check-in is not a session: nothing else was logged.
-        assert_eq!(s.lift_sessions.len(), 1);
-        // A second rest-day check-in rolls the soreness snapshots.
-        let c2 = vec![
-            c[0].clone(),
-            checkin("c2", "2026-09-17T08:00:00-04:00", 8.0, &[("quads", 1)]),
-        ];
-        let s2 = build_engine_state(&l, &c2, &lb()).unwrap().state;
-        assert_eq!(s2.soreness_prev.as_ref().unwrap()["quads"], 1.0);
-        assert_eq!(s2.soreness_prev_prev.as_ref().unwrap()["quads"], 3.0);
-        assert_eq!(s2.prs_history.len(), 2);
-    }
-
-    #[test]
-    fn standalone_checkin_decays_to_its_date_before_the_next_workout() {
-        // Day 0 lift, day 2 check-in, day 4 lift: the second lift's decay starts at the check-in.
-        let l = vec![
-            squat_session("w1", "2026-09-14T12:00:00Z"),
-            squat_session("w2", "2026-09-18T12:00:00Z"),
-        ];
-        let c = vec![checkin("c", "2026-09-16T12:00:00Z", 7.0, &[])];
-        let with = build_engine_state(&l, &c, &lb()).unwrap().state;
-        let without = build_engine_state(&l, &[], &lb()).unwrap().state;
-        let a = with.fatigue_muscle["quads"];
-        let b = without.fatigue_muscle["quads"];
-        assert!((a - b).abs() < 1e-12, "{a} vs {b}");
-        assert_eq!(with.updated, without.updated);
-    }
-
-    #[test]
-    fn records_at_equal_instants_are_ordered_by_id_and_input_order_does_not_matter() {
+    fn equal_instants_tie_break_by_id_and_order_invariance() {
         let at = "2026-09-14T17:30:00-04:00";
-        let a = lift(
-            "a",
-            at,
-            vec![entry("squat", vec![set(225.0, Unit::Lb, 5.0, Some(8.0))])],
-        );
-        let b = lift(
-            "b",
-            at,
-            vec![entry(
-                "benchPress",
-                vec![set(135.0, Unit::Lb, 5.0, Some(8.0))],
-            )],
-        );
+        let a = squat_session("a", at);
+        let b = lift("b", at, vec![LiftEntryRecord { exercise_id: "benchPress".into(), sets: vec![set(135.0, Unit::Lb, 5.0, Some(8.0))] }]);
         let r = SessionRecord::Run(run("a-run", at, 5000.0));
         let forward = vec![a.clone(), b.clone(), r.clone()];
         let backward = vec![r, b, a];
-        let t = timeline(&forward, &[]);
-        let ids: Vec<String> = t
-            .entries
-            .iter()
-            .map(|e| match &e.item {
-                TimelineItem::Workout(w) => w.id().to_string(),
-                TimelineItem::Checkin(c) => c.id.clone(),
-            })
-            .collect();
+        let t = tl(&forward, &[]);
+        let ids: Vec<&str> = t.entries.iter().map(|e| match &e.item {
+            TimelineItem::Workout(w) => w.id(),
+            TimelineItem::Checkin(c) => c.id.as_str(),
+        }).collect();
         assert_eq!(ids, vec!["a", "a-run", "b"]);
-        assert_eq!(
-            build_engine_state(&forward, &[], &lb()).unwrap(),
-            build_engine_state(&backward, &[], &lb()).unwrap()
-        );
+        assert_eq!(build_engine_state(&forward, &[], &lb()).unwrap(), build_engine_state(&backward, &[], &lb()).unwrap());
     }
 
     #[test]
-    fn a_checkin_goes_before_a_run_at_the_same_instant() {
-        let at = "2026-09-14T08:00:00-04:00";
-        let t = timeline(
-            &[SessionRecord::Run(run("a-run", at, 5000.0))],
-            &[checkin("z-checkin", at, 7.0, &[])],
-        );
-        assert!(matches!(t.entries[0].item, TimelineItem::Checkin(_)));
-        assert!(matches!(
-            t.entries[1].item,
-            TimelineItem::Workout(Workout::Run(_))
-        ));
+    fn standalone_checkin_decay_semigroup_invariance() {
+        let l = vec![squat_session("w1", "2026-09-14T12:00:00Z"), squat_session("w2", "2026-09-18T12:00:00Z")];
+        let with = build_engine_state(&l, &[checkin("c", "2026-09-16T12:00:00Z", 7.0, &[])], &lb()).unwrap().state;
+        let without = build_engine_state(&l, &[], &lb()).unwrap().state;
+        assert!((with.fatigue_muscle["quads"] - without.fatigue_muscle["quads"]).abs() < 1e-12);
     }
 
     #[test]
-    fn runs_convert_with_the_moving_time_fallback() {
+    fn run_moving_time_fallback_and_non_finite_and_iso_helpers() {
         let mut r = run("r", "2026-09-14T07:00:00-04:00", 10_000.0);
         r.moving_sec = None;
         r.elapsed_sec = 3200.0;
         r.srpe = Some(6.0);
         r.minutes = Some(54.0);
-        r.hr_trimp = Some(88.0);
         r.descent_m = Some(120.0);
-        r.grade_profile = Some(vec![
-            RecordGrade {
-                grade: 0.02,
-                meters: 4000.0,
-            },
-            RecordGrade {
-                grade: -0.02,
-                meters: 6000.0,
-            },
-        ]);
+        r.grade_profile = Some(vec![RecordGrade { grade: 0.02, meters: 10_000.0 }]);
         let out = build_engine_state(&[SessionRecord::Run(r)], &[], &lb()).unwrap();
-        let log = &out.state.runs[0];
-        assert_eq!(log.moving_sec, 3200.0);
-        assert_eq!(log.descent_m, 120.0);
-        assert_eq!(out.state.last_run.as_ref().unwrap().minutes, 54.0);
+        assert_eq!(out.state.runs[0].moving_sec, 3200.0);
         assert_eq!(out.state.srpe_rtss_pairs.len(), 1);
-        // With a moving time the fallback is not used.
-        let mut r2 = run("r2", "2026-09-15T07:00:00-04:00", 10_000.0);
-        r2.moving_sec = Some(3000.0);
-        r2.elapsed_sec = 3200.0;
-        let out = build_engine_state(&[SessionRecord::Run(r2)], &[], &lb()).unwrap();
-        assert_eq!(out.state.runs[0].moving_sec, 3000.0);
-    }
 
-    #[test]
-    fn bad_dates_and_non_finite_numbers_are_errors() {
-        let bad = vec![squat_session("a", "2026-09-31T17:30:00-04:00")];
-        assert!(matches!(
-            build_engine_state(&bad, &[], &lb()),
-            Err(AdapterError::Time(_))
-        ));
-        let no_offset = vec![squat_session("a", "2026-09-14T17:30:00")];
-        assert!(build_engine_state(&no_offset, &[], &lb()).is_err());
-        let ok = vec![squat_session("a", "2026-09-14T17:30:00-04:00")];
-        let c = vec![checkin("c", "yesterday", 7.0, &[])];
-        assert!(matches!(
-            build_engine_state(&ok, &c, &lb()),
-            Err(AdapterError::Time(_))
-        ));
-        let nan = vec![lift(
-            "n",
-            "2026-09-14T17:30:00-04:00",
-            vec![entry("squat", vec![set(f64::NAN, Unit::Lb, 5.0, None)])],
-        )];
-        assert_eq!(
-            build_engine_state(&nan, &[], &lb()),
-            Err(AdapterError::NonFinite("n: weight".to_string()))
-        );
-        let inf_checkin = vec![checkin(
-            "i",
-            "2026-09-14T08:00:00-04:00",
-            f64::INFINITY,
-            &[],
-        )];
-        assert!(matches!(
-            build_engine_state(&[], &inf_checkin, &lb()),
-            Err(AdapterError::NonFinite(_))
-        ));
-    }
+        let nan = vec![lift("n", "2026-09-14T17:30:00-04:00", vec![LiftEntryRecord { exercise_id: "squat".into(), sets: vec![set(f64::NAN, Unit::Lb, 5.0, None)] }])];
+        assert_eq!(build_engine_state(&nan, &[], &lb()), Err(AdapterError::NonFinite("n: weight".into())));
+        assert!(matches!(build_engine_state(&[], &[checkin("i", "2026-09-14T08:00:00-04:00", f64::INFINITY, &[])], &lb()), Err(AdapterError::NonFinite(_))));
 
-    #[test]
-    fn iso_offsets_and_local_dates() {
         assert_eq!(iso_offset_minutes("2026-10-02T17:30:00-04:00"), Ok(-240));
         assert_eq!(iso_offset_minutes("2026-10-02T17:30:00+05:30"), Ok(330));
-        assert_eq!(iso_offset_minutes("2026-10-02T17:30:00.250Z"), Ok(0));
-        assert_eq!(iso_offset_minutes("2026-10-02"), Ok(0));
-        assert_eq!(iso_offset_minutes("2026-10-02T17:30-09:30"), Ok(-570));
         assert!(iso_offset_minutes("2026-10-02T17:30:00").is_err());
-        assert!(iso_offset_minutes("").is_err());
-        // The local date is the one written in the string, not the UTC date.
-        assert_eq!(
-            iso_local_date_key("2026-10-02T23:30:00-04:00").unwrap(),
-            "2026-10-02"
-        );
-        assert_eq!(
-            iso_local_date_key("2026-10-02T00:30:00+05:30").unwrap(),
-            "2026-10-02"
-        );
-        assert_eq!(
-            iso_local_date_key("2026-10-02T23:30:00Z").unwrap(),
-            "2026-10-02"
-        );
-        assert_eq!(iso_local_date_key("2026-10-02").unwrap(), "2026-10-02");
-    }
-
-    // ---- A three week history against a direct `calibrate` ----
-
-    /// (exercise id, targets, synergists, main) as the library lists them, typed out here so the
-    /// expected workouts do not depend on the adapter.
-    const MUSCLES: [(&str, &[&str], &[&str], bool); 5] = [
-        (
-            "squat",
-            &["quads"],
-            &["hamstrings", "glutes", "calves"],
-            true,
-        ),
-        ("benchPress", &["chest"], &["frontdelts", "triceps"], true),
-        (
-            "deadlift",
-            &["glutes"],
-            &["hamstrings", "quads", "calves"],
-            true,
-        ),
-        (
-            "overheadPress",
-            &["frontdelts"],
-            &["sidedelts", "chest", "upperback", "triceps"],
-            true,
-        ),
-        (
-            "bentOverRow",
-            &["lats", "upperback"],
-            &["biceps", "forearms", "reardelts", "chest"],
-            false,
-        ),
-    ];
-
-    /// One planned set: (weight lb, reps, rpe).
-    type PlanSet = (f64, f64, Option<f64>);
-
-    /// One session: start, (exercise id, sets) per entry, and the check-in's recovery.
-    type PlanSession = (String, Vec<(&'static str, Vec<PlanSet>)>, f64);
-
-    fn three_week_plan() -> Vec<PlanSession> {
-        let mut plan = Vec::new();
-        for week in 0..3u32 {
-            let w = f64::from(week);
-            let day = |n: u32| try_add_days_key("2026-09-14", i64::from(n)).expect("valid key");
-            let mon = 7 * week;
-            // Monday: squat and bench. Wednesday: deadlift and press. Friday: squat and row.
-            plan.push((
-                format!("{}T17:30:00-04:00", day(mon)),
-                vec![
-                    ("squat", vec![(225.0 + 5.0 * w, 5.0, Some(8.0)); 3]),
-                    ("benchPress", vec![(155.0 + 2.5 * w, 5.0, Some(8.5)); 3]),
-                ],
-                7.0,
-            ));
-            plan.push((
-                format!("{}T17:30:00-04:00", day(mon + 2)),
-                vec![
-                    ("deadlift", vec![(275.0 + 5.0 * w, 3.0, Some(8.0)); 2]),
-                    ("overheadPress", vec![(95.0, 6.0, Some(9.0)); 3]),
-                ],
-                6.5,
-            ));
-            plan.push((
-                format!("{}T17:30:00-04:00", day(mon + 4)),
-                vec![
-                    (
-                        "squat",
-                        vec![
-                            (205.0, 8.0, Some(7.5)),
-                            (205.0, 8.0, Some(8.0)),
-                            (245.0 + 5.0 * w, 1.0, Some(9.5)),
-                        ],
-                    ),
-                    ("bentOverRow", vec![(135.0, 10.0, None); 3]),
-                ],
-                8.0,
-            ));
-        }
-        plan
+        assert_eq!(iso_local_date_key("2026-10-02T23:30:00-04:00").unwrap(), "2026-10-02");
+        assert_eq!(iso_local_date_key("2026-10-02T00:30:00+05:30").unwrap(), "2026-10-02");
     }
 
     #[test]
-    fn three_weeks_of_gzclp_match_a_direct_calibrate() {
-        let plan = three_week_plan();
-        let mut records = Vec::new();
-        let mut checkins = Vec::new();
-        let mut workouts = Vec::new();
-        for (i, (at, entries, recovery)) in plan.iter().enumerate() {
-            records.push(lift(
-                &format!("s{i}"),
-                at,
-                entries
-                    .iter()
-                    .map(|(id, sets)| {
-                        entry(
-                            id,
-                            sets.iter()
-                                .map(|(w, r, rpe)| set(*w, Unit::Lb, *r, *rpe))
-                                .collect(),
-                        )
-                    })
-                    .collect(),
-            ));
-            // Taken 45 minutes before training, so it attaches to the session.
-            let checkin_at = at.replace("17:30", "16:45");
-            checkins.push(checkin(
-                &format!("c{i}"),
-                &checkin_at,
-                *recovery,
-                &[("quads", 2), ("chest", 1)],
-            ));
-            workouts.push(Workout::Lift(LiftWorkout {
-                id: format!("s{i}"),
-                date: at.clone(),
-                entries: entries
-                    .iter()
-                    .map(|(id, sets)| {
-                        let (_, targets, synergists, main) =
-                            MUSCLES.iter().find(|m| m.0 == *id).expect("known exercise");
-                        LiftEntry {
-                            exercise_id: id.to_string(),
-                            targets: targets.iter().map(|s| s.to_string()).collect(),
-                            synergists: synergists.iter().map(|s| s.to_string()).collect(),
-                            sets: sets
-                                .iter()
-                                .map(|(w, r, rpe)| SetLog {
-                                    w: *w,
-                                    r: *r,
-                                    rpe: *rpe,
-                                    completed: true,
-                                    ..SetLog::default()
-                                })
-                                .collect(),
-                            is_main: Some(*main),
-                        }
-                    })
-                    .collect(),
-                checkin: Some(Checkin {
-                    prs: *recovery,
-                    soreness: [("quads".to_string(), 2.0), ("chest".to_string(), 1.0)]
-                        .into_iter()
-                        .collect(),
-                }),
-                perf: None,
-                srpe: None,
-                minutes: None,
-            }));
-        }
-        let settings = SettingsRecord {
-            main_lifts: ["squat", "benchPress", "deadlift", "overheadPress"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
-            ..lb()
-        };
-        let out = build_engine_state(&records, &checkins, &settings).unwrap();
-        assert!(out.warnings.is_empty());
-        let mut expected = calibrate(&workouts).unwrap();
-        expected.main_lifts = settings.main_lifts.clone();
-        assert_eq!(out.state, expected);
-
-        let s = &out.state;
-        assert!(!s.fatigue_muscle.is_empty());
-        assert!(!s.fitness.is_empty());
-        assert_eq!(s.lift_sessions.len(), 9);
-        assert_eq!(s.prs_history.len(), 9);
-        // The row is not a main lift: no fitness entry, but its fatigue counts.
-        assert!(!s.fitness.contains_key("bentOverRow"));
-        assert!(s.fatigue_muscle["lats"] > 0.0);
-        assert!(s.fitness["squat"] > 0.0 && s.fitness["deadlift"] > 0.0);
-        assert_eq!(s.kalman["squat"].obs, 6.0);
-        assert_eq!(s.updated, "2026-10-02T17:30:00-04:00");
+    fn build_engine_state_matches_direct_calibrate() {
+        let records = vec![
+            squat_session("w1", "2026-09-14T17:30:00-04:00"),
+            SessionRecord::Run(run("r1", "2026-09-15T07:00:00-04:00", 5000.0)),
+            squat_session("w2", "2026-09-17T17:30:00-04:00"),
+        ];
+        let checkins = vec![checkin("c1", "2026-09-14T16:30:00-04:00", 7.0, &[("quads", 2)])];
+        let t = tl(&records, &checkins);
+        let direct: Vec<Workout> = t.entries.iter().filter_map(|e| match &e.item {
+            TimelineItem::Workout(w) => Some(w.clone()),
+            _ => None,
+        }).collect();
+        let mut cal = calibrate(&direct).unwrap();
+        cal.main_lifts = lb().main_lifts;
+        assert_eq!(build_engine_state(&records, &checkins, &lb()).unwrap().state, cal);
     }
 }

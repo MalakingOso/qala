@@ -1,0 +1,152 @@
+package com.qala.app.workout
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.qala.app.LocalAppContainer
+import com.qala.data.core.ExerciseCatalog
+import com.qala.data.model.WeightUnit
+import com.qala.data.program.PlanSwap
+import com.qala.design.PrimaryButton
+import com.qala.design.Qala
+import com.qala.design.QalaSheet
+import com.qala.design.QalaText
+import com.qala.design.QalaType
+import com.qala.design.SecondaryButton
+import com.qala.design.Stepper
+import kotlinx.coroutines.launch
+
+/**
+ * Swap (S61): replace exercise [index] of today's lift with another. The list starts with the exercises that work the same muscles, the most
+ * overlap first, then the rest A to Z; the search reaches all of them. "Today only" swaps at once and leaves the plan alone. "Rest of plan" asks
+ * for a weight the lifter can do for 5 on the new lift (the plans write weights as a share of the 1RM, which the swap sets) and then renames the lift in every line of the program. An
+ * exercise that is itself a swap or an addition has no plan line to rename, so it is not offered the second.
+ */
+@Composable
+fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Unit, onSwapped: () -> Unit) {
+    val container = LocalAppContainer.current
+    val store = container.workout
+    val c = Qala.colors
+    val scope = rememberCoroutineScope()
+    var catalog by remember { mutableStateOf<ExerciseCatalog?>(null) }
+    LaunchedEffect(open) { if (open && catalog == null) catalog = store.catalog() }
+    var query by rememberSaveable { mutableStateOf("") }
+    var pickedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var equipment by rememberSaveable { mutableStateOf<String?>(null) }
+    // 0 picks the lift; 1 asks for the weight of a swap in the plan.
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var weight by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var refusal by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val current = state.exercises.getOrNull(index)
+    val all = catalog?.exercises.orEmpty()
+    val now = all.firstOrNull { it.id == current?.exerciseId }
+    val mine = now?.targetMuscles.orEmpty().toSet()
+    val helpers = now?.synergistMuscles.orEmpty().toSet()
+    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    val matches = all
+        .filter { ex -> words.all { it in ex.name.lowercase() } }
+        .sortedWith(compareBy({ -it.targetMuscles.count { m -> m in mine } }, { -it.synergistMuscles.count { m -> m in helpers } }, { it.name }))
+    val picked = all.firstOrNull { it.id == pickedId }
+    val chosen = picked?.let { equipment ?: it.defaultEquipment }
+    // The same lift cannot stand in for itself, nor for one already on today's list.
+    val taken = picked != null && state.exercises.any { it.exerciseId == picked.id && (it.equipment ?: all.firstOrNull { e -> e.id == it.exerciseId }?.defaultEquipment) == chosen }
+    val ready = picked != null && !taken && current != null && current.doneCount == 0 && !busy
+
+    fun reset() { query = ""; pickedId = null; equipment = null; step = 0; refusal = null }
+
+    fun swapInPlan(w: Double) {
+        val ex = picked ?: return
+        busy = true
+        scope.launch {
+            val result = try {
+                store.swapInPlan(index, ex, chosen, w)
+            } catch (e: Exception) {
+                PlanSwap.Refused("The plan could not be changed.")
+            }
+            busy = false
+            when (result) {
+                PlanSwap.Swapped -> { reset(); onSwapped() }
+                is PlanSwap.Refused -> { refusal = result.reason; step = 0 }
+            }
+        }
+    }
+
+    QalaSheet(
+        open = open,
+        title = "Swap",
+        onClose = { if (!busy) onClose() },
+        hint = if (step == 0) "Same sets and reps, for today or for good." else "The plan's weights start from it.",
+        footer = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (step == 0) {
+                    PrimaryButton(
+                        "Today only",
+                        onClick = {
+                            val ex = picked ?: return@PrimaryButton
+                            scope.launch { store.swapToday(index, ex, chosen) }
+                            reset()
+                            onSwapped()
+                        },
+                        large = true,
+                        enabled = ready,
+                    )
+                    if (current != null && !current.added) {
+                        SecondaryButton(
+                            "Rest of plan",
+                            onClick = {
+                                val ex = picked ?: return@SecondaryButton
+                                refusal = null
+                                scope.launch {
+                                    weight = store.fiveRepStart(ex, chosen)
+                                    step = 1
+                                }
+                            },
+                            enabled = ready,
+                        )
+                    }
+                } else {
+                    PrimaryButton("Swap in the plan", onClick = { swapInPlan(weight) }, large = true, enabled = !busy)
+                    SecondaryButton("Back", onClick = { step = 0 }, enabled = !busy)
+                }
+            }
+        },
+    ) {
+        if (step == 0) {
+            ExercisePicker(catalog, matches, query, { query = it }, pickedId) { ex -> pickedId = ex.id; equipment = ex.defaultEquipment; refusal = null }
+            if (picked != null) EquipmentPicker(catalog, picked, equipment) { equipment = it; refusal = null }
+            if (taken) QalaText("That lift is already in today's workout.", Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted)
+            refusal?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
+        } else {
+            val unit = current?.unit ?: WeightUnit.Lb
+            val stepBy = if (unit == WeightUnit.Kg) 2.5 else 5.0
+            Stepper(
+                "A weight you can lift for 5",
+                formatWeight(weight),
+                { weight = (weight + it * stepBy).coerceAtLeast(0.0) },
+                "Less weight",
+                "More weight",
+                Modifier.fillMaxWidth(),
+                unit = unitLabel(unit),
+                canDecrease = weight > 0,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}

@@ -121,7 +121,8 @@ private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> U
     val scope = rememberCoroutineScope()
     val c = Qala.colors
     val unit = snapshot.unit
-    val next = snapshot.nextRun?.plan
+    // A planned run names the screen only when it is today's: a run started on another day is just a run.
+    val next = snapshot.nextRun?.takeIf { it.date == snapshot.date }?.plan
     val title = next?.let { "${it.label} · ${distanceIn(unit, it.distanceM)} ${distanceUnit(unit)}" } ?: "Run"
     var blocked by remember { mutableStateOf(false) }
     val gps = rememberGpsStatus()

@@ -53,7 +53,7 @@ private val Halo = Color(0x59E0652B)
 /** What a stage's time reads on the timeline: when a done stage was done, "now" on the stage the day is on, nothing for a later one (nothing is scheduled). */
 fun RailStage.timelineTime(): String? = when {
     state == StageDotState.Done -> doneTime
-    state == StageDotState.Now && !interlude -> "now"
+    state == StageDotState.Now -> "now"
     else -> null
 }
 
@@ -80,11 +80,10 @@ private fun Modifier.timelineAccess(active: Boolean, stages: List<RailStage>, vi
     if (active) timelineAccess(stages, viewing, onStep) else clearAndSetSemantics { }
 
 /** The index the progress line runs to: the last stage that is done or now. */
-private fun progressIndex(stages: List<RailStage>): Int = stages.indexOfLast { !it.interlude && (it.state == StageDotState.Done || it.state == StageDotState.Now) }.coerceAtLeast(0)
+private fun progressIndex(stages: List<RailStage>): Int = stages.indexOfLast { it.state == StageDotState.Done || it.state == StageDotState.Now }.coerceAtLeast(0)
 
 private fun dotRadius(stage: RailStage, scale: Float): Float = when {
     stage.state == StageDotState.Now -> 6.5f * scale
-    stage.interlude -> 3.5f * scale
     else -> 5f * scale
 }
 

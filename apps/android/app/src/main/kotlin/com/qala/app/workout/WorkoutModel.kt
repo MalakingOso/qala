@@ -98,13 +98,29 @@ data class ExerciseState(
     val ramps: List<RampSetState> = emptyList(),
     /** The seconds rested between ramp sets: warm-up time, not lifting or resting time, in the split. */
     val rampRestSec: Int = 0,
+    /** The warm-up is the open part of this exercise: its first ramp step not yet done takes the weight and sleeve, and the log button logs it. Off once the lifter moves to a work set, finishes the warm-up or ticks the last step. */
+    val rampMode: Boolean = false,
+    /** A ramp step the lifter opened ahead of its turn, to see its plates or change its weight; null while the open step is simply the first one not done. */
+    val rampPick: Int? = null,
     /** A grind lowered or dropped sets of this exercise: the finish-day scripts count it as a miss (S47). */
     val autoregulated: Boolean = false,
+    /** The plan's superset group for this exercise (`superset: A`), null for a normal one. Exercises sharing a name alternate set by set. */
+    val superset: String? = null,
+    /** Added by the lifter at the end of the day: not in the plan, so the program's scripts never see it, but the session saves it. */
+    val added: Boolean = false,
+    /** The planned exercise this one stands in for today (S61), whole, so swapping back restores it; null when this is not a swap. The program's scripts never see either. */
+    val swappedOut: ExerciseState? = null,
 ) {
+    /** The name of the planned lift this one replaces today. */
+    val swappedFrom: String? get() = swappedOut?.name
+
     /** Whether the lift is loaded with plates on a bar, which is what plate hints are for. */
     val barbell: Boolean get() = PlateMath.applies(unit, equipment == "barbell")
 
     val doneCount: Int get() = sets.count { it.done }
+
+    /** The ramp step the logger is on while the warm-up is open, null when it is not. */
+    val rampOpen: Int? get() = if (rampMode) rampPick?.takeIf { ramps.getOrNull(it)?.done == false } ?: ramps.indexOfFirst { !it.done }.takeIf { it >= 0 } else null
 
     /** The sets that are part of the workout: all but the ones a grind dropped. */
     val setCount: Int get() = sets.count { !it.skipped }
@@ -131,6 +147,9 @@ data class ExerciseState(
     /** The entry with the sets done so far marked completed: what the update and finish-day scripts read. */
     fun completedEntry(): JsonObject = completeEntry(scriptEntry(), sets.map { it.asLogged() }, unit)
 }
+
+/** The ledger line of a rest that is the program's own timer, as the rest planner words it too. */
+const val ProgramRestLabel = "The program's rest"
 
 /** The ledger line of a ramp rest. */
 const val WarmupRestLabel = "Rest between warm-up sets"
@@ -188,7 +207,17 @@ data class RestState(
 data class AutoregNote(val action: AutoregAction, val percent: Int, val why: AutoregWhy, val sets: Int, val weight: Double? = null)
 
 /** What the rest screen says it is resting from: "Back squat, set 2 logged, 150 lb x 3 at RPE 9". [warmup] is a ramp step, which has no RPE. */
-data class RestLogged(val exerciseName: String, val setNumber: Int, val weight: Double?, val reps: Double, val unit: WeightUnit, val rpe: Double?, val warmup: Boolean = false)
+data class RestLogged(
+    val exerciseName: String,
+    val setNumber: Int,
+    val weight: Double?,
+    val reps: Double,
+    val unit: WeightUnit,
+    val rpe: Double?,
+    val warmup: Boolean = false,
+    /** "Round 2 of 3 done": the round just finished and how many there are, for the exercises of a superset. */
+    val round: Pair<Int, Int>? = null,
+)
 
 /** What the rest-end notification says is next: "Back squat, set 3"; the end of the workout when there is no set after. */
 fun WorkoutState.restAlarmText(): String = restNext()?.let { "Next: ${it.exerciseName}, set ${it.setNumber}" } ?: "That was the last set"
@@ -242,6 +271,7 @@ data class Settled(val state: WorkoutState, val after: AfterLog)
 fun Logged.settle(nowMs: Long, autoRest: Boolean, contexts: Map<String, RestContext> = emptyMap()): Settled = when {
     !first -> Settled(state, AfterLog.Saved)
     next == null -> Settled(state, AfterLog.Finish)
+    state.inRound(ref, next) -> Settled(state, AfterLog.Next)          // on to the partner in the same round: no rest, so none is recorded
     autoRest -> Settled(state.startRest(ref, next, nowMs, contexts[state.exercises[ref.exercise].key] ?: RestContext(), plan, autoreg), AfterLog.Rest)
     else -> Settled(state, AfterLog.Next)
 }
@@ -276,6 +306,10 @@ data class WorkoutState(
     val warmupTicked: List<String> = emptyList(),
     /** A set already done whose numbers were changed since: leaving it counts as Save. */
     val dirty: SetRef? = null,
+    /** Chosen from Plan's + Workout rather than taken from Today: the workout screen shows this [day], not today's. */
+    val picked: Boolean = false,
+    /** Set when the workout is logged for a day that is over: the session is saved at this moment (noon of that day) with no rests, no timing and no notification. */
+    val backdatedMs: Long? = null,
 ) {
     val exercise: ExerciseState get() = exercises[current]
     val loggedSets: Int get() = exercises.sumOf { it.doneCount }
@@ -307,7 +341,38 @@ data class WorkoutState(
     fun next(): WorkoutState = if (current < exercises.lastIndex) show(current + 1) else this
 
     /** Picks set [set] of the current exercise, done or not. */
-    fun pickSet(set: Int): WorkoutState = show(current, set)
+    fun pickSet(set: Int): WorkoutState {
+        val shown = show(current, set)
+        return shown.copy(exercises = shown.exercises.replace(current, shown.exercise.copy(rampMode = false)))
+    }
+
+    /** Finishes the warm-up of exercise [exercise]: a rest running after a ramp step ends, the steps left count as done and the logger goes to the work sets. */
+    fun finishRamp(exercise: Int, nowMs: Long): WorkoutState {
+        if (exercises.getOrNull(exercise) == null) return this
+        val ended = if (rest?.ramp != null) endRest(nowMs, 0) else this
+        val ex = ended.exercises[exercise]
+        return ended.copy(exercises = ended.exercises.replace(exercise, ex.copy(ramps = ex.ramps.map { it.copy(done = true) }, rampMode = false, rampPick = null)))
+    }
+
+    /** Opens ramp step [step] of the current exercise for the logger, ahead of its turn: its plates show and its weight can be changed. A step already ticked stays as it is. */
+    fun pickRamp(step: Int): WorkoutState {
+        val ex = exercise
+        if (ex.ramps.getOrNull(step)?.done != false) return this
+        return copy(exercises = exercises.replace(current, ex.copy(rampMode = true, rampPick = step)))
+    }
+
+    /** Moves the weight of the open ramp step one step of the unit up ([direction] 1) or down (-1), never below zero. The empty bar has no weight to move. */
+    fun stepRamp(direction: Int): WorkoutState = editRamp { it.copy(load = (it.load + direction * weightStep(exercise.unit)).coerceAtLeast(0.0)) }
+
+    /** Sets the weight of the open ramp step to a [weight] that was typed: to the nearest tenth, between zero and [MaxWeight]. */
+    fun setRampLoad(weight: Double): WorkoutState = editRamp { if (weight.isFinite()) it.copy(load = Math.round(weight.coerceIn(0.0, MaxWeight) * 10) / 10.0) else it }
+
+    private fun editRamp(change: (RampSetState) -> RampSetState): WorkoutState {
+        val ex = exercise
+        val i = ex.rampOpen ?: return this
+        if (ex.ramps[i].bar) return this
+        return copy(exercises = exercises.replace(current, ex.copy(ramps = ex.ramps.replace(i, change(ex.ramps[i])))))
+    }
 
     // ---- the logger ----
 
@@ -371,7 +436,7 @@ data class WorkoutState(
         val change = if (autoreg) plan.autoreg?.let { judged.autoregulate(ref, it, lowered) } else null
         val done = change?.first ?: judged
         val next = done.nextOpen(ref)
-        return Logged(if (next != null) done.show(next.exercise, next.set) else done, ref, first = true, next = next, plan = plan, autoreg = change?.second)
+        return Logged(if (next != null) done.show(next.exercise, next.set) else done, ref, first = true, next = next, plan = done.roundRest(ref, next, plan), autoreg = change?.second)
     }
 
     private fun mapSet(ref: SetRef, change: (SetState) -> SetState): WorkoutState {
@@ -429,6 +494,8 @@ data class WorkoutState(
      */
     fun nextOpen(from: SetRef): SetRef? {
         val here = exercises[from.exercise]
+        // A superset alternates: the next set is the partner's while it has any left (a finished partner is skipped).
+        partners(from.exercise).forEach { e -> exercises[e].sets.indexOfFirst { it.open }.takeIf { it >= 0 }?.let { return SetRef(e, it) } }
         here.sets.indices.firstOrNull { it > from.set && here.sets[it].open }?.let { return SetRef(from.exercise, it) }
         here.sets.indices.firstOrNull { here.sets[it].open }?.let { return SetRef(from.exercise, it) }
         for (step in 1 until exercises.size) {
@@ -437,6 +504,39 @@ data class WorkoutState(
             if (open >= 0) return SetRef(e, open)
         }
         return null
+    }
+
+    // ---- supersets ----
+
+    /** The other exercises of [index]'s superset, in the order the rotation visits them after it: none for an exercise that is in no superset. */
+    fun partners(index: Int): List<Int> {
+        val group = exercises.getOrNull(index)?.superset ?: return emptyList()
+        val members = exercises.indices.filter { exercises[it].superset == group }
+        val at = members.indexOf(index)
+        return (1 until members.size).map { members[(at + it) % members.size] }
+    }
+
+    /** The partner that comes after the exercise at [index] in its superset, null when it has none. */
+    fun partnerOf(index: Int): ExerciseState? = partners(index).firstOrNull()?.let { exercises[it] }
+
+    /** Whether the set at [to] is the partner's turn in the round the set at [from] belongs to: the partner is still a set behind. */
+    fun inRound(from: SetRef, to: SetRef?): Boolean =
+        to != null && to.exercise != from.exercise && to.exercise in partners(from.exercise) && exercises[from.exercise].doneCount > exercises[to.exercise].doneCount
+
+    /** The round of a superset exercise's selected set, with the number of rounds it has: (2, 3) on the second of three sets. */
+    fun roundOf(index: Int): Pair<Int, Int>? {
+        val ex = exercises.getOrNull(index) ?: return null
+        return if (ex.superset == null) null else (ex.selected + 1) to ex.setCount
+    }
+
+    /**
+     * The rest that ends a round of a superset is the timer the plan gives the exercise, untouched by the planner (S54): 60 s stays 60 s. A set that
+     * is not the end of a round (a lone extra set, the last round, an exercise in no superset) keeps [plan].
+     */
+    private fun roundRest(ref: SetRef, next: SetRef?, plan: RestPlan): RestPlan {
+        val timer = exercises[ref.exercise].sets.getOrNull(ref.set)?.timerSec ?: return plan
+        if (next == null || next.exercise == ref.exercise || next.exercise !in partners(ref.exercise) || inRound(ref, next)) return plan
+        return plan.copy(seconds = timer, base = timer, adjust = 0, rows = listOf(RestRow(ProgramRestLabel, timer)))
     }
 
     // ---- rest ----
@@ -460,7 +560,8 @@ data class WorkoutState(
         val ramp = ex.ramps.getOrNull(step) ?: return this
         val ended = endRest(nowMs, if (ramp.done) 0 else setSeconds(ramp.reps.toDouble()))     // ticking a step on is a set just done; ticking it off is not
         val ticked = ex.ramps.replace(step, ramp.copy(done = !ramp.done))
-        val state = ended.copy(exercises = ended.exercises.replace(exercise, ended.exercises[exercise].copy(ramps = ticked)))
+        // Ticking the last step on ends the warm-up as the open part; taking a tick back inside it reopens that step.
+        val state = ended.copy(exercises = ended.exercises.replace(exercise, ended.exercises[exercise].copy(ramps = ticked, rampPick = null, rampMode = ex.rampMode && ticked.any { !it.done })))
         // Un-ticking a step only takes the tick back; ticking one starts its rest.
         if (ramp.done || ramp.restSec <= 0) return state
         val first = ex.firstOpen.takeIf { ex.sets.getOrNull(it)?.open == true }
@@ -496,7 +597,8 @@ data class WorkoutState(
             return RestLogged(ex.name, r.ramp + 1, step.load.takeIf { !step.bar }, step.reps.toDouble(), ex.unit, null, warmup = true)
         }
         val set = ex.sets[r.logged.set]
-        return RestLogged(ex.name, r.logged.set + 1, set.weight, set.reps, ex.unit, set.rpe)
+        val round = if (ex.superset == null) null else (r.logged.set + 1) to ex.setCount
+        return RestLogged(ex.name, r.logged.set + 1, set.weight, set.reps, ex.unit, set.rpe, round = round)
     }
 
     /** The set the rest is for; null with no rest or when the workout is done. */
@@ -505,7 +607,13 @@ data class WorkoutState(
         val next = r.next ?: return null
         val ex = exercises[next.exercise]
         val set = ex.sets[next.set]
-        val sameWeight = r.ramp == null && next.exercise == r.logged.exercise && set.weight == exercises[r.logged.exercise].sets[r.logged.set].weight
+        // In a superset the set just logged is the partner's, so "the plates stay on" is read against this exercise's own previous set.
+        val before = if (r.ramp == null && next.exercise in partners(r.logged.exercise)) ex.sets.take(next.set).lastOrNull { it.done } else null
+        val sameWeight = r.ramp == null && when {
+            next.exercise == r.logged.exercise -> set.weight == exercises[r.logged.exercise].sets[r.logged.set].weight
+            before != null -> set.weight == before.weight
+            else -> false
+        }
         return RestNext(
             exerciseName = ex.name,
             newExercise = next.exercise != r.logged.exercise,
@@ -529,7 +637,9 @@ data class WorkoutState(
         val set = ex.sets.mapNotNull { it.weight }
         val ramp = ex.ramps.filter { !it.bar }.map { it.load }
         val window = ex.sets.getOrNull(ex.selected)?.weight?.let { w -> (-reach..reach).map { (w + it * steps).coerceAtLeast(0.0) } }.orEmpty()
-        set + ramp + window
+        // The open warm-up step can be stepped too, so the plates of the weights around it are asked for ahead.
+        val rampWindow = ex.rampOpen?.let { ex.ramps[it] }?.takeIf { !it.bar }?.let { r -> (-reach..reach).map { (r.load + it * steps).coerceAtLeast(0.0) } }.orEmpty()
+        set + ramp + window + rampWindow
     }.distinct()
 
     /** Puts the plate answer into the rest after [logged], if that rest is still the one running. */
@@ -550,23 +660,35 @@ data class WorkoutState(
      * the line only says what comes next.
      */
     fun restHint(autoRest: Boolean = true): String? {
+        exercise.rampOpen?.let { i ->
+            val more = exercise.ramps.drop(i + 1).any { !it.done }
+            return "Rest ${formatClock(exercise.ramps[i].restSec)}, then " + if (more) "warm-up set ${i + 2}" else "set ${exercise.firstOpen + 1}"
+        }
         val set = selectedSet ?: return null
         if (set.done) return null
         val ref = SetRef(current, exercise.selected)
         val ex = exercise
-        val afterLogging = copy(exercises = exercises.replace(current, ex.copy(sets = ex.sets.replace(ref.set, set.copy(done = true)))))
+        val afterLogging = mapSet(ref) { it.copy(done = true) }
         val next = afterLogging.nextOpen(ref) ?: return "The last set, then you're done"
         val then = if (next.exercise == current) "set ${next.set + 1}" else exercises[next.exercise].name
-        if (!autoRest) return "Then $then"
+        if (!autoRest || afterLogging.inRound(ref, next)) return "Then $then"
+        afterLogging.roundRest(ref, next, RestPlan(0, 0, 0, emptyList())).takeIf { it.seconds > 0 }?.let { return "Rest ${formatClock(it.seconds)}, then $then" }
         val plan = restPlan(RestInput(ex.cls, set.targetReps, set.reps, set.rpe, set.targetRpe, ref.set + 1, set.amrap, set.timerSec, minReps = set.minReps))
         return "Rest about ${formatClock(plan.seconds)}, then $then"
     }
 
     /** The log button's words: "Log set 3", "Save set 3" for one already done, "Finish workout" when everything is done. */
     fun logLabel(): String {
+        exercise.rampOpen?.let { return "Log warm-up set ${it + 1}" }
         if (allDone && selectedSet?.done == true) return "Finish workout"
         val n = exercise.selected + 1
-        return if (selectedSet?.done == true) "Save set $n" else "Log set $n"
+        if (selectedSet?.done == true) return "Save set $n"
+        // Inside a pair the log button says where it goes next: the partner, in the same round.
+        val here = SetRef(current, exercise.selected)
+        val after = mapSet(here) { it.copy(done = true) }
+        val to = after.nextOpen(here)
+        if (exercise.superset != null && after.inRound(here, to)) return "Log · then ${exercises[to!!.exercise].name}"
+        return "Log set $n"
     }
 
     // ---- the update script ----
@@ -594,6 +716,72 @@ data class WorkoutState(
         return copy(exercises = exercises.replace(exercise, rewritten))
     }
 
+    // ---- an exercise added on the day ----
+
+    /**
+     * Adds [name] ([exerciseId] on [equipment]) at the end of the day: [sets] sets of [reps] at [weight], the last page of the workout and the
+     * last node of the rail, shown at once. It has no program behind it, so it has an empty entry and a key of its own (`added-<id>-<n>`),
+     * which keeps a lift that is already in the day from colliding with it.
+     */
+    fun addExercise(exerciseId: String, name: String, equipment: String?, unit: WeightUnit, cls: ExerciseClass, weight: Double?, sets: Int, reps: Int, lastTime: String? = null): WorkoutState {
+        val ex = ExerciseState(
+            key = addedKey(exerciseId),
+            exerciseId = exerciseId,
+            name = name,
+            unit = unit,
+            cls = cls,
+            entry = JsonObject(emptyMap()),
+            sets = List(sets.coerceAtLeast(1)) { SetState(weight, reps.coerceAtLeast(1).toDouble()) },
+            lastTime = lastTime,
+            equipment = equipment,
+            added = true,
+        )
+        val grown = copy(exercises = exercises + ex)
+        return grown.show(grown.exercises.lastIndex)
+    }
+
+    /** A key no exercise of the day has: `added-<id>-<n>`, with n past every number an added or swapped lift already took. */
+    private fun addedKey(exerciseId: String): String {
+        val taken = exercises.filter { it.added }.mapNotNull { it.key.substringAfterLast('-').toIntOrNull() }
+        return "added-$exerciseId-${(taken.maxOrNull() ?: 0) + 1}"
+    }
+
+    /**
+     * Today only (S61): exercise [index] becomes [name] ([exerciseId] on [equipment]) for this workout. It takes the place the old one had, with
+     * its set and rep scheme and its rests, at [weight] and with a warm-up of [ramps], and it is kept like an added exercise: saved with the
+     * session but never seen by the program's scripts, so the lift it replaces does not move on today. Only an exercise with nothing logged can be
+     * swapped; one that has a done set is finished or left, and Add exercise covers the rest.
+     */
+    fun swapExercise(index: Int, exerciseId: String, name: String, equipment: String?, cls: ExerciseClass, weight: Double?, lastTime: String?, ramps: List<RampSetState>): WorkoutState {
+        val old = exercises.getOrNull(index)?.takeIf { it.doneCount == 0 } ?: return this
+        val swapped = ExerciseState(
+            key = addedKey(exerciseId),
+            exerciseId = exerciseId,
+            name = name,
+            unit = old.unit,
+            cls = cls,
+            entry = JsonObject(emptyMap()),
+            sets = old.sets.filter { !it.skipped }.map { SetState(weight, it.targetReps, minReps = it.minReps, amrap = it.amrap, targetRpe = it.targetRpe, timerSec = it.timerSec) },
+            lastTime = lastTime,
+            equipment = equipment,
+            ramps = ramps,
+            rampMode = ramps.isNotEmpty(),
+            superset = old.superset,
+            added = true,
+            swappedOut = old.swappedOut ?: old,
+        )
+        return copy(exercises = exercises.replace(index, swapped))
+    }
+
+    /** Swapping back to the planned lift (S61): the exercise it replaced today returns as it was, a planned one again. Only while nothing of the swap is logged. */
+    fun unswapExercise(index: Int): WorkoutState {
+        val old = exercises.getOrNull(index)?.takeIf { it.doneCount == 0 } ?: return this
+        return copy(exercises = exercises.replace(index, old.swappedOut ?: return this))
+    }
+
+    /** The plan's exercise at [index] replaced by [ex], read again from a program the lifter just changed (S61): same place, new lift. */
+    fun replacePlanned(index: Int, ex: ExerciseState): WorkoutState = copy(exercises = exercises.replace(index, ex))
+
     // ---- finishing ----
 
     /**
@@ -601,6 +789,14 @@ data class WorkoutState(
      * which come out of the lifting slice, so the three slices still add up to the workout's time.
      */
     fun toLifted(finishedAtMs: Long): LiftedSession {
+        backdatedMs?.let { at ->
+            return LiftedSession(
+                sessionId, programId, day, at, at,
+                exercises = exercises.map { ex ->
+                    LiftedExercise(ex.exerciseId, ex.key, ex.scriptEntry(), ex.sets.map { PlannedSet(it.targetWeight, ex.unit, it.targetReps, it.minReps, it.amrap, it.targetRpe, it.timerSec) }, ex.sets.map { it.asLogged(miss = ex.autoregulated) }, added = ex.added, equipment = ex.equipment)
+                },
+            )
+        }
         val ramp = rampRestSeconds()
         val warmup = if (warmupSec == null && ramp == 0) null else (warmupSec ?: 0) + ramp
         return LiftedSession(
@@ -614,7 +810,7 @@ data class WorkoutState(
             liftSec = (((finishedAtMs - startedAtMs).coerceAtLeast(0) / 1000).toInt() - restSeconds() - ramp).coerceAtLeast(0),
             exercises = exercises.map { ex ->
                 // A lowered set counts as a miss for the finish-day scripts; the history keeps what was lifted.
-                LiftedExercise(ex.exerciseId, ex.key, ex.scriptEntry(), ex.sets.map { PlannedSet(it.targetWeight, ex.unit, it.targetReps, it.minReps, it.amrap, it.targetRpe, it.timerSec) }, ex.sets.map { it.asLogged(miss = ex.autoregulated) })
+                LiftedExercise(ex.exerciseId, ex.key, ex.scriptEntry(), ex.sets.map { PlannedSet(it.targetWeight, ex.unit, it.targetReps, it.minReps, it.amrap, it.targetRpe, it.timerSec) }, ex.sets.map { it.asLogged(miss = ex.autoregulated) }, added = ex.added, equipment = ex.equipment)
             },
         )
     }
@@ -668,7 +864,7 @@ data class WorkoutState(
             prescribed: (LiftExercise) -> List<PlannedSet> = { it.sets },
             ramps: (LiftExercise) -> List<RampSetState> = { emptyList() },
             forWarmup: Boolean = false,
-            lastTime: (String) -> String? = { null },
+            lastTime: (liftKey: String) -> String? = { null },
         ): WorkoutState = WorkoutState(
             sessionId = sessionId,
             programId = day.programId,
@@ -678,20 +874,23 @@ data class WorkoutState(
             startedAtMs = startedAtMs,
             liftStarted = !forWarmup,
             warmupStartedAtMs = if (forWarmup) startedAtMs else null,
-            exercises = day.plan.exercises.map { ex ->
-                ExerciseState(
-                    key = ex.key,
-                    exerciseId = ex.exerciseId,
-                    name = ex.name,
-                    unit = day.unit,
-                    cls = ex.cls,
-                    entry = ex.entry,
-                    sets = prescribed(ex).map { SetState.of(it) },
-                    lastTime = lastTime(ex.exerciseId),
-                    equipment = ex.equipment,
-                    ramps = ramps(ex),
-                )
-            },
+            exercises = day.plan.exercises.map { ex -> exerciseOf(ex, day.unit, prescribed(ex), lastTime(ex.oneRepMaxKey), ramps(ex)) },
+        )
+
+        /** The workout's exercise for one of the program's own, with [sets] as it should show them. */
+        fun exerciseOf(ex: LiftExercise, unit: WeightUnit, sets: List<PlannedSet>, lastTime: String?, ramps: List<RampSetState>): ExerciseState = ExerciseState(
+            key = ex.key,
+            exerciseId = ex.exerciseId,
+            name = ex.name,
+            unit = unit,
+            cls = ex.cls,
+            entry = ex.entry,
+            sets = sets.map { SetState.of(it) },
+            lastTime = lastTime,
+            equipment = ex.equipment,
+            ramps = ramps,
+            rampMode = ramps.isNotEmpty(),
+            superset = ex.superset,
         )
     }
 }

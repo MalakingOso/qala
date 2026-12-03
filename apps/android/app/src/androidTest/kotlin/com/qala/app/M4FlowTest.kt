@@ -122,7 +122,7 @@ class M4FlowTest {
     fun aCheckInWithAHighSorenessMovesReadinessAndTheRail() {
         showApp(container())
         waitForTheSeed()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
         rule.onNodeWithText("READINESS · ESTIMATE", substring = true).performScrollTo()
         val before = readinessPoints()
 
@@ -135,7 +135,7 @@ class M4FlowTest {
         rule.onNode(hasContentDescription("4, still sore now") and hasAnyAncestor(hasContentDescription(firstMuscle))).performClick()
         rule.onNodeWithText("Save check-in").performClick()
 
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.onNodeWithText("READINESS · ", substring = true).performScrollTo()
         waitFor { rule.onAllNodes(hasText("READINESS · ESTIMATE", substring = true)).fetchSemanticsNodes().isEmpty() }
         val after = readinessPoints()
@@ -161,7 +161,7 @@ class M4FlowTest {
     fun skippingTodayAsSickShowsTheCardMakesARestShapeAndUndoRestoresTheLift() {
         showApp(container())
         waitForTheSeed()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
 
         skipToday("Sick")
         waitForText("Resting to get well. The plan shifts out.")
@@ -172,7 +172,7 @@ class M4FlowTest {
 
         openCards()
         rule.onNodeWithContentDescription("Undo today's skip, sick").performScrollTo().performClick()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
         waitFor { !textShown("Resting to get well. The plan shifts out.") }
         rule.onNodeWithText("Skip today").assertExists()
     }
@@ -202,7 +202,7 @@ class M4FlowTest {
 
         waitForText("Injured: quads")
         waitFor { rule.onAllNodes(sheetPane("Skip today")).fetchSemanticsNodes().isEmpty() }
-        railSays("Day stages: check-in now, 0 of 6 done")           // an injury trains around the muscle: the lift stays
+        railSays("Day stages: check-in now, 0 of 5 done")           // an injury trains around the muscle: the lift stays
         rule.onNodeWithText("Skip today").assertDoesNotExist()
 
         rule.onNodeWithText("Check in").performClick()
@@ -217,7 +217,7 @@ class M4FlowTest {
         val container = container()
         showApp(container)
         waitForTheSeed()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
 
         // Sick since yesterday: today is the second day.
         val yesterday = clock.noon.toLocalDate().minusDays(1).toString()
@@ -248,7 +248,7 @@ class M4FlowTest {
 
         openCards()
         rule.onNodeWithText("I am better").performScrollTo().performClick()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
         waitFor { !textShown("Feeling better?") }
         // The days already marked keep their mark: the status ended yesterday, it was not erased.
         val status = withTimeout(30_000) { container.availability.status.first { it.until != null } }
@@ -273,7 +273,7 @@ class M4FlowTest {
         val container = container()
         showApp(container)
         waitForTheSeed()
-        railSays("Day stages: check-in now, 0 of 6 done")        // Friday lifts by default
+        railSays("Day stages: check-in now, 0 of 5 done")        // Friday lifts by default
 
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithText("Training days".uppercase()).assertExists()
@@ -290,7 +290,7 @@ class M4FlowTest {
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithContentDescription("Friday").performClick()
         rule.onNodeWithContentDescription("Back").performClick()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
     }
 
     @Test

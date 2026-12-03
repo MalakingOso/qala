@@ -20,6 +20,8 @@ import com.qala.app.allex.AllExercisesScreen
 import com.qala.app.checkin.CheckInScreen
 import com.qala.app.coach.CoachScreen
 import com.qala.app.coach.coachDay
+import com.qala.app.exercise.ExerciseRef
+import com.qala.app.exercise.ExerciseScreen
 import com.qala.app.history.HistoryScreen
 import com.qala.app.plates.PlatesScreen
 import com.qala.app.plan.PlanPickerScreen
@@ -69,14 +71,16 @@ fun Screen(
     onPlates: () -> Unit,
     onEditPlates: () -> Unit,
     onPush: (Route) -> Unit,
+    exercise: ExerciseRef = ExerciseRef(""),
+    onExercise: (ExerciseRef) -> Unit = {},
     settingsFocus: SettingsFocus? = null,
     onSettingsFocused: () -> Unit = {},
 ) {
     when (route) {
         Route.Today -> TodayScreen(today, ui, scroll, onGo)
-        Route.Plan -> PlanScreen(snapshot, today, scroll, onGo, onChangePlan = { onPush(Route.PlanPicker) })
+        Route.Plan -> PlanScreen(snapshot, today, scroll, onGo, onChangePlan = { onPush(Route.PlanPicker) }, onExercise = onExercise)
         Route.Body -> BodyScreen(snapshot, scroll, onCheckIn = { onGo(Destination.CheckIn) })
-        Route.Progress -> ProgressScreen(snapshot, scroll)
+        Route.Progress -> ProgressScreen(snapshot, scroll, onExercise)
         Route.SessionComplete -> SessionCompleteScreen(scroll, onBack)
         Route.Coach -> CoachTab(snapshot, scroll)
         Route.History -> HistoryScreen(scroll, onBack)
@@ -91,10 +95,13 @@ fun Screen(
             )
         }
         Route.Workout -> OnSoftWash {
-            WorkoutScreen(programDay(today), onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = { onPush(Route.SessionComplete) })
+            // A workout picked from Plan's + Workout is on its own day, not today's.
+            val open by LocalAppContainer.current.workout.state.collectAsState()
+            WorkoutScreen(open?.takeIf { it.picked }?.day ?: programDay(today), onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = { onPush(Route.SessionComplete) }, onExercise = onExercise)
         }
         Route.Rest -> OnSoftWash { RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }) }
         Route.Run -> RunRoute(snapshot, onBack)
+        Route.Exercise -> ExerciseScreen(exercise, scroll, onBack)
         Route.AllExercises -> AllExercisesScreen(programDay(today), onBack, onWorkout = { onPush(Route.Workout) })
     }
 }

@@ -184,4 +184,38 @@ pub fn dry_run(
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+    use crate::runtime;
+    use crate::types::tests::settings_named;
+    use crate::util::generator::SequentialUid;
+
+    #[test]
+    fn dry_run_through_week_progression_blanks_and_unknown_day() {
+        let s = settings_named("lb");
+        let eval = |t: &str| runtime::force_evaluate_text(t, "t", &s, &mut SequentialUid::new());
+
+        let p = eval("# Week 1\n## Day 1\nSquat / 3x5 100lb\n## Day 2\nBench Press / 3x5 60lb\n# Week 2\n## Day 1\nSquat / 3x5 105lb\n");
+        let r1 = dry_run(&p, &s, &DryRunOpts { through_week: Some(1), ..Default::default() }, &mut SequentialUid::new()).unwrap();
+        assert_eq!(r1.sessions.iter().map(|x| (x.week, x.day_in_week)).collect::<Vec<_>>(), vec![(1, 1), (1, 2)]);
+        let r2 = dry_run(&p, &s, &DryRunOpts { through_week: Some(2), ..Default::default() }, &mut SequentialUid::new()).unwrap();
+        assert!(r2.sessions.len() >= 3 && r2.sessions[2].exercises[0].sets[0].weight.unwrap().value == 105.0);
+
+        let prog = eval("# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: lp(5lb)\n");
+        let rp = dry_run(&prog, &s, &DryRunOpts { sessions: Some(3), ..Default::default() }, &mut SequentialUid::new()).unwrap();
+        let w: Vec<f64> = rp.sessions.iter().map(|x| x.exercises[0].sets[0].weight.unwrap().value).collect();
+        assert_eq!(w, vec![100.0, 105.0, 110.0]);
+        assert!(rp.final_text.contains("115lb"));
+
+        let blank_p = eval("# Week 1\n## Day 1\nSplit Squat / 3x8 ?+\nBench Press / 3x5 100lb\n");
+        let before = serde_json::to_string(&blank_p).unwrap();
+        let rb = dry_run(&blank_p, &s, &DryRunOpts { sessions: Some(1), ..Default::default() }, &mut SequentialUid::new()).unwrap();
+        assert_eq!(serde_json::to_string(&blank_p).unwrap(), before);
+        assert_eq!(rb.blank_sets, 3);
+        assert!(rb.sessions[0].exercises[0].sets.iter().all(|x| x.blank && x.weight.is_none() && x.ask_weight));
+        assert!(!rb.final_text.contains(" 0lb"));
+
+        let err = dry_run(&prog, &s, &DryRunOpts { from_day: Some(9), ..Default::default() }, &mut SequentialUid::new()).unwrap_err();
+        assert!(err.0.contains("no day 9"));
+    }
+}

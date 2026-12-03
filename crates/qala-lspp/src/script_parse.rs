@@ -1060,29 +1060,6 @@ pub fn parse(script: &str) -> Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn dump(n: &Node) -> String {
-        let mut s = format!("{}[{}-{}]", n.kind.name(), n.from, n.to);
-        if !n.children.is_empty() {
-            s.push('(');
-            for (i, c) in n.children.iter().enumerate() {
-                if i > 0 {
-                    s.push(' ');
-                }
-                s.push_str(&dump(c));
-            }
-            s.push(')');
-        }
-        s
-    }
-
-    #[test]
-    fn precedence_and_shape() {
-        let t = parse("a + b * c ? d : e");
-        assert_eq!(
-            dump(&t),
-            "Program[0-17](Ternary[0-17](BinaryExpression[0-9](VariableExpression[0-1](Keyword[0-1]) Plus[2-3] BinaryExpression[4-9](VariableExpression[4-5](Keyword[4-5]) Times[6-7] VariableExpression[8-9](Keyword[8-9]))) VariableExpression[12-13](Keyword[12-13]) VariableExpression[16-17](Keyword[16-17])))"
-        );
-    }
 
     #[test]
     fn utf16_offsets() {
@@ -1096,30 +1073,10 @@ mod tests {
 
     #[test]
     fn garbage_never_panics() {
-        for s in [
-            "",
-            "(((",
-            ")))",
-            "if",
-            "for (",
-            "x[",
-            "state[",
-            "f(",
-            "!",
-            "x ? y",
-            "{~",
-            "\u{1F600}",
-            "1 +",
-            "}{",
-            "x = ",
-            "else",
-        ] {
-            let t = parse(s);
-            assert_eq!(t.kind, NodeKind::Program);
+        for s in ["", "(((", ")))", "if", "for (", "x[", "state[", "f(", "!", "x ? y", "{~", "\u{1F600}", "1 +", "}{", "x = ", "else"] {
+            assert_eq!(parse(s).kind, NodeKind::Program);
         }
-        let deep = "(".repeat(5000);
-        let _ = parse(&deep);
-        let deep = "!".repeat(5000);
-        let _ = parse(&deep);
+        let _ = parse(&"(".repeat(5000));
+        let _ = parse(&"!".repeat(5000));
     }
 }

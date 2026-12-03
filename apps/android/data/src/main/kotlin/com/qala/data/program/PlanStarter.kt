@@ -47,7 +47,7 @@ object StartingWeights {
 }
 
 sealed interface StartResult {
-    /** [weekdays] is the training days the plan set because the lifter's count did not match, or null when theirs were kept. */
+    /** [weekdays] is the training days that were written (chosen in the picker, or the plan's when the count did not match), or null when the lifter's were kept. */
     data class Started(val weekdays: List<Int>?) : StartResult
 
     data class Refused(val reason: String) : StartResult
@@ -65,15 +65,20 @@ class PlanStarter(
     private val drafts: WorkoutDraftStore,
     private val env: RepoEnv = RepoEnv(),
 ) {
-    /** [entered] holds one weight for every starting lift of [plan], in the lifter's unit. */
-    suspend fun start(plan: BuiltinPlan, entered: Map<String, Double>): StartResult {
-        require(plan.startingLifts.all { (entered[it.key] ?: 0.0) > 0.0 }) { "every starting lift needs a weight" }
+    /** [entered] holds a weight for every starting lift of [plan], in the lifter's unit; a plan with [BuiltinPlan.startsOptional] may leave some out. [chosenWeekdays] is the training days picked with it, null to leave them to the plan's rule. */
+    suspend fun start(plan: BuiltinPlan, entered: Map<String, Double>, chosenWeekdays: List<Int>? = null): StartResult {
+        require(plan.startsOptional || plan.startingLifts.all { (entered[it.key] ?: 0.0) > 0.0 }) { "every starting lift needs a weight" }
         if (drafts.load() != null) return StartResult.Refused("Finish or discard the workout in progress first.")
 
         val record = settings.settings.first()
         programs.save(plan.id, plan.programName, plan.text)
         StartingWeights.merge(plan, settings.exerciseData.first(), entered, record.unit)?.let { settings.setExerciseData(it) }
-        val weekdays = plan.defaultWeekdays.takeIf { record.trainingWeekdays.size != plan.daysPerWeek }
+        // The lifter's own choice in the picker wins; without one the plan's days apply only when the count differs.
+        val weekdays = if (chosenWeekdays != null) {
+            chosenWeekdays.distinct().sorted().takeIf { it.isNotEmpty() && it != record.trainingWeekdays.sorted() }
+        } else {
+            plan.defaultWeekdays.takeIf { record.trainingWeekdays.size != plan.daysPerWeek }
+        }
         weekdays?.let { settings.setTrainingWeekdays(it) }
         settings.setActiveProgram(plan.id, env.clock.nowMs())
         return StartResult.Started(weekdays)

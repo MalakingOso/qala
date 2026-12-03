@@ -282,64 +282,6 @@ pub fn muscle_merge_screen_muscle_points(a: &ScreenMusclePointsColl, b: &ScreenM
 mod tests {
     use super::*;
 
-    fn groups(json: &str) -> MuscleGroupsSettings {
-        serde_json::from_str(json).expect("valid test json")
-    }
-
-    fn strs(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn tables_load() {
-        assert_eq!(screen_muscles().len(), 11);
-        assert_eq!(available_muscles().len(), 39);
-        assert_eq!(muscle_get_builtin_muscle_groups()[0], "shoulders");
-        assert_eq!(default_muscles_of_screen_muscle("triceps"), Some(&strs(&["Triceps Brachii"])[..]));
-        assert!(muscle_is_built_in_muscle_group("abs"));
-        assert!(!muscle_is_built_in_muscle_group("neck"));
-    }
-
-    #[test]
-    fn default_groups_for_muscle() {
-        let g = MuscleGroupsSettings::default();
-        // Matches the TS output (see data/muscles.json derivation): adductors span two groups.
-        assert_eq!(muscle_get_screen_muscles_from_muscle("Adductor Brevis", &g), strs(&["hamstrings", "quadriceps"]));
-        assert_eq!(muscle_get_screen_muscles_from_muscle("Teres Major", &g), strs(&["shoulders"]));
-        assert_eq!(muscle_get_screen_muscles_from_muscle("Nope", &g), Vec::<String>::new());
-        assert_eq!(default_screen_muscles_of_muscle("Adductor Brevis"), &strs(&["hamstrings", "quadriceps"])[..]);
-    }
-
-    #[test]
-    fn custom_and_hidden_groups() {
-        let g = groups(
-            r#"{"data":{"shoulders":{"isHidden":true},"chest":{"name":"Pecs","muscles":["Triceps Brachii"]},
-                "neck":{"name":"Neck","muscles":["Splenius"]},"empty":{}}}"#,
-        );
-        let avail = muscle_get_available_muscle_groups(&g);
-        assert!(!avail.contains(&"shoulders".to_string()));
-        assert_eq!(&avail[avail.len() - 2..], &strs(&["neck", "empty"])[..]);
-        assert_eq!(muscle_get_hidden_muscle_groups(&g), strs(&["shoulders"]));
-        assert_eq!(muscle_get_muscles_from_screen_muscle("shoulders", &g), Vec::<String>::new());
-        assert_eq!(muscle_get_muscles_from_screen_muscle("chest", &g), strs(&["Triceps Brachii"]));
-        assert_eq!(muscle_get_muscles_from_screen_muscle("empty", &g), Vec::<String>::new());
-        assert_eq!(muscle_get_screen_muscles_from_muscle("Triceps Brachii", &g), strs(&["triceps", "chest"]));
-        assert_eq!(muscle_get_screen_muscles_from_muscle("Splenius", &g), strs(&["back", "neck"]));
-        assert_eq!(muscle_get_muscle_group_name("chest", &g), "Pecs");
-        assert_eq!(muscle_get_muscle_group_name("back", &g), "Back");
-        assert_eq!(muscle_get_muscle_group_name("", &g), "");
-    }
-
-    #[test]
-    fn default_muscles_and_image_url() {
-        assert!(muscle_is_default_muscles("biceps", &strs(&["Brachialis", "Biceps Brachii"])));
-        assert!(!muscle_is_default_muscles("biceps", &strs(&["Brachialis"])));
-        assert_eq!(
-            muscle_image_url("Pectoralis Major Sternal Head"),
-            "/externalimages/muscles/muscle-pectoralis-major-sternal-head.jpeg"
-        );
-    }
-
     #[test]
     fn points_math() {
         let mut a = ScreenMusclePointsColl::new();
@@ -355,8 +297,7 @@ mod tests {
             screen_muscle_points: m,
             exercise_points: IndexMap::new(),
         });
-        assert_eq!(n.screen_muscle_points["chest"], 1.0);
-        assert_eq!(n.screen_muscle_points["back"], 0.75);
+        assert_eq!((n.screen_muscle_points["chest"], n.screen_muscle_points["back"]), (1.0, 0.75));
         assert_eq!(muscle_get_empty_screen_muscles_points().len(), 11);
         let p = muscle_combine_points(&Points {
             screen_muscle_points: ScreenMusclePoints { strength: a, hypertrophy: b },

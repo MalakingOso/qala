@@ -82,4 +82,30 @@ pub fn unresolved_sets(program: &IEvaluatedProgram) -> Vec<UnresolvedSet> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+    use crate::runtime;
+    use crate::types::tests::settings_named;
+    use crate::util::generator::SequentialUid;
+
+    #[test]
+    fn unresolved_sets_blank_seeded_fixed_multiweek_and_mixed() {
+        let s = settings_named("lb");
+        let prog = |t: &str| runtime::force_evaluate_text(t, "t", &s, &mut SequentialUid::new());
+
+        let u = unresolved_sets(&prog("# Week 1\n## Day 1\nSplit Squat / 3x8 ?+\nBench Press / 3x5 100lb\n"));
+        assert_eq!(u.len(), 3);
+        assert!(u.iter().enumerate().all(|(i, x)| x.state == PartialState::Blank && x.set_index == i && x.weight.is_none() && x.reps == Some(8.0)));
+
+        let seeded = unresolved_sets(&prog("# Week 1\n## Day 1\nSplit Squat / 2x8 0lb+\n"));
+        assert!(seeded.len() == 2 && seeded.iter().all(|x| x.state == PartialState::Seeded && x.weight.is_some()));
+
+        assert!(unresolved_sets(&prog("# Week 1\n## Day 1\nChin Up / 3x8\nSquat / 3x5 100lb\n")).is_empty());
+
+        let multi = unresolved_sets(&prog("# Week 1\n## Day 1\nSplit Squat[1-2] / 1x8 ?+\n# Week 2\n## Day 1\n"));
+        assert_eq!(multi.iter().map(|x| (x.week, x.day)).collect::<Vec<_>>(), vec![(1, 1), (2, 2)]);
+
+        let mixed = unresolved_sets(&prog("# Week 1\n## Day 1\nSplit Squat / 1x8 50lb, 2x8 ?+\n"));
+        assert_eq!(mixed.iter().map(|x| x.set_index).collect::<Vec<_>>(), vec![1, 2]);
+    }
+}

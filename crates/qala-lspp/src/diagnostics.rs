@@ -355,4 +355,45 @@ pub fn script_diagnostics(text: &str) -> Vec<Diagnostic> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn planner_and_script_suggestions_and_clean_inputs() {
+        assert!(planner_diagnostics("# Week 1\n## Day 1\nSquat / 3x5 100lb\n").is_empty());
+        assert!(script_diagnostics("if (completedReps >= reps) { weights += 5lb }").is_empty());
+
+        for (text, line, want) in [
+            ("Squat / 3x", 1, "put a rep count after the x, for example 3x5"),
+            ("# Week 1\n## Day 1\nSquat / 3x5 100lb\nBench / 3xx5", 4, "remove the extra x"),
+            ("Squat / 3x5 100kgs", 1, "weights end in lb or kg, for example 100lb or 100kg"),
+            ("Squat / 3x5 / progress: lp(1lb", 1, "add the missing closing )"),
+        ] {
+            let d = planner_diagnostics(text).into_iter().next().expect(text);
+            assert_eq!(d.line, line, "{text}");
+            assert!(d.suggestion.as_deref().unwrap_or("").starts_with(want), "{text}: {:?}", d.suggestion);
+        }
+        let unclosed = planner_diagnostics("Squat / 3x5 / progress: custom() {~ if (1 ").pop().unwrap();
+        assert_eq!(unclosed.suggestion.as_deref(), Some("close the script with ~} on its own line"));
+        let sd = script_diagnostics("if (completedReps >= ) { weights += }");
+        assert_eq!(sd[0].suggestion.as_deref(), Some("the operator needs a value on its right, for example weights += 5lb"));
+    }
+
+    #[test]
+    fn utf16_line_col_and_garbage_bounds() {
+        let text = "# Week 1\n\u{1F3CB} Squat / 3x";
+        let d = planner_diagnostics(text).into_iter().next().unwrap();
+        let units: Vec<u16> = text.encode_utf16().collect();
+        assert_eq!((d.line, d.from, d.col, d.end_line, d.end_col), (2, units.len() - 1, units.len() - 9, 2, units.len() - 8));
+
+        let u: Vec<u16> = "ab\ncd\n".encode_utf16().collect();
+        assert_eq!((line_col(&u, 0), line_col(&u, 2), line_col(&u, 3), line_col(&u, 99)), ((1, 1), (1, 3), (2, 1), (3, 1)));
+
+        for t in ["", "((((", "\u{1F3CB}\u{FE0F} / 3x5", "Squat / 3x5 / progress: custom() { if } ", "{~", "~}\n\n/"] {
+            let n = t.encode_utf16().count();
+            for d in planner_diagnostics(t).into_iter().chain(script_diagnostics(t)) {
+                assert!(d.from <= d.to && d.to <= n && d.line >= 1 && d.col >= 1, "{t:?} {d:?}");
+            }
+        }
+    }
+}

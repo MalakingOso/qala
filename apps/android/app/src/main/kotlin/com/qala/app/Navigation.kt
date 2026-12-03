@@ -5,8 +5,8 @@ import com.qala.app.today.Destination
 
 /**
  * The places the shell can show. Five are tabs; History, Settings, the plan picker, check-in, the lifting flow (warm-up, workout, rest,
- * all exercises) and the run stub are pushed over a tab. Two screens have a parent of their own: Rest, which sits over
- * Workout, and All exercises, which sits over whichever flow screen opened it. A hand-written two-level model still
+ * all exercises) and the run stub are pushed over a tab. Three screens have a parent of their own: Rest, which sits over
+ * Workout, and All exercises and an exercise's own screen, which sit over whichever flow screen opened them. A hand-written two-level model still
  * covers both, and Navigation Compose versus Navigation 3 stays open.
  */
 sealed interface Route {
@@ -22,6 +22,7 @@ sealed interface Route {
     data object Plates : Route { override val id = "plates" }
     data object PlanPicker : Route { override val id = "plan-picker" }
     data object AllExercises : Route { override val id = "allex" }
+    data object Exercise : Route { override val id = "exercise" }
     data object CheckIn : Route { override val id = "check-in" }
     data object WarmUp : Route { override val id = "warm-up" }
     data object Workout : Route { override val id = "workout" }
@@ -31,7 +32,7 @@ sealed interface Route {
 
     companion object {
         val tabs: List<Route> = listOf(Today, Plan, Body, Progress, Coach)
-        private val all: List<Route> = tabs + History + Settings + Plates + PlanPicker + CheckIn + WarmUp + Workout + Rest + Run + SessionComplete + AllExercises
+        private val all: List<Route> = tabs + History + Settings + Plates + PlanPicker + CheckIn + WarmUp + Workout + Rest + Run + SessionComplete + AllExercises + Exercise
 
         fun fromId(id: String): Route = all.firstOrNull { it.id == id } ?: Today
     }
@@ -39,7 +40,7 @@ sealed interface Route {
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises -> true
+        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, Route.Exercise -> true
         else -> false
     }
 
@@ -74,7 +75,11 @@ data class Nav(val route: Route = Route.Today, val origin: Route = Route.Today, 
     fun push(screen: Route): Nav =
         // The Warm-up the workout linked to goes back to it when it starts the workout, rather than stacking a second one.
         if (screen == Route.Workout && route == Route.WarmUp && parent == Route.Workout) Nav(Route.Workout, origin)
-        else Nav(screen, if (route.isPushed) origin else route, parent = if (screen == Route.AllExercises || (screen == Route.WarmUp && route == Route.Workout)) route else null)
+        else Nav(
+            screen,
+            if (route.isPushed) origin else route,
+            parent = if (screen == Route.AllExercises || (screen == Route.Exercise && route.isFocus) || (screen == Route.WarmUp && route == Route.Workout)) route else null,
+        )
 
     /**
      * The state after Back, or null at the root (Today), where Back leaves the app. Rest goes back to the workout under
@@ -82,7 +87,7 @@ data class Nav(val route: Route = Route.Today, val origin: Route = Route.Today, 
      */
     fun back(): Nav? = when {
         route == Route.Rest -> Nav(Route.Workout, origin)
-        (route == Route.AllExercises || route == Route.WarmUp) && parent != null -> Nav(parent, origin)
+        (route == Route.AllExercises || route == Route.Exercise || route == Route.WarmUp) && parent != null -> Nav(parent, origin)
         route.isPushed -> Nav(origin, Route.Today)
         route != Route.Today -> Nav(Route.Today, Route.Today)
         else -> null
@@ -111,3 +116,6 @@ fun Nav.go(to: Destination): Nav = when (to) {
     Destination.History -> push(Route.History)
     Destination.Skip -> this          // opens the skip sheet over Today: the shell handles it, nothing navigates
 }
+
+/** Whether the tab bar is dropped: in the lifting flow, and on an exercise's screen opened from it. */
+val Nav.hidesBar: Boolean get() = route.isFocus || (route == Route.Exercise && parent?.isFocus == true)

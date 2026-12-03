@@ -113,7 +113,7 @@ class WorkoutFlowTest {
         val day = withTimeout(60_000) { container.engine.snapshot.first { it.today?.programDay != null }.today!!.programDay!! }
         container.checkIns.save(7.0)
         container.sessions.markStageDone(StubStage.WARM_UP, day)
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
         day
     }
 
@@ -180,7 +180,7 @@ class WorkoutFlowTest {
         rule.onNodeWithText("Done").performClick()
 
         // Back on Today, with the lift done on the rail.
-        railSays("Day stages: run now, 3 of 6 done")
+        railSays("Day stages: 3 of 5 done")
 
         val saved = withTimeout(60_000) {
             container.sessions.liftSessions.first { all -> all.any { it.session.startedAtMs == clock.nowMs() && !it.session.stub } }
@@ -272,7 +272,7 @@ class WorkoutFlowTest {
         inSheet("Finish workout?", "Finish workout").performClick()
         waitForText("Session complete")
         rule.onNodeWithText("Done").performClick()
-        railSays("Day stages: run now, 3 of 6 done")
+        railSays("Day stages: 3 of 5 done")
         assertNull(container.workout.saveError.value)
         assertEquals(1, container.sessions.liftSessions.first().count { !it.session.stub && it.session.startedAtMs == clock.nowMs() })
     }
@@ -309,7 +309,7 @@ class WorkoutFlowTest {
         waitForText("Log set 3")
         // Back (the in-app button), then the same Start workout comes back on set 3 with two sets logged.
         rule.onNodeWithContentDescription("Back").performClick()
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
         assertEquals(2, container.workout.state.value!!.loggedSets)
         rule.onNodeWithText("Resume workout").performClick()
         waitForText("Log set 3")
@@ -392,7 +392,7 @@ class WorkoutFlowTest {
         showApp(container, animate = true)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Start warm-up").performClick()
         rule.mainClock.advanceTimeBy(120)
@@ -413,7 +413,7 @@ class WorkoutFlowTest {
         showApp(container, animate = false)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Start warm-up").performClick()
         rule.mainClock.advanceTimeBy(48)
@@ -429,7 +429,7 @@ class WorkoutFlowTest {
         showApp(container)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.onNodeWithText("Start warm-up").performClick()
         waitForText("EASY CARDIO", substring = true)
         rule.onNodeWithContentDescription("All exercises").performClick()
@@ -453,7 +453,7 @@ class WorkoutFlowTest {
         rule.onNodeWithContentDescription("Finish workout").performClick()
         waitFor { rule.onAllNodes(sheetPane("Leave the workout?")).fetchSemanticsNodes().isNotEmpty() }
         inSheet("Leave the workout?", "Leave without saving").performClick()
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
         withTimeout(30_000) { while (container.workout.state.value != null) kotlinx.coroutines.delay(100) }
         assertEquals(sessionsBefore, container.sessions.liftSessions.first().size)
         container.database.close()
@@ -465,7 +465,7 @@ class WorkoutFlowTest {
         showApp(container)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.onNodeWithText("Start warm-up").performClick()
         waitForText("EASY CARDIO", substring = true)
         // The ramp sets are not a step here any more: they sit above the sets in the workout (S46). The cardio has its countdown.
@@ -474,7 +474,7 @@ class WorkoutFlowTest {
         rule.onNodeWithText("Start workout").performClick()
         waitForText("Log set 1")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
         container.database.close()
     }
 

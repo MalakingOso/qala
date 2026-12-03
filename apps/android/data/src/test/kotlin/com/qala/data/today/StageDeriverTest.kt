@@ -4,6 +4,8 @@ import com.qala.data.db.LiftStage
 import com.qala.data.model.Availability
 import com.qala.data.model.AvailabilityStatus
 import com.qala.data.model.DaySkip
+import com.qala.data.model.RunPlan
+import com.qala.data.model.RunPlanDay
 import com.qala.data.model.SkipReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,12 +13,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** StageDeriver (rail shapes, doneness/skipping, run-plan inclusion, warmup toggle, skips/injuries) and DayStatuses. */
 class StageDeriverTest {
-    private val mon = "2026-10-05"
-    private val tue = "2026-10-06"
-    private val wed = "2026-10-07"
-    private val sat = "2026-10-10"
-    private val sun = "2026-10-11"
+    private val mon = "2026-10-05"; private val tue = "2026-10-06"; private val wed = "2026-10-07"; private val sun = "2026-10-11"
+    private val monRun = RunPlan(listOf(RunPlanDay(0, 6437.0)))
+    private val tueRun = RunPlan(listOf(RunPlanDay(1, 6437.0)))
 
     private fun derive(
         today: String,
@@ -24,255 +25,98 @@ class StageDeriverTest {
         rules: DayRules = FakeRules(),
         dayCount: Int = 4,
         weekdays: Set<Int> = DefaultWeekdays,
+        runPlan: RunPlan = RunPlan(),
         warmupEnabled: Boolean = true,
-    ) = StageDeriver.derive(TodayInput(today, weekdays, dayCount, records, rules, warmupEnabled = warmupEnabled))
+    ) = StageDeriver.derive(TodayInput(today, weekdays, dayCount, records, rules, runPlan = runPlan, warmupEnabled = warmupEnabled))
 
     private fun TodayPlan.states() = stages.associate { it.id to it.state }
 
-    // ---- shape ----
-
     @Test
-    fun aRestDayHasThreeStagesAndNeverSix() {
-        val plan = derive(tue)
-        assertFalse(plan.liftDay)
-        assertNull(plan.programDay)
-        assertEquals(listOf(StageId.CHECK_IN, StageId.RECOVER, StageId.WIND_DOWN), plan.stages.map { it.id })
-        assertEquals(StageId.CHECK_IN, plan.now)
-        assertEquals(StageState.NOW, plan.stages[0].state)
-        assertTrue(plan.stages.drop(1).all { it.state == StageState.LATER && it.passive })
-        assertNull("rest because nothing is planned, not because of a skip", plan.skipReason)
+    fun railShapesForRestLiftRunWarmupOffAndNoProgram() {
+        assertEquals(listOf(StageId.CHECK_IN), derive(tue).stages.map { it.id })
+        assertEquals(listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT), derive(mon).stages.map { it.id })
+        assertEquals(listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT, StageId.RUN), derive(mon, runPlan = monRun).stages.map { it.id })
+        assertEquals(listOf(StageId.CHECK_IN, StageId.RUN), derive(tue, runPlan = tueRun).stages.map { it.id })
+        assertEquals(listOf(StageId.CHECK_IN, StageId.LIFT), derive(mon, warmupEnabled = false).stages.map { it.id })
+        assertEquals(listOf(StageId.CHECK_IN, StageId.LIFT, StageId.RUN), derive(mon, runPlan = monRun, warmupEnabled = false).stages.map { it.id })
+
+        // Unscheduled run logged today does not add RUN to rail.
+        assertEquals(3, derive(mon, DayRecords(runs = listOf(run(mon)))).stages.size)
+        assertEquals(1, derive(tue, DayRecords(runs = listOf(run(tue)))).stages.size)
+
+        // No program -> rest shape with noProgram=true unless a lift was already logged.
+        val noProg = derive(mon, dayCount = 0)
+        assertTrue(noProg.noProgram && !noProg.liftDay && noProg.stages.map { it.id } == listOf(StageId.CHECK_IN))
+        assertTrue(derive(mon, DayRecords(liftSessions = listOf(liftStub(mon, day = null))), dayCount = 0).liftDay)
     }
 
     @Test
-    fun aLiftDayHasSixStagesInOrder() {
-        val plan = derive(mon)
-        assertTrue(plan.liftDay)
-        assertEquals(
-            listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT, StageId.RUN, StageId.RECOVER, StageId.WIND_DOWN),
-            plan.stages.map { it.id },
-        )
-        assertEquals(StageId.CHECK_IN, plan.now)
-        assertEquals(1, plan.programDay)
+    fun donenessAdvancementSkippingTimestampsAndMorningRun() {
+        val step1 = derive(mon, DayRecords(checkIns = listOf(checkIn(mon, hour = 8))))
+        assertEquals(StageId.WARM_UP, step1.now)
+        val step2 = derive(mon, DayRecords(checkIns = listOf(checkIn(mon, 8)), liftSessions = listOf(warmup(mon, hour = 16), liftStub(mon, hour = 17))))
+        assertNull(step2.now)
+        assertEquals(at(mon, 17), step2.stages.first { it.id == StageId.LIFT }.doneAtMs)
+
+        // With scheduled run, lift done -> RUN is now; run done -> all done.
+        val withRun = derive(mon, DayRecords(checkIns = listOf(checkIn(mon)), liftSessions = listOf(warmup(mon), liftStub(mon))), runPlan = monRun)
+        assertEquals(StageId.RUN, withRun.now)
+        val allDone = derive(mon, DayRecords(checkIns = listOf(checkIn(mon)), liftSessions = listOf(warmup(mon), liftStub(mon)), runs = listOf(run(mon, stub = true))), runPlan = monRun)
+        assertNull(allDone.now)
+
+        // Non-lift run day: check-in -> RUN; morning run before check-in doesn't skip check-in.
+        val runDay = derive(tue, DayRecords(runs = listOf(run(tue))), runPlan = tueRun)
+        assertEquals(StageId.CHECK_IN, runDay.now)
+        assertEquals(StageState.DONE, runDay.states()[StageId.RUN])
+
+        // Real lift marks warmup DONE; lone lift stub marks prior stages SKIPPED.
+        assertEquals(StageState.DONE, derive(mon, DayRecords(liftSessions = listOf(lift(mon)))).states()[StageId.WARM_UP])
+        val stubOnly = derive(mon, DayRecords(liftSessions = listOf(liftStub(mon))), runPlan = monRun)
+        assertEquals(listOf(StageState.SKIPPED, StageState.SKIPPED, StageState.DONE, StageState.NOW), stubOnly.stages.map { it.state })
+
+        // Morning run on lift day skips nothing; yesterday/late-night offset isolation.
+        val amRun = derive(mon, DayRecords(runs = listOf(run(mon))), runPlan = monRun)
+        assertEquals(listOf(StageState.NOW, StageState.LATER, StageState.LATER, StageState.DONE), amRun.stages.map { it.state })
+        assertEquals(StageId.CHECK_IN, derive(mon, DayRecords(checkIns = listOf(checkIn(sun)), liftSessions = listOf(warmup(sun)))).now)
+        assertEquals(StageState.DONE, derive(mon, DayRecords(checkIns = listOf(checkIn(mon, hour = 23)))).states()[StageId.CHECK_IN])
+        assertEquals(StageState.NOW, derive(tue, DayRecords(checkIns = listOf(checkIn(mon, hour = 23)))).states()[StageId.CHECK_IN])
     }
 
     @Test
-    fun withTheWarmupOffALiftDayHasNoWarmupStageAndTheLiftFollowsTheCheckIn() {
-        val plan = derive(mon, warmupEnabled = false)
-        assertEquals(listOf(StageId.CHECK_IN, StageId.LIFT, StageId.RUN, StageId.RECOVER, StageId.WIND_DOWN), plan.stages.map { it.id })
-        assertEquals(StageId.CHECK_IN, plan.now)
-    }
+    fun skipsInjuriesRotationAndRustRulesAgreement() {
+        val skipped = derive(mon, rules = FakeRules(mapOf(mon to SkipReason.Sick)), runPlan = monRun)
+        assertFalse(skipped.liftDay || skipped.hasRun)
+        assertEquals(SkipReason.Sick, skipped.skipReason)
+        assertEquals(listOf(StageId.CHECK_IN), skipped.stages.map { it.id })
+        assertNull(derive(tue, rules = FakeRules(mapOf(tue to SkipReason.Sick))).skipReason)
 
-    @Test
-    fun theTrainingWeekdaysSettingDecidesWhichDaysLift() {
-        assertFalse(derive(mon, weekdays = setOf(1, 3)).liftDay)
-        assertTrue(derive(tue, weekdays = setOf(1, 3)).liftDay)
-        assertFalse(derive(sat, weekdays = emptySet()).liftDay)
-    }
+        // Logged lift beats skip; injury keeps lift + run stages; warmup stub alone doesn't advance rotation.
+        assertEquals(2, derive(mon, DayRecords(liftSessions = listOf(liftStub(mon, day = 2))), FakeRules(mapOf(mon to SkipReason.Sick))).programDay)
+        assertEquals(4, derive(mon, rules = FakeRules(mapOf(mon to SkipReason.Injured)), runPlan = monRun).stages.size)
+        assertEquals(3, derive(mon, DayRecords(liftSessions = listOf(liftStub("2026-10-03", 2), warmup("2026-10-04", 3)))).programDay)
+        assertEquals(3, derive(wed, DayRecords(liftSessions = listOf(lift(wed, 3)))).programDay)
 
-    // ---- doneness ----
-
-    @Test
-    fun nowAdvancesAsStagesAreDoneAndSkipsThePassiveOnes() {
-        var records = DayRecords(checkIns = listOf(checkIn(mon)))
-        assertEquals(StageId.WARM_UP, derive(mon, records).now)
-
-        records = DayRecords(checkIns = listOf(checkIn(mon)), liftSessions = listOf(warmup(mon)))
-        assertEquals(StageId.LIFT, derive(mon, records).now)
-
-        records = DayRecords(checkIns = listOf(checkIn(mon)), liftSessions = listOf(warmup(mon), liftStub(mon)))
-        val plan = derive(mon, records)
-        assertEquals(StageId.RUN, plan.now)
-        assertEquals(StageState.DONE, plan.states().getValue(StageId.LIFT))
-
-        records = DayRecords(
-            checkIns = listOf(checkIn(mon)),
-            liftSessions = listOf(warmup(mon), liftStub(mon)),
-            runs = listOf(run(mon, stub = true)),
-        )
-        val finished = derive(mon, records)
-        assertNull("the passive stages are never now", finished.now)
-        assertEquals(
-            listOf(StageState.DONE, StageState.DONE, StageState.DONE, StageState.DONE, StageState.LATER, StageState.LATER),
-            finished.stages.map { it.state },
-        )
-    }
-
-    @Test
-    fun doneStagesCarryTheTimeOfTheirRecord() {
-        val records = DayRecords(
-            checkIns = listOf(checkIn(mon, hour = 8)),
-            liftSessions = listOf(warmup(mon, hour = 16), liftStub(mon, hour = 17)),
-        )
-        val stages = derive(mon, records).stages.associateBy { it.id }
-        assertEquals(at(mon, 8), stages.getValue(StageId.CHECK_IN).doneAtMs)
-        assertEquals(at(mon, 16), stages.getValue(StageId.WARM_UP).doneAtMs)
-        assertEquals(at(mon, 17), stages.getValue(StageId.LIFT).doneAtMs)
-        assertEquals(OFFSET, stages.getValue(StageId.LIFT).doneOffsetMin)
-        assertNull("later stages show no time", stages.getValue(StageId.RUN).doneAtMs)
-        assertNull(stages.getValue(StageId.RECOVER).doneAtMs)
-    }
-
-    @Test
-    fun aStubCountsLikeARealRecord() {
-        val real = DayRecords(liftSessions = listOf(lift(mon, day = 1)))
-        val stub = DayRecords(liftSessions = listOf(liftStub(mon, day = 1)))
-        for (records in listOf(real, stub)) {
-            val states = derive(mon, records).states()
-            assertEquals(StageState.DONE, states.getValue(StageId.LIFT))
-        }
-        assertEquals(
-            "a real session includes its warm-up; a lone lift stub does not",
-            StageState.DONE to StageState.SKIPPED,
-            derive(mon, real).states().getValue(StageId.WARM_UP) to derive(mon, stub).states().getValue(StageId.WARM_UP),
-        )
-    }
-
-    @Test
-    fun aStageLeftUndoneBeforeALaterOneIsSkipped() {
-        val records = DayRecords(liftSessions = listOf(liftStub(mon)))
-        val plan = derive(mon, records)
-        assertEquals(StageState.SKIPPED, plan.states().getValue(StageId.CHECK_IN))
-        assertEquals(StageState.SKIPPED, plan.states().getValue(StageId.WARM_UP))
-        assertEquals(StageState.DONE, plan.states().getValue(StageId.LIFT))
-        assertEquals(StageId.RUN, plan.now)
-        assertEquals("the run is next", StageState.NOW, plan.states().getValue(StageId.RUN))
-    }
-
-    @Test
-    fun aMorningRunBeforeTheLiftSkipsNothing() {
-        // The run sits after the lift in the rail but is often done first; it must not mark the lift skipped.
-        val plan = derive(mon, DayRecords(runs = listOf(run(mon))))
-        assertEquals(
-            listOf(StageState.NOW, StageState.LATER, StageState.LATER, StageState.DONE),
-            plan.stages.take(4).map { it.state },
-        )
-        assertEquals(StageId.CHECK_IN, plan.now)
-    }
-
-    @Test
-    fun yesterdaysRecordsDoNotCountToday() {
-        val records = DayRecords(checkIns = listOf(checkIn(sun)), liftSessions = listOf(warmup(sun)), runs = listOf(run(sun)))
-        val plan = derive(mon, records)
-        assertEquals(StageId.CHECK_IN, plan.now)
-        assertTrue(plan.stages.none { it.state == StageState.DONE })
-    }
-
-    @Test
-    fun theLocalDayFollowsTheOffsetTheRecordWasWrittenAt() {
-        // 23:30 local on Monday is already Tuesday in UTC; it is still Monday's check-in.
-        val late = checkIn(mon, hour = 23)
-        assertEquals(StageState.DONE, derive(mon, DayRecords(checkIns = listOf(late))).states().getValue(StageId.CHECK_IN))
-        assertEquals(StageState.NOW, derive(tue, DayRecords(checkIns = listOf(late))).states().getValue(StageId.CHECK_IN))
-    }
-
-    @Test
-    fun aRestDayCheckInIsDoneAndLeavesNothingNow() {
-        val plan = derive(tue, DayRecords(checkIns = listOf(checkIn(tue))))
-        assertEquals(StageState.DONE, plan.stages[0].state)
-        assertNull(plan.now)
-        assertEquals(3, plan.stages.size)
-    }
-
-    // ---- skips ----
-
-    @Test
-    fun aSkippedTrainingDayIsARestDayWithItsReason() {
-        val plan = derive(mon, rules = FakeRules(mapOf(mon to SkipReason.Sick)))
-        assertFalse(plan.liftDay)
-        assertEquals(SkipReason.Sick, plan.skipReason)
-        assertNull(plan.programDay)
-        assertEquals(3, plan.stages.size)
-    }
-
-    @Test
-    fun aSkipOnARestWeekdayIsNotReportedAsASkippedLiftDay() {
-        val plan = derive(tue, rules = FakeRules(mapOf(tue to SkipReason.Sick)))
-        assertFalse(plan.liftDay)
-        assertNull(plan.skipReason)
-    }
-
-    @Test
-    fun aLoggedLiftWinsOverASkipThatCoversItsDay() {
-        val plan = derive(
-            mon,
-            DayRecords(liftSessions = listOf(liftStub(mon, day = 2))),
-            FakeRules(mapOf(mon to SkipReason.Sick)),
-        )
-        assertTrue(plan.liftDay)
-        assertEquals(2, plan.programDay)
-        assertNull(plan.skipReason)
-    }
-
-    // ---- the day in the rotation ----
-
-    @Test
-    fun theFirstLiftIsDayOneAndTheRotationWraps() {
-        assertEquals(1, derive(mon).programDay)
-        assertEquals(2, derive(wed, DayRecords(liftSessions = listOf(liftStub(mon, day = 1)))).programDay)
-        assertEquals("after the last day comes the first", 1, derive(sat, DayRecords(liftSessions = listOf(lift("2026-10-09", day = 4)))).programDay)
-    }
-
-    @Test
-    fun aLiftLoggedTodayNamesItsOwnDayNotTheNextOne() {
-        val plan = derive(wed, DayRecords(liftSessions = listOf(lift(wed, day = 3))))
-        assertEquals(3, plan.programDay)
-    }
-
-    @Test
-    fun aWarmUpStubAloneDoesNotAdvanceTheRotation() {
-        val records = DayRecords(liftSessions = listOf(liftStub("2026-10-03", day = 2), warmup("2026-10-04", day = 3)))
-        assertEquals(3, derive(mon, records).programDay)
-    }
-
-    @Test
-    fun aMissedLiftIsDoneAgainNotSkippedOver() {
-        // Day 2 was logged on Saturday; Monday passed with nothing logged and no skip, so Wednesday is still day 3
-        // for the pointer after Saturday, and Monday's slot did not eat it.
-        val records = DayRecords(liftSessions = listOf(lift("2026-10-03", day = 2)))
-        assertEquals(3, derive(wed, records).programDay)
-    }
-
-    @Test
-    fun withoutAProgramATrainingWeekdayTakesTheRestDayShape() {
-        // Warm-up and lift have nothing to do, so a "now" would park on a stage that cannot be completed.
-        val plan = derive(mon, dayCount = 0)
-        assertFalse(plan.liftDay)
-        assertNull(plan.programDay)
-        assertEquals(listOf(StageId.CHECK_IN, StageId.RECOVER, StageId.WIND_DOWN), plan.stages.map { it.id })
-        assertEquals(StageId.CHECK_IN, plan.now)
-        assertTrue("the hero can say why", plan.noProgram)
-        assertNull("it is not a skip", plan.skipReason)
-        assertFalse("an ordinary rest day is not a missing program", derive(tue, dayCount = 0).noProgram)
-        assertFalse(derive(mon).noProgram)
-    }
-
-    @Test
-    fun aLiftAlreadyLoggedMakesItALiftDayEvenWithNoProgram() {
-        val plan = derive(mon, DayRecords(liftSessions = listOf(liftStub(mon, day = null))), dayCount = 0)
-        assertTrue(plan.liftDay)
-        assertFalse(plan.noProgram)
-    }
-
-    @Test
-    fun anInjuryDoesNotSkipTheDay() {
-        val plan = derive(mon, rules = FakeRules(mapOf(mon to SkipReason.Injured)))
-        assertTrue("an injured training day is still a lift day", plan.liftDay)
-        assertNull(plan.skipReason)
-        assertEquals(6, plan.stages.size)
-    }
-
-    @Test
-    fun theRustRulesAgreeWithTheFakeOnASickStatus() {
-        val availability = Availability(AvailabilityStatus.Sick, since = "2026-10-05", until = "2026-10-06")
-        val rules = RustDayRules(availability, listOf(DaySkip("2026-10-09", SkipReason.Scheduling)))
-        assertEquals(SkipReason.Sick, derive(mon, rules = rules).skipReason)
-        assertTrue(derive(wed, rules = rules).liftDay)
-        assertEquals(SkipReason.Scheduling, derive("2026-10-09", rules = rules).skipReason)
-    }
-
-    @Test
-    fun aRealSessionStageIsNull() {
-        assertNull(lift(mon).stage)
+        val rustRules = RustDayRules(Availability(AvailabilityStatus.Sick, "2026-10-05", "2026-10-06"), listOf(DaySkip("2026-10-09", SkipReason.Scheduling)))
+        assertEquals(SkipReason.Sick, derive(mon, rules = rustRules).skipReason)
+        assertEquals(SkipReason.Scheduling, derive("2026-10-09", rules = rustRules).skipReason)
         assertEquals(LiftStage.LIFT, liftStub(mon).stage)
+    }
+
+    @Test
+    fun dayStatusesPriorityNoteMuscleAndSickSince() {
+        val sick = Availability(AvailabilityStatus.Sick, since = "2026-10-04", note = "flu")
+        assertNull(DayStatuses.of(mon, sick, emptyList(), null, emptyList(), false))
+        val oneDay = DayStatuses.of(mon, sick, listOf(DaySkip(mon, SkipReason.Break, note = "rest")), SkipReason.Break, emptyList(), false)!!
+        assertEquals(StatusSpan.OneDay, oneDay.span)
+        assertNull(oneDay.sickSince)
+        assertNull(DayStatuses.of(mon, Availability(), listOf(DaySkip(mon, SkipReason.Break, note = "  ")), SkipReason.Break, emptyList(), false)!!.note)
+
+        val fromAvail = DayStatuses.of(mon, sick, listOf(DaySkip(tue, SkipReason.Break)), SkipReason.Sick, listOf("quads"), true)!!
+        assertEquals(StatusSpan.Range("2026-10-04", null), fromAvail.span)
+        assertEquals("2026-10-04", fromAvail.sickSince)
+        assertNull(fromAvail.muscle)
+
+        val inj = DayStatuses.of(mon, Availability(AvailabilityStatus.Injured, mon, "2026-10-11", "quads"), emptyList(), SkipReason.Injured, listOf("quads"), false)!!
+        assertEquals("quads", inj.muscle)
     }
 }

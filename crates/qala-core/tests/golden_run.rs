@@ -425,41 +425,6 @@ fn golden_filter() {
     run_file("filter", None, Some(filter_structure), run_filter);
 }
 
-/// The Kalman filter's `+ - * /` and V8's `Math.hypot` are reproduced operation by operation,
-/// so outside the trig calls the doubles can be identical. This reports how far off they are
-/// without failing; `golden_filter` is the gate.
-#[test]
-fn filter_exactness_report() {
-    let cases = load("filter");
-    let (mut exact, mut total) = (0usize, 0usize);
-    let mut per_key = std::collections::BTreeMap::<&str, (usize, usize)>::new();
-    for case in &cases {
-        let Ok(actual) = run_filter(case) else {
-            continue;
-        };
-        let Some(g) = case.expected.get("points").and_then(Value::as_array) else {
-            continue;
-        };
-        let Some(a) = actual.get("points").and_then(Value::as_array) else {
-            continue;
-        };
-        for (gp, ap) in g.iter().zip(a) {
-            for key in ["speedMps", "distM", "lat", "lon"] {
-                total += 1;
-                let e = per_key.entry(key).or_default();
-                e.1 += 1;
-                if gp.get(key) == ap.get(key) {
-                    exact += 1;
-                    e.0 += 1;
-                }
-            }
-        }
-    }
-    eprintln!(
-        "filter points: {exact} of {total} fields bit-identical to V8; per field {per_key:?}"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // Inputs shared by the pipeline files
 // ---------------------------------------------------------------------------
@@ -826,17 +791,6 @@ fn golden_guided() {
 // process_run.json and process_run_2h.json
 // ---------------------------------------------------------------------------
 
-fn run_process(case: &Case) -> Result<Value, String> {
-    let i = &case.input;
-    let cfg = config_in(i.get("opts"));
-    let fixes = fixes_in(&i["fixes"]);
-    let run = process_run(&fixes, &cfg).map_err(|e| e.to_string())?;
-    let mut v = to_value(&run)?;
-    // The TS result does not carry the guided clock; the generator adds it from the points.
-    v["clock"] = to_value(&causal_clock_trace(&run.points, &cfg.autopause))?;
-    Ok(v)
-}
-
 /// What a discrete difference would look like: how many points and splits, which points carry the
 /// re-anchor flag, the pause intervals (input timestamps) and the guided event sequence.
 fn process_structure(golden: &Value, actual: &Value) -> Vec<String> {
@@ -870,18 +824,8 @@ fn process_structure(golden: &Value, actual: &Value) -> Vec<String> {
     errs
 }
 
-#[test]
-fn golden_process_run() {
-    run_file("process_run", None, Some(process_structure), run_process);
-}
-
-#[test]
-fn golden_process_run_2h() {
-    run_file("process_run_2h", None, Some(process_structure), run_process);
-}
-
 // ---------------------------------------------------------------------------
-// The recorder, fed fix by fix
+// The recorder, fed fix by fix (also verifies batch process_run parity & structure)
 // ---------------------------------------------------------------------------
 
 /// Push every fix of every `process_run` vector one at a time and check what comes out against
@@ -932,6 +876,7 @@ fn recorder_fed_fix_by_fix_equals_the_batch() {
             // The finished run equals the TS result (and what `process_run` gives).
             let mut v = to_value(&run).unwrap();
             v["clock"] = to_value(&causal_clock_trace(&run.points, &cfg.autopause)).unwrap();
+            errs.extend(process_structure(&case.expected, &v));
             compare("$", &case.expected, &v, tol, &mut errs);
             assert_eq!(
                 to_value(&run).unwrap(),

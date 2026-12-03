@@ -54,6 +54,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.qala.app.exercise.ExerciseRef
+import com.qala.app.exercise.ExerciseRefSaver
 import com.qala.app.settings.SettingsFocus
 import com.qala.app.workout.Alerts
 import com.qala.app.workout.AppVisibility
@@ -124,6 +126,8 @@ fun QalaApp(animate: Boolean? = null) {
         val scope = rememberCoroutineScope()
         // The plate calculator's Edit plates lands on Settings scrolled to the inventory.
         var settingsFocus by remember { mutableStateOf<SettingsFocus?>(null) }
+        // The exercise screen's lift, kept across a rotation; the route itself carries no arguments.
+        var exercise by rememberSaveable(stateSaver = ExerciseRefSaver) { mutableStateOf(ExerciseRef("")) }
         val context = LocalContext.current
         val latest by rememberUpdatedState(nav)
         // The one way the user moves the shell. A move across Today goes under the veil, quicker unless it is a push out of Today into a flow;
@@ -226,6 +230,8 @@ fun QalaApp(animate: Boolean? = null) {
                 onPlates = { navigate(latest.push(Route.Plates)) },
                 onEditPlates = { settingsFocus = SettingsFocus.Plates; navigate(latest.push(Route.Settings)) },
                 onPush = { navigate(latest.push(it)) },
+                exercise = exercise,
+                onExercise = { exercise = it; navigate(latest.push(Route.Exercise)) },
                 settingsFocus = settingsFocus,
                 onSettingsFocused = { settingsFocus = null },
             )
@@ -278,7 +284,7 @@ fun QalaApp(animate: Boolean? = null) {
                             label = "route",
                         ) { route ->
                             // Each screen is judged by its own route, so one that is leaving does not jump as the one arriving changes the bar.
-                            CompositionLocalProvider(LocalBarClearance provides if (route.isFocus || keyboardUp) 0.dp else barRoom) {
+                            CompositionLocalProvider(LocalBarClearance provides if (route.isFocus || (route == Route.Exercise && nav.hidesBar) || keyboardUp) 0.dp else barRoom) {
                                 key(route) {       // each screen keeps its own scroll position
                                     val scroll = rememberScrollState()
                                     Box(Modifier.fillMaxSize()) { screen(route, scroll) }
@@ -287,7 +293,7 @@ fun QalaApp(animate: Boolean? = null) {
                         }
                     }
                 }
-                if (!nav.route.isFocus) {
+                if (!nav.hidesBar) {
                     tabBar(Modifier.align(Alignment.BottomCenter).semantics { if (ui.skip.open) hideFromAccessibility() })
                 }
             }
@@ -307,7 +313,7 @@ private val Ease = CubicBezierEasing(0.25f, 1f, 0.5f, 1f)
 /** How deep a screen sits: a tab is 0, a pushed screen 1, and the ones opened over a pushed screen 2. Only the direction of a move reads it. */
 private val Route.depth: Int
     get() = when (this) {
-        Route.Rest, Route.AllExercises, Route.Plates, Route.SessionComplete -> 2
+        Route.Rest, Route.AllExercises, Route.Exercise, Route.Plates, Route.SessionComplete -> 2
         else -> if (isPushed) 1 else 0
     }
 

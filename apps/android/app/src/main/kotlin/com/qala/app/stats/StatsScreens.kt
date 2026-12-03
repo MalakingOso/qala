@@ -4,6 +4,9 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.defaultMinSize
+import com.qala.app.exercise.ExerciseRef
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -116,7 +119,7 @@ private fun Empty(text: String) {
  * muscle and the weeks of running. The picked lift is kept across a rotation.
  */
 @Composable
-fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState) {
+fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (ExerciseRef) -> Unit = {}) {
     val container = LocalAppContainer.current
     val stats by produceState<ProgressStats?>(null, snapshot) {
         value = withContext(container.env.work) { Stats.progress(snapshot, container.env.clock.nowMs(), container.env.clock.zone) }
@@ -140,7 +143,7 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState) {
         } else if (lift == null && s.setsByMuscle.isEmpty() && s.weeklyRunM.all { it.second == 0.0 }) {
             GlassNote("Nothing to chart yet. Lift or run and it shows up here.")
         } else {
-            if (lift != null) LiftCard(lift, unitName(unit))
+            if (lift != null) LiftCard(lift, unitName(unit)) { onExercise(ExerciseRef(lift.exerciseId)) }
             if (s.setsByMuscle.isNotEmpty()) {
                 val top = s.setsByMuscle.take(8)
                 ChartCard(
@@ -204,7 +207,7 @@ private fun LiftChip(text: String, selected: Boolean, onClick: () -> Unit) {
  * dashed reference. One rounding (a tenth) serves the figure, the headline, the reference and the "now" label, so they never disagree.
  */
 @Composable
-private fun LiftCard(t: LiftTrend, word: String) {
+private fun LiftCard(t: LiftTrend, word: String, onDetails: () -> Unit) {
     val points = t.points
     val values = points.map { it.value }
     val first = points.first()
@@ -214,7 +217,15 @@ private fun LiftCard(t: LiftTrend, word: String) {
         title = "${t.name} e1RM",
         table = points.map { dayLabel(it.date) to "${trimNumber(it.value)} $word" },
         head = {
-            Eyebrow("${t.name} · estimated 1RM")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Eyebrow("${t.name} · estimated 1RM", Modifier.weight(1f))
+                QalaText(
+                    "Details",
+                    Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClickLabel = "Open ${t.name}", onClick = onDetails).padding(start = 12.dp).wrapContentHeight(Alignment.CenterVertically),
+                    QalaType.button.copy(fontSize = 13.sp, textDecoration = TextDecoration.Underline),
+                    glassInk(),
+                )
+            }
             Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
                 QalaText(fig(last.value), style = QalaType.figure.copy(fontSize = 52.sp, lineHeight = 52.sp, letterSpacing = (-0.02).em), color = glassInk(), maxLines = 1)
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {

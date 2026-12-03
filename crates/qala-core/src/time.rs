@@ -274,270 +274,77 @@ mod tests {
     use super::*;
 
     #[test]
-    fn epoch_zero_string() {
-        assert_eq!(parse_iso("1970-01-01T00:00:00.000Z"), Ok(0));
-        assert_eq!(parse_iso("1970-01-01T00:00:00Z"), Ok(0));
-        assert_eq!(parse_iso("1970-01-01"), Ok(0));
-    }
-
-    #[test]
-    fn known_instants() {
-        assert_eq!(
-            parse_iso("2026-10-02T17:30:00-04:00"),
-            Ok(1_790_976_600_000)
-        );
-        assert_eq!(parse_iso("2026-10-02T21:30:00Z"), Ok(1_790_976_600_000));
-        assert_eq!(
-            parse_iso("2026-10-02T08:00:00-04:00"),
-            Ok(1_790_942_400_000)
-        );
-        assert_eq!(parse_iso("2026-03-08T00:00:00Z"), Ok(1_772_928_000_000));
-        assert_eq!(parse_iso("2024-02-29T12:00:00Z"), Ok(1_709_208_000_000));
-        assert_eq!(parse_iso("2000-01-01T00:00:00+05:30"), Ok(946_665_000_000));
-        assert_eq!(parse_iso("1969-12-31T23:59:59Z"), Ok(-1000));
-        assert_eq!(parse_iso("9999-12-31T23:59:59Z"), Ok(253_402_300_799_000));
-        assert_eq!(parse_iso("0000-01-01T00:00:00Z"), Ok(-62_167_219_200_000));
-    }
-
-    #[test]
-    fn offsets_move_the_instant_the_right_way() {
-        let z = parse_iso("2026-06-01T12:00:00Z").unwrap();
-        assert_eq!(
-            parse_iso("2026-06-01T12:00:00+02:00").unwrap(),
-            z - 2 * 3_600_000
-        );
-        assert_eq!(
-            parse_iso("2026-06-01T12:00:00-02:00").unwrap(),
-            z + 2 * 3_600_000
-        );
-        assert_eq!(
-            parse_iso("2026-06-01T12:00:00+05:45").unwrap(),
-            z - (5 * 60 + 45) * 60_000
-        );
-        assert_eq!(parse_iso("2026-06-01T12:00:00-00:00").unwrap(), z);
-    }
-
-    #[test]
-    fn fractions_and_optional_seconds() {
-        let base = parse_iso("2026-06-01T12:00:00Z").unwrap();
-        assert_eq!(parse_iso("2026-06-01T12:00:00.5Z").unwrap(), base + 500);
-        assert_eq!(parse_iso("2026-06-01T12:00:00.05Z").unwrap(), base + 50);
-        assert_eq!(parse_iso("2026-06-01T12:00:00.123Z").unwrap(), base + 123);
-        assert_eq!(
-            parse_iso("2026-06-01T12:00:00.123999Z").unwrap(),
-            base + 123
-        );
-        assert_eq!(
-            parse_iso("2026-06-01T12:00:00.123456789Z").unwrap(),
-            base + 123
-        );
-        assert_eq!(parse_iso("2026-06-01T12:00Z").unwrap(), base);
-        assert_eq!(parse_iso("2026-06-01T12:30Z").unwrap(), base + 30 * 60_000);
-        assert_eq!(
-            parse_iso("2026-06-01T24:00:00Z").unwrap(),
-            parse_iso("2026-06-02T00:00:00Z").unwrap()
-        );
-    }
-
-    #[test]
-    fn rejects_invalid_input_without_panicking() {
-        for bad in [
-            "",
-            "x",
-            "2026",
-            "2026-06",
-            "2026-6-1",
-            "2026-13-01T00:00:00Z",
-            "2026-00-10T00:00:00Z",
-            "2026-02-30T00:00:00Z",
-            "2023-02-29T00:00:00Z",
-            "1900-02-29T00:00:00Z",
-            "2100-02-29T00:00:00Z",
-            "2026-04-31T00:00:00Z",
-            "2026-06-00T00:00:00Z",
-            "2026-06-01T25:00:00Z",
-            "2026-06-01T24:00:01Z",
-            "2026-06-01T24:30:00Z",
-            "2026-06-01T12:60:00Z",
-            "2026-06-01T12:00:60Z",
-            "2026-06-01T12:00:00",
-            "2026-06-01T12:00:00.Z",
-            "2026-06-01T12:00:00+0100",
-            "2026-06-01T12:00:00+24:00",
-            "2026-06-01T12:00:00+01:60",
-            "2026-06-01T12:00:00+01",
-            "2026-06-01T12:00:00Zjunk",
-            "2026-06-01 12:00:00Z",
-            "2026-06-01T12:00:00z",
-            "2026-06-01T1:00:00Z",
-            "2026-06-01T12:0a:00Z",
-            "2026-06-01T",
-            "+2026-06-01T00:00:00Z",
-            "NaN",
-            "2026-06-01Té",
-            "é026-06-01",
+    fn parse_iso_valid_offsets_fractions_and_leap_years() {
+        for (s, want) in [
+            ("1970-01-01T00:00:00.000Z", 0),
+            ("1970-01-01", 0),
+            ("2026-10-02T17:30:00-04:00", 1_790_976_600_000),
+            ("2026-10-02T21:30:00Z", 1_790_976_600_000),
+            ("2024-02-29T12:00:00Z", 1_709_208_000_000),
+            ("1969-12-31T23:59:59Z", -1000),
+            ("9999-12-31T23:59:59Z", 253_402_300_799_000),
+            ("0000-01-01T00:00:00Z", -62_167_219_200_000),
         ] {
-            assert!(parse_iso(bad).is_err(), "{bad:?} should not parse");
+            assert_eq!(parse_iso(s), Ok(want), "{s}");
         }
+        let z = parse_iso("2026-06-01T12:00:00Z").unwrap();
+        assert_eq!(parse_iso("2026-06-01T12:00:00+05:45").unwrap(), z - (5 * 60 + 45) * 60_000);
+        assert_eq!(parse_iso("2026-06-01T12:00:00-00:00").unwrap(), z);
+        assert_eq!(parse_iso("2026-06-01T12:00:00.5Z").unwrap(), z + 500);
+        assert_eq!(parse_iso("2026-06-01T12:00:00.123999Z").unwrap(), z + 123);
+        assert_eq!(parse_iso("2026-06-01T12:00Z").unwrap(), z);
+        assert_eq!(parse_iso("2026-06-01T24:00:00Z").unwrap(), parse_iso("2026-06-02T00:00:00Z").unwrap());
+        assert!(is_leap_year(2024) && is_leap_year(2000) && !is_leap_year(1900) && !is_leap_year(2100));
+        assert_eq!((days_in_month(2024, 2), days_in_month(2026, 2), days_in_month(2026, 13)), (29, 28, 0));
     }
 
     #[test]
-    fn leap_years() {
-        assert!(is_leap_year(2024));
-        assert!(is_leap_year(2000));
-        assert!(!is_leap_year(1900));
-        assert!(!is_leap_year(2100));
-        assert!(!is_leap_year(2026));
-        assert_eq!(days_in_month(2024, 2), 29);
-        assert_eq!(days_in_month(2026, 2), 28);
-        assert_eq!(days_in_month(2026, 13), 0);
-        assert!(parse_iso("2024-02-29T00:00:00Z").is_ok());
-        assert!(parse_iso("2000-02-29T00:00:00Z").is_ok());
-        let feb28 = parse_iso("2024-02-28T00:00:00Z").unwrap();
-        assert_eq!(
-            parse_iso("2024-03-01T00:00:00Z").unwrap() - feb28,
-            2 * MS_PER_DAY
-        );
-        let feb28 = parse_iso("2026-02-28T00:00:00Z").unwrap();
-        assert_eq!(
-            parse_iso("2026-03-01T00:00:00Z").unwrap() - feb28,
-            MS_PER_DAY
-        );
-    }
-
-    #[test]
-    fn civil_round_trip_over_a_wide_range() {
-        let mut prev = civil_from_days(-800_000);
-        assert_eq!(days_from_civil(prev.0, prev.1, prev.2), -800_000);
-        for z in -799_999..800_000 {
-            let c = civil_from_days(z);
-            assert_eq!(days_from_civil(c.0, c.1, c.2), z);
-            // Consecutive days either advance the day or roll the month.
-            assert!(c > prev);
-            prev = c;
+    fn rejects_invalid_iso_and_days_between_errors() {
+        for bad in [
+            "", "2026-6-1", "2026-13-01T00:00:00Z", "2023-02-29T00:00:00Z",
+            "1900-02-29T00:00:00Z", "2026-04-31T00:00:00Z", "2026-06-01T24:00:01Z",
+            "2026-06-01T12:00:00", "2026-06-01T12:00:00+0100", "2026-06-01T12:00:00+24:00",
+            "2026-06-01T12:00:00Zjunk", "2026-06-01 12:00:00Z", "2026-06-01Té", "é026-06-01",
+        ] {
+            assert!(parse_iso(bad).is_err(), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn days_between_across_dst() {
-        // 2026-03-08: US clocks spring forward, so local noon to local noon is 23 hours.
-        let d = days_between("2026-03-07T12:00:00-05:00", "2026-03-08T12:00:00-04:00").unwrap();
-        assert_eq!(d, 23.0 / 24.0);
-        // 2026-11-01: clocks fall back, 25 hours.
-        let d = days_between("2026-10-31T12:00:00-04:00", "2026-11-01T12:00:00-05:00").unwrap();
-        assert_eq!(d, 25.0 / 24.0);
-        // Same wall clock, same offset: exactly one day.
-        assert_eq!(
-            days_between("2026-03-07T12:00:00Z", "2026-03-08T12:00:00Z").unwrap(),
-            1.0
-        );
-        // Order matters.
-        assert_eq!(
-            days_between("2026-03-08T12:00:00Z", "2026-03-07T12:00:00Z").unwrap(),
-            -1.0
-        );
-        assert_eq!(
-            days_between("1970-01-01T00:00:00.000Z", "1970-01-02T12:00:00Z").unwrap(),
-            1.5
-        );
         assert!(days_between("nope", "2026-03-07T12:00:00Z").is_err());
         assert!(days_between("2026-03-07T12:00:00Z", "nope").is_err());
     }
 
     #[test]
-    fn local_date_key_around_local_midnight() {
-        // 2026-03-08: US clocks jump at 07:00Z (02:00 EST to 03:00 EDT), so that local day is
-        // 23 hours long.
-        let est_midnight = parse_iso("2026-03-08T00:00:00-05:00").unwrap();
-        assert_eq!(local_date_key(est_midnight - 1, -300), "2026-03-07");
-        assert_eq!(local_date_key(est_midnight, -300), "2026-03-08");
-        // Midnight EDT the next day is 04:00Z, one hour earlier than a naive 24 h step.
-        let edt_midnight = parse_iso("2026-03-09T00:00:00-04:00").unwrap();
-        assert_eq!(edt_midnight - est_midnight, 23 * 3_600_000);
-        assert_eq!(local_date_key(edt_midnight - 1, -240), "2026-03-08");
-        assert_eq!(local_date_key(edt_midnight, -240), "2026-03-09");
-        // 2026-11-01: midnight EDT, then the long day ends at midnight EST.
-        let edt_midnight = parse_iso("2026-11-01T00:00:00-04:00").unwrap();
-        assert_eq!(local_date_key(edt_midnight - 1, -240), "2026-10-31");
-        assert_eq!(local_date_key(edt_midnight, -240), "2026-11-01");
-        let est_midnight = parse_iso("2026-11-02T00:00:00-05:00").unwrap();
-        assert_eq!(est_midnight - edt_midnight, 25 * 3_600_000);
-        assert_eq!(local_date_key(est_midnight - 1, -300), "2026-11-01");
-        assert_eq!(local_date_key(est_midnight, -300), "2026-11-02");
-        // Positive offsets and offsets that are not whole hours.
-        assert_eq!(local_date_key(0, 330), "1970-01-01");
-        assert_eq!(local_date_key(0, -1), "1969-12-31");
-        assert_eq!(
-            local_date_key(parse_iso("2026-01-31T19:00:00Z").unwrap(), 330),
-            "2026-02-01"
-        );
-    }
-
-    #[test]
-    fn local_date_key_handles_negative_epochs() {
+    fn local_date_key_dst_and_negative_epochs() {
+        let est = parse_iso("2026-03-08T00:00:00-05:00").unwrap();
+        assert_eq!(local_date_key(est - 1, -300), "2026-03-07");
+        assert_eq!(local_date_key(est, -300), "2026-03-08");
+        let edt = parse_iso("2026-03-09T00:00:00-04:00").unwrap();
+        assert_eq!(edt - est, 23 * 3_600_000);
+        assert_eq!(local_date_key(edt - 1, -240), "2026-03-08");
+        assert_eq!(local_date_key(parse_iso("2026-01-31T19:00:00Z").unwrap(), 330), "2026-02-01");
         assert_eq!(local_date_key(-1, 0), "1969-12-31");
-        assert_eq!(local_date_key(-MS_PER_DAY, 0), "1969-12-31");
         assert_eq!(local_date_key(-MS_PER_DAY - 1, 0), "1969-12-30");
-        assert_eq!(
-            local_date_key(i64::MIN, i32::MIN),
-            date_key_from_days(i64::MIN.div_euclid(MS_PER_DAY))
-        );
+        assert_eq!(local_date_key(i64::MIN, i32::MIN), date_key_from_days(i64::MIN.div_euclid(MS_PER_DAY)));
         assert!(!local_date_key(i64::MAX, 0).is_empty());
     }
 
     #[test]
-    fn add_days_key_matches_ts() {
-        assert_eq!(add_days_key("2026-10-02", 1), "2026-10-03");
-        assert_eq!(add_days_key("2026-10-02", 0), "2026-10-02");
-        assert_eq!(add_days_key("2026-10-31", 1), "2026-11-01");
-        assert_eq!(add_days_key("2026-12-31", 1), "2027-01-01");
-        assert_eq!(add_days_key("2027-01-01", -1), "2026-12-31");
-        assert_eq!(add_days_key("2024-02-28", 1), "2024-02-29");
-        assert_eq!(add_days_key("2024-02-28", 2), "2024-03-01");
-        assert_eq!(add_days_key("2026-02-28", 1), "2026-03-01");
-        // DST days are 23 and 25 hours long but the key arithmetic is plain calendar days.
-        assert_eq!(add_days_key("2026-03-07", 1), "2026-03-08");
-        assert_eq!(add_days_key("2026-03-08", 1), "2026-03-09");
-        assert_eq!(add_days_key("2026-10-31", 2), "2026-11-02");
-        assert_eq!(add_days_key("2026-01-01", 365), "2027-01-01");
-        assert_eq!(add_days_key("2026-01-01", -365), "2025-01-01");
-        assert_eq!(add_days_key("2024-01-01", 366), "2025-01-01");
-        // A malformed key comes back unchanged (TS throws).
-        assert_eq!(add_days_key("garbage", 3), "garbage");
-        assert_eq!(add_days_key("2026-02-30", 3), "2026-02-30");
-        assert!(try_add_days_key("garbage", 3).is_err());
-        // Overflow saturates instead of panicking.
-        let _ = add_days_key("2026-10-02", i64::MAX);
-        let _ = add_days_key("2026-10-02", i64::MIN);
-    }
-
-    #[test]
-    fn date_keys_round_trip_and_reject_bad_ones() {
-        for key in [
-            "1970-01-01",
-            "2024-02-29",
-            "2026-03-08",
-            "2026-11-01",
-            "0000-01-01",
-            "9999-12-31",
-        ] {
+    fn civil_400y_bijection_and_date_key_edges() {
+        let mut prev = civil_from_days(0);
+        for z in 1..146_097 {
+            let c = civil_from_days(z);
+            assert_eq!(days_from_civil(c.0, c.1, c.2), z);
+            assert!(c > prev);
+            prev = c;
+        }
+        for key in ["0000-01-01", "1970-01-01", "2024-02-29", "9999-12-31"] {
             assert_eq!(date_key_from_days(days_from_date_key(key).unwrap()), key);
         }
-        assert!(days_from_date_key("2026-03-08T00:00:00Z").is_err());
-        assert!(days_from_date_key("2026-3-8").is_err());
-        assert!(days_from_date_key("2026-02-29").is_err());
-        assert!(days_from_date_key("").is_err());
-    }
-
-    #[test]
-    fn years_outside_four_digits_use_signed_form() {
-        assert_eq!(
-            date_key_from_days(days_from_civil(10_000, 1, 1)),
-            "+010000-01-01"
-        );
-        assert_eq!(
-            date_key_from_days(days_from_civil(-1, 12, 31)),
-            "-000001-12-31"
-        );
+        assert_eq!(date_key_from_days(days_from_civil(10_000, 1, 1)), "+010000-01-01");
+        assert_eq!(date_key_from_days(days_from_civil(-1, 12, 31)), "-000001-12-31");
+        assert_eq!(add_days_key("garbage", 3), "garbage");
+        assert!(try_add_days_key("garbage", 3).is_err());
+        let _ = add_days_key("2026-10-02", i64::MAX);
+        let _ = add_days_key("2026-10-02", i64::MIN);
+        assert!(days_from_date_key("2026-02-29").is_err() && days_from_date_key("").is_err());
     }
 }

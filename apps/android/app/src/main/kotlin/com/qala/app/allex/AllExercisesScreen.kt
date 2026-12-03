@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -20,7 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -35,6 +39,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
+import com.qala.app.workout.AddExerciseSheet
+import com.qala.design.GlassButton
+import com.qala.design.QalaIcons
 import com.qala.design.Qala
 import com.qala.design.QalaText
 import com.qala.design.QalaTokens
@@ -69,6 +76,8 @@ fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit) {
     }
     val state = if (live != null) AllExState.Ready(live, live = true) else preview
 
+    var addOpen by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
     WashPage(
         rememberScrollState(),
         WashScrim.Soft,
@@ -97,10 +106,13 @@ fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit) {
                         }
                     }
                     Sub(if (state.live) "Tap any exercise to jump to it. The order is yours to choose." else "The order is yours to choose; history keeps it.")
+                    if (state.live) GlassButton({ addOpen = true }, label = "Add exercise", icon = QalaIcons.Plus, description = "Add an exercise to today's lift")
                 }
             }
         }
         Spacer(Modifier.navigationBarsPadding())          // the lifting flow has no tab bar, so nothing else keeps the last row off the system bar
+    }
+    AddExerciseSheet(open = addOpen, onClose = { addOpen = false }, onAdded = { addOpen = false })
     }
 }
 

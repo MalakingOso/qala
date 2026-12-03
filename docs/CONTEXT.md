@@ -57,7 +57,7 @@ A direct set trains a muscle as its target. A fractional set also counts synergi
 ### Today screen
 
 **Stage**:
-One step of a day's plan shown on the Today rail — check-in, warm-up, lift, recover, run, wind down. A day only shows the stages it actually has; a rest day shows check-in, recover, wind down.
+One step of a day's plan shown on the Today rail — check-in, warm-up, lift, run. A day only shows the stages it actually has; a rest day shows the check-in alone. Recover and wind down were stages until 2026-12-03 (see the Roadmap).
 
 **Rail**:
 The Today screen's left-edge timeline of the day's stages. Flicks between stage cards to preview or look back. On the web it snaps to "now" 10 s after left idle (DECISIONS U9); the native app's timeline shows a stage when it is tapped, with no menu, and goes back to now only on request (S23, S48).

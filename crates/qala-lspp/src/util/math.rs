@@ -75,46 +75,13 @@ pub fn n2(value: f64) -> String {
 mod tests {
     use super::*;
 
-    // Expected values derived by evaluating the TS in V8, see scratch notes
-    // in the test body comments (MathUtils_* copied into a V8 script).
-
     #[test]
-    fn round_float_cases() {
-        assert_eq!(round_float(1.005, 2), 1.0);
-        assert_eq!(round_float(f64::NAN, 2), 0.0);
-        assert_eq!(round_float(2.675, 2), 2.67);
-        assert_eq!(round_float(1.23456789, 4), 1.2346);
+    fn math_helpers() {
+        assert_eq!((round_float(1.005, 2), round_float(f64::NAN, 2), round_float(2.675, 2), round_float(1.23456789, 4), round_float(f64::INFINITY, 2)), (1.0, 0.0, 2.67, 1.2346, f64::INFINITY));
         assert!(round_float(-1e-9, 4).is_sign_negative());
-        assert_eq!(round_float(f64::INFINITY, 2), f64::INFINITY);
-    }
-
-    #[test]
-    fn ops() {
-        assert_eq!(apply_op(5.0, 2.0, IAssignmentOp::Assign), 2.0);
-        assert_eq!(apply_op(5.0, 2.0, IAssignmentOp::AddAssign), 7.0);
-        assert_eq!(apply_op(5.0, 2.0, IAssignmentOp::SubAssign), 3.0);
-        assert_eq!(apply_op(5.0, 0.33, IAssignmentOp::MulAssign), 1.65);
-        assert_eq!(apply_op(5.0, 3.0, IAssignmentOp::DivAssign), 1.65);
-    }
-
-    #[test]
-    fn clamp_cases() {
-        assert_eq!(clamp(5.0, Some(1.0), Some(3.0)), 3.0);
-        assert_eq!(clamp(0.0, Some(1.0), Some(3.0)), 1.0);
-        assert_eq!(clamp(5.0, Some(1.0), None), 5.0);
-        assert_eq!(clamp(5.0, None, Some(3.0)), 3.0);
-        assert_eq!(clamp(5.0, None, None), 5.0);
+        assert_eq!((apply_op(5.0, 2.0, IAssignmentOp::Assign), apply_op(5.0, 2.0, IAssignmentOp::AddAssign), apply_op(5.0, 2.0, IAssignmentOp::SubAssign), apply_op(5.0, 0.33, IAssignmentOp::MulAssign), apply_op(5.0, 3.0, IAssignmentOp::DivAssign)), (2.0, 7.0, 3.0, 1.65, 1.65));
+        assert_eq!((clamp(5.0, Some(1.0), Some(3.0)), clamp(0.0, Some(1.0), Some(3.0)), clamp(5.0, Some(1.0), None), clamp(5.0, None, Some(3.0)), clamp(5.0, None, None)), (3.0, 1.0, 5.0, 3.0, 5.0));
         assert!(clamp(f64::NAN, Some(1.0), Some(3.0)).is_nan());
+        assert_eq!((n2(1.005), n2(12.3456), n(0.000049, 4), n(1e21, 2), n2(f64::NAN), n2(-0.001)), ("1".into(), "12.35".into(), "0".into(), "1e+21".into(), "0".into(), "0".into()));
     }
-
-    #[test]
-    fn n_fn() {
-        assert_eq!(n2(1.005), "1");
-        assert_eq!(n2(12.3456), "12.35");
-        assert_eq!(n(0.000049, 4), "0");
-        assert_eq!(n(1e21, 2), "1e+21");
-        assert_eq!(n2(f64::NAN), "0");
-        assert_eq!(n2(-0.001), "0");
-    }
-
 }

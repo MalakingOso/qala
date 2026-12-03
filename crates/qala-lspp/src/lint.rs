@@ -238,4 +238,45 @@ fn mentions_state(script: &str, key: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lint_codes_positive_and_negative() {
+        let codes = |t: &str| lint_planner(t).into_iter().map(|l| l.code).collect::<Vec<_>>();
+        for (text, want) in [
+            ("# Week 1\n## Day 1\nSquat / 3x5 100lb\n", vec![]),
+            ("Squat / 3x", vec![]),
+            ("# Week 1\n## Day 1\nSquat[1-2] / 3x5 100lb\n## Rest\n# Week 2\n## Day 1\n", vec![]),
+            ("", vec![]),
+            ("\n\n", vec![]),
+            ("// just a note\n", vec!["empty-program"]),
+            ("# Week 1\n## Day 1\n", vec!["empty-program"]),
+            ("# Week 1\n## Day 1\nSquat / 30x5 100lb\n", vec![]),
+            ("# Week 1\n## Day 1\nSquat / 20x5, 11x3 100lb\n", vec!["too-many-sets"]),
+            ("# Week 1\n## Day 1\nSquat / 3x5 100kg / progress: lp(5lb)\n", vec![]),
+            ("Squat / 3x5 100lb / progress: custom(n: 1) {~ ~} / update: custom() {~ x = state.n ~}\n", vec![]),
+            ("Squat / 3x5 100lb / progress: custom(n: 1) {~ state.n = completedReps[1] ~}\n", vec![]),
+            ("Squat / 3x5 100lb / progress: custom(inc: 5lb) {~ weights += state.increase ~}\n", vec!["unused-state"]),
+            ("# Week 1\n## Day 1\nmain / 3x5 100lb / progress: custom(inc: 5lb) {~ weights += state.inc ~}\nSquat / ...main / progress: custom(inc: 10lb) { ...main }\n", vec![]),
+            ("# Week 1\n## Day 1\nSquat / 3x8 ?+\n", vec![]),
+        ] {
+            assert_eq!(codes(text), want, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn lint_spans_and_suggestions() {
+        let l = lint_planner("# Week 1\n## Day 1\nSquat / 31x5 100lb\n");
+        assert_eq!((l.len(), l[0].code, l[0].line), (1, "too-many-sets", 3));
+
+        let mixed = "# Week 1\n## Day 1\nSquat / 3x5 100lb\nBench / 3x5 80lb\nRow / 3x5 40kg\n";
+        let l = lint_planner(mixed);
+        assert_eq!((l[0].code, &mixed[l[0].from..l[0].to]), ("mixed-units", "40kg"));
+        assert!(l[0].suggestion.as_deref().unwrap().contains("40lb"));
+
+        let unused = "# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: custom(inc: 5lb, spare: 1) {~ weights += state.inc ~}\n";
+        let l = lint_planner(unused);
+        assert_eq!((l[0].code, &unused[l[0].from..l[0].to]), ("unused-state", "spare"));
+    }
+}

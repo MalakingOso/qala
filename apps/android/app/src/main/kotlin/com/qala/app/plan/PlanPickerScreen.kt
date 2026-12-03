@@ -27,6 +27,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
+import com.qala.app.settings.WeekdayLabels
+import com.qala.app.settings.WeekdayNames
+import com.qala.app.settings.toggleWeekday
+import com.qala.app.settings.weekdayCount
 import com.qala.app.settings.weekdayNames
 import com.qala.app.workout.formatWeight
 import com.qala.app.workout.unitLabel
@@ -35,6 +39,7 @@ import com.qala.data.program.BuiltinPlan
 import com.qala.data.program.Builtins
 import com.qala.data.program.StartResult
 import com.qala.data.program.StartingWeights
+import com.qala.design.DayStrip
 import com.qala.design.Group
 import com.qala.design.GroupLabel
 import com.qala.design.GroupRow
@@ -112,7 +117,7 @@ private fun PlanCard(plan: BuiltinPlan, current: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** One row a lift, prefilled from the lifter's 1RMs where they have them; Start stays off until every row holds a weight. */
+/** One row a lift, prefilled from the lifter's 1RMs where they have them; Start stays off until every row holds a weight, unless the plan lets rows stay empty. */
 @Composable
 private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: SettingsRecord, exerciseData: JsonObject, onStarted: () -> Unit) {
     val c = Qala.colors
@@ -121,12 +126,19 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
     var texts by rememberSaveable(plan.id) {
         mutableStateOf(plan.startingLifts.map { lift -> StartingWeights.prefill(lift, exerciseData, unit)?.let(::formatWeight) ?: "" })
     }
+    // The plan's own days when the lifter's count differs from the plan's, otherwise the lifter's days.
+    var days by rememberSaveable(plan.id) {
+        mutableStateOf((if (settings.trainingWeekdays.size != plan.daysPerWeek) plan.defaultWeekdays else settings.trainingWeekdays).sorted())
+    }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var starting by remember { mutableStateOf(false) }
     val weights = texts.map { it.toDoubleOrNull() }
-    val ready = weights.all { it != null && it > 0.0 }
+    val ready = plan.startsOptional || weights.all { it != null && it > 0.0 }
     val ui = rememberCoroutineScope()
 
+    if (plan.startsOptional) {
+        QalaText("Fill in what you know. A lift you leave empty starts at a default weight, and you can change it in the workout.", Modifier.padding(bottom = 8.dp), QalaType.hint, c.fgMuted)
+    }
     Group("Starting weights") {
         plan.startingLifts.forEachIndexed { i, lift ->
             GroupRow(last = i == plan.startingLifts.lastIndex) {
@@ -146,17 +158,24 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
             }
         }
     }
-    val days = settings.trainingWeekdays
-    QalaText(
-        if (days.size != plan.daysPerWeek) {
-            "${plan.name} trains ${plan.daysPerWeek} days a week, so your training days become ${weekdayNames(plan.defaultWeekdays)}. Change them in Settings."
-        } else {
-            "It trains on your days: ${weekdayNames(days)}."
-        },
-        Modifier.padding(top = 12.dp),
-        BodyStyle,
-        c.fgSecondary,
-    )
+    Group("Training days", Modifier.padding(top = 12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            DayStrip(
+                labels = WeekdayLabels,
+                names = WeekdayNames,
+                picked = days.toSet(),
+                onToggle = { day -> days = toggleWeekday(days, day) },
+                groupLabel = "Training days",
+            )
+            QalaText(
+                "${weekdayCount(days)}: ${weekdayNames(days)}." +
+                    if (days.size != plan.daysPerWeek) " ${plan.name} is built for ${plan.daysPerWeek} days a week." else "",
+                Modifier.padding(top = 10.dp),
+                BodyStyle,
+                c.fgSecondary,
+            )
+        }
+    }
     if (plan.stateInText) {
         QalaText(
             "${plan.name} keeps its stages and weights in its own text, so they go back to the start from the weights above.",
@@ -174,11 +193,11 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
             else -> "Start ${plan.name}"
         },
         onClick = {
-            val entered = plan.startingLifts.mapIndexed { i, lift -> lift.key to weights[i]!! }.toMap()
+            val entered = plan.startingLifts.mapIndexedNotNull { i, lift -> weights[i]?.takeIf { it > 0.0 }?.let { lift.key to it } }.toMap()
             starting = true
             message = null
             // The container's scope does the writing, so leaving the screen cannot cancel it between the program and the active id.
-            val write = container.scope.async { container.planStarter.start(plan, entered) }
+            val write = container.scope.async { container.planStarter.start(plan, entered, days) }
             ui.launch {
                 try {
                     when (val result = write.await()) {

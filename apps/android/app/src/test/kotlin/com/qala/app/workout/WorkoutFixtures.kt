@@ -34,8 +34,8 @@ object WorkoutFixtures {
     fun sets(count: Int, weight: Double?, reps: Double, amrapLast: Boolean = false, unit: WeightUnit = WeightUnit.Lb, timerSec: Int? = null, rpe: Double? = null) =
         List(count) { PlannedSet(weight, unit, reps, null, amrap = amrapLast && it == count - 1, rpe = rpe, timerSec = timerSec) }
 
-    fun exercise(key: String, id: String, name: String, index: Int, sets: List<PlannedSet>, cls: ExerciseClass = ExerciseClass.Secondary, equipment: String = "barbell") =
-        LiftExercise(key, id, name, index, equipment, sets, entry(sets), cls)
+    fun exercise(key: String, id: String, name: String, index: Int, sets: List<PlannedSet>, cls: ExerciseClass = ExerciseClass.Secondary, equipment: String = "barbell", superset: String? = null) =
+        LiftExercise(key, id, name, index, equipment, sets, entry(sets), cls, superset)
 
     fun day(unit: WeightUnit = WeightUnit.Lb): PlannedDay {
         val squat = exercise("t1-squat_barbell", "squat", "Squat", 0, sets(5, 150.0, 3.0, amrapLast = true, unit = unit), ExerciseClass.Main)
@@ -48,8 +48,17 @@ object WorkoutFixtures {
             mainLifts = listOf("squat", "benchPress"),
             exerciseData = JsonObject(emptyMap()),
             muscles = emptyMap(),
-            lastTime = mapOf("squat" to listOf(LastSet(145.0, unit, 3.0), LastSet(145.0, unit, 3.0), LastSet(150.0, unit, 4.0))),
+            lastTime = mapOf("squat_barbell" to listOf(LastSet(145.0, unit, 3.0), LastSet(145.0, unit, 3.0), LastSet(150.0, unit, 4.0))),
         )
+    }
+
+    /** The squat, then a lateral raise and a curl in superset A: three sets each, or [curlSets] for the curl, 60 s rests. */
+    fun supersetDay(curlSets: Int = 3): PlannedDay {
+        val squat = exercise("squat_barbell", "squat", "Squat", 0, sets(2, 150.0, 5.0), ExerciseClass.Main)
+        val raise = exercise("lateralraise_dumbbell", "lateralRaise", "Lateral Raise", 1, sets(3, 15.0, 14.0, timerSec = 60), ExerciseClass.Isolation, "dumbbell", superset = "A")
+        val curl = exercise("bicepcurl_dumbbell", "bicepCurl", "Bicep Curl", 2, sets(curlSets, 20.0, 10.0, timerSec = 60), ExerciseClass.Isolation, "dumbbell", superset = "A")
+        val after = exercise("calf", "standingCalfRaise", "Standing Calf Raise", 3, sets(1, 40.0, 12.0), ExerciseClass.Isolation, "dumbbell")
+        return PlannedDay("program-1", LiftPlan(1, "Day 1", "plan", listOf(squat, raise, curl, after)), WeightUnit.Lb, listOf("squat"), JsonObject(emptyMap()), emptyMap(), emptyMap())
     }
 
     fun open(unit: WeightUnit = WeightUnit.Lb, startedAtMs: Long = 1_000_000L): WorkoutState =

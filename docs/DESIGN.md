@@ -153,7 +153,7 @@ Lucide via `lucide-react` (ISC; add to NOTICE). Stroke 2 at 24px, `currentColor`
 | Tabs | `sun` Today, `calendar-range` Plan, `activity` Body, `trending-up` Progress, `message-square-text` Coach |
 | Headers | `history`, `settings`, `chevron-left`, `chevron-down`, `ellipsis-vertical` |
 | Day types | `dumbbell` lift, **`sport-shoe` run** (never `footprints`), `bed` rest |
-| Today stages | `circle-check` check-in, `flame` warm-up, `dumbbell` lift, `hourglass` recover, `sport-shoe` run, `moon` wind down |
+| Today stages | `circle-check` check-in, `flame` warm-up, `dumbbell` lift, `sport-shoe` run (`hourglass` recover and `moon` wind down went with those stages, 2026-12-03) |
 | Workout | `info`, `arrow-left-right` swap, `sticky-note` note, `pin`, `check` log set, `layout-grid` all exercises, `calculator` plates, `minus`, `plus`, `triangle-alert` joint pain |
 | Warm-up | `bike`, `circle-check`; the foam roller and Theragun are Blender renders (5.8a), not glyphs |
 | Run | `play`, `pause`, `route`, `signal-high` GPS, `volume-2` cues, `zap` guidance, `heart-pulse`, `mountain`, `timer` |
@@ -286,7 +286,7 @@ Changed 2026-11-22 (S51), native phone: the tab screens lose the wordmark bar, a
 Layout: a branded utility header, date and block week above the page title, a
 52px timeline rail with a 16px gap, the stage card to its right, and the tab bar.
 
-**Timeline rail.** The day's stages in order: check-in, warm-up, lift, recover, run, wind down, each with its planned time. Stages without a planned item are skipped; a rest day shows check-in, recover and wind down (decided; DECISIONS U10). Done stages are teal with a check; the current stage is a larger ember node with the CTA shadow; later stages are outlined. A vertical flick on the rail or the card moves between stage cards to preview what's next or look back; small chevrons at the rail's ends show it scrolls. It snaps back to "now" after 10 s idle (decided; DECISIONS U9) and advances on its own when a stage completes (warm-up done, session finished, run saved) or its planned time passes.
+**Timeline rail.** The day's stages in order: check-in, warm-up, lift, run, each with its planned time. Stages without a planned item are skipped; a rest day shows the check-in alone. Recover and wind down were stages until 2026-12-03 and are on the Roadmap to decide again (DECISIONS U10). Done stages are teal with a check; the current stage is a larger ember node with the CTA shadow; later stages are outlined. A vertical flick on the rail or the card moves between stage cards to preview what's next or look back; small chevrons at the rail's ends show it scrolls. It snaps back to "now" after 10 s idle (decided; DECISIONS U9) and advances on its own when a stage completes (warm-up done, session finished, run saved) or its planned time passes.
 
 **Hand-over (S49).** Start warm-up and Resume workout do not cut. A softened still of the film fades in over Today (325 ms, paint alpha only, no layer above the video), the shell swaps to the flow under it, and the still fades out to the flow's wash (another 325 ms) as its content fades in and rises 20 dp. Each half starts a frame after the last composed, so a heavy screen (the check-in) arrives under the whole still and its fade is not eaten by the frame that built it. With system animations off, the swap is instant.
 
@@ -295,9 +295,9 @@ Layout: a branded utility header, date and block week above the page title, a
 | Stage | Card |
 |---|---|
 | Before the lift ("Now · warm-up, then lift") | Title from the program day plus a nickname from its first main lift: "Lower A · Squat day". Left: the top set and one reason line ("A little under your average, so squat holds."). Right: the readiness ring and its legend. This week's load with today outlined and labeled. A warm-up and lift time strip. The large Start warm-up button. Below the card: "Then: Easy run · 3.0 mi · 6 pm". |
-| After the lift ("Now · recover") | "Lift done", three figures (58 min, 20,420 lb +6%, 1 PR), this week's load with today's lift now filled and the run still outlined, one recovery line, the large "See session" button, a secondary "Run earlier instead". Below: "Next · in 9 h 40 m · Easy run". |
+| After the lift ("Now · recover"; not built, the stage is gone, see the Roadmap) | "Lift done", three figures (58 min, 20,420 lb +6%, 1 PR), this week's load with today's lift now filled and the run still outlined, one recovery line, the large "See session" button, a secondary "Run earlier instead". Below: "Next · in 9 h 40 m · Easy run". |
 | During a run | Hands off to the run screens (7.14); the rail shows run as current. |
-| Evening ("Now · wind down") | "Day complete", today's totals (lift minutes, run miles, load), the full week, tomorrow's plan ("Monday · rest day"), the sleep target, the large "See day summary" button. |
+| Evening ("Now · wind down"; not built, the stage is gone, see the Roadmap) | "Day complete", today's totals (lift minutes, run miles, load), the full week, tomorrow's plan ("Monday · rest day"), the sleep target, the large "See day summary" button. |
 
 The current phone lift/warm-up card refines the original before-lift composition:
 day title, top-set figure, readiness score and reason, duration, primary action,
@@ -316,6 +316,8 @@ Surface (S51): Sheet, over Today's film. Today is the one screen with no wash. T
 ### 7.2 Plan (U4)
 
 Header: block name and periodization, `< Week 3 of 6 >` with arrows, a thin strip of the block's weeks (done, current in ember, deload lighter). Day tabs Monday to Sunday with the date and a glyph (`dumbbell`, `sport-shoe`, `bed`), the selected day underlined in ember. Below: day title and length including warm-up, the Start workout button, Overview / Details. Overview is a two-column grid of exercise cards (name, sets x reps x load, a note icon when a note is waiting, a chip such as "+1 set"). Details lists the warm-up, every set, and the day's run.
+
+Changed 2026-12-02 (S58): under the day card, when the selected day is today or earlier, two secondary buttons side by side, `+ Workout` and `+ Run` (only `+ Run` with no program). Future days have none. `+ Run` on today goes to the run start; on a past day it opens a sheet (Run: distance and minutes, Save run). `+ Workout` opens a sheet (Workout) listing the program's days, a row each, the name bold; on a past day it opens the lifting screens with no warm-up stage or rests and saves at noon of that day. The sheets sit over the whole page and clear the tab bar. The plan picker's Start step has a Training days strip (the Settings one) with a line saying how many days and which.
 
 Build, 2026-09-30: each day carries its own exercises (the cards used to repeat today's workout on every lift day), and the sample week matches the Today strip's days and statuses. Day tabs show the date and a done check, a skipped day is struck through. The block strip numbers its weeks with D for the deload, and the arrows and strip change the week shown. Start workout is the primary only on today; a done day offers See what you did and a later day Do this today instead. Overview is the exercise grid and Details the set list (they were swapped).
 
@@ -336,6 +338,10 @@ Surface (S51): Wash, with white cards only where something is filled in. It is p
 ### 7.4 Warm-up (T6, T7)
 
 Four numbered groups from PLAN 6.7, each with a duration: General (the machine, pace, a timer, and why it's 10 minutes today), Soft tissue (muscle, tool, time, a check each, and why: "Sore (4): 2 min, no Theragun"), Mobility (drills and reps), Ramp sets (step, load, reps, plates per side as chips, rest; an extra step labeled "extra step: quads sore"), ending with the work sets and their plates. A footnote marks coach-practice rules. Start workout; Skip in the header.
+
+Changed 2026-12-02 (S59): on the Workout page the open warm-up step is the open set. Kicker `WARM-UP SET n OF m · r REPS` in ember, the step's weight as the big figure with no steppers, the loaded sleeve and per-side numbers under it (`Empty bar` for the bar step), the row outlined in ember, and the log button `Log warm-up set n` with a `Finish warm-up` glass button under it. Logging opens Rest like a work set. Finish warm-up, the last step or a tap on a work set returns the page to Set 1 and its logger.
+
+Changed 2026-12-03 (S60): the open warm-up step opens in place inside a dark ember-edged ramp card above the work sets, with the big weight, minus and plus and the loaded bar in the row; the other steps are one line each with their plates. `Skip` in the card header replaces the Finish warm-up button. The work set's weight is the hero over the card only when no warm-up step is open; it comes in as the card folds to a `Warm-up sets` line.
 
 Build, 2026-09-30: four numbered step cards with their times. Soft tissue and mobility items are check rows. Ramp sets show load, reps, plate discs and rest per row, the extra step flagged in ember, and a closing work-sets row.
 
@@ -376,6 +382,8 @@ Changed 2026-11-18 (S45, S47): the countdown is the app's, not this screen's. A 
 Changed 2026-11-20 (S49): the screen sits on the wash. The logged line, the 104 sp clock, "of 3:45" and the 12 dp bar are white on it; the next set, the load adjustment and the ledger are white cards, and +30 s and Ready early sit on the wash with no bar behind them. The rail is a display here, with the hourglass on the open exercise.
 
 Changed 2026-11-29 (S52): the rest ends itself at zero. The figure only counts down and the primary always reads Ready early (the "Start set 3" label and the "+0:12" figure are gone); at zero the buzz and the jump to the workout stay, and Rest goes back to it, also when the app returns to Rest after the zero passed in the background. The rest stays in the draft, unseen, until the next set is logged, and the time past the end then counts as rest, less what that set takes itself (15 s and 4 s a rep). A tap on the ongoing notification opens Rest only while it is still counting down. The next set's sleeve is the one drawing of 7.5 (bore clip, hung from the top, room for the fullest sleeve), with "Per side" and the numbers under it.
+
+Changed 2026-12-02 (S54): a superset. An exercise in a pair has an ember `SUPERSET · ROUND 2 OF 3` kicker above its name and the pair under it (`Lateral Raise ⇄ Bicep Curl`, the open one in bold). The log button reads `Log · then Bicep Curl`; logging goes straight to the partner with no Rest, the hint line says `Now · Bicep Curl` for a moment, and the page slides to it. The rail joins the two nodes with a 5 dp ember bracket where it draws the plain line. After a round Rest shows `Round 2 of 3 done` in ember above `Next · Lateral Raise`, and its length is the plan's own timer. A normal exercise shows none of this. Plan and All exercises are unchanged. S56: the Finish sheet and the end of All exercises offer Add exercise (a sheet with search, equipment, sets and reps).
 
 Surface (S51): Wash (since S49).
 

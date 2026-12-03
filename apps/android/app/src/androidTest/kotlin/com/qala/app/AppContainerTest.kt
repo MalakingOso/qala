@@ -37,7 +37,7 @@ class AppContainerTest {
             container.engine.snapshot.first { it.loaded && it.stateView?.fitness?.isNotEmpty() == true }
         }
         assertNull(snapshot.error, snapshot.error)
-        assertTrue(snapshot.today!!.stages.size == 6 || snapshot.today!!.stages.size == 3)
+        assertTrue(snapshot.today!!.stages.size in 1..4)
         container.database.close()
     }
 

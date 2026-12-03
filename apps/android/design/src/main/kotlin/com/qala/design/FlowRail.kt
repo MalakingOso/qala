@@ -151,6 +151,8 @@ class FlowNode(
     val text: String? = null,
     val icon: ImageVector? = null,
     val label: String? = null,
+    /** The line down to the next node is a superset's bracket: this node and the next are a pair (S54). */
+    val joinNext: Boolean = false,
 )
 
 /** A round node: ember when it is the open one, teal when done, dark glass with a white ring when still to come. */
@@ -204,9 +206,14 @@ private fun RailLabel(label: String, modifier: Modifier) {
     )
 }
 
-private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color) {
+private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color, width: Dp = 2.dp) {
     if (to <= from) return
-    drawRoundRect(color, Offset(x.toPx() - 1.dp.toPx(), from), Size(2.dp.toPx(), to - from), CornerRadius(1.dp.toPx()))
+    drawRoundRect(color, Offset(x.toPx() - width.toPx() / 2, from), Size(width.toPx(), to - from), CornerRadius(width.toPx() / 2))
+}
+
+/** The line between two nodes: the plain one, or a thick ember bracket when the pair is a superset. */
+private fun DrawScope.railSegment(x: Dp, from: Float, to: Float, upper: FlowNode?, joined: Boolean) {
+    if (joined) railLine(x, from, to, Wash.Ember, 5.dp) else railLine(x, from, to, lineColor(upper?.state))
 }
 
 private fun lineColor(upper: StageDotState?) = if (upper == StageDotState.Done) Wash.Teal else Wash.Line
@@ -257,8 +264,8 @@ fun FlowRail(
                         .drawBehind {
                             val cy = centreY.toPx()
                             val r = d.toPx() / 2
-                            if (i > 0) railLine(RailCentre, 0f, cy - r + 2.dp.toPx(), lineColor(nodes[i - 1].state))
-                            if (i < nodes.lastIndex) railLine(RailCentre, cy + r - 2.dp.toPx(), size.height, lineColor(node.state))
+                            if (i > 0) railSegment(RailCentre, 0f, cy - r + 2.dp.toPx(), nodes[i - 1], nodes[i - 1].joinNext)
+                            if (i < nodes.lastIndex) railSegment(RailCentre, cy + r - 2.dp.toPx(), size.height, node, node.joinNext)
                         }
                         .then(
                             if (onPick == null) Modifier.semantics { contentDescription = node.description }

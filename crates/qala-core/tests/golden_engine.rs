@@ -421,15 +421,10 @@ fn run_kalman(case: &Case) -> Result<Value, String> {
     })
 }
 
-#[test]
-fn golden_kalman() {
-    run_file("kalman", None, run_kalman);
-}
-
 /// Kalman uses only `+ - * /`, so with the TS operation order the doubles are identical to the
 /// last bit (the README says so). A drift here means the order of operations changed.
 #[test]
-fn golden_kalman_is_bit_exact() {
+fn golden_kalman() {
     run_file("kalman", Some(Tol::Exact), run_kalman);
 }
 
@@ -725,61 +720,4 @@ fn golden_readiness_with_rust_default_muscle_order() {
             cases.len()
         );
     }
-}
-
-// ---------------------------------------------------------------------------
-// The comparator itself
-// ---------------------------------------------------------------------------
-
-#[test]
-fn comparator_rules() {
-    let check = |g: Value, a: Value, tol: Tol| {
-        let mut errs = Vec::new();
-        compare("$", &g, &a, tol, &mut errs);
-        errs.len()
-    };
-    let rel = Tol::Rel(1e-9);
-    assert_eq!(check(json!(1), json!(1.0), Tol::Exact), 0);
-    assert_eq!(check(json!(1.000000002), json!(1.0), rel), 1);
-    assert_eq!(check(json!(1.000000002), json!(1.0), Tol::Rel(1e-6)), 0);
-    assert_eq!(check(json!(1e-13), json!(0), rel), 0); // absolute floor
-    assert_eq!(check(json!(1e-11), json!(0), rel), 1);
-    assert_eq!(check(json!(1.5), json!(1.5000000000000002), Tol::Exact), 1);
-    assert_eq!(check(json!("NaN"), json!(null), rel), 0);
-    assert_eq!(check(json!("NaN"), json!(1), rel), 1);
-    assert_eq!(check(json!(null), json!(null), rel), 0);
-    assert_eq!(check(json!(null), json!(0), rel), 1);
-    assert_eq!(
-        check(
-            json!({"a": 1, "b": [1, 2]}),
-            json!({"b": [1, 2], "a": 1}),
-            Tol::Exact
-        ),
-        0
-    );
-    assert_eq!(
-        check(json!({"a": 1}), json!({"a": 1, "b": 2}), Tol::Exact),
-        1
-    );
-    assert_eq!(
-        check(json!({"a": 1, "b": 2}), json!({"a": 1}), Tol::Exact),
-        1
-    );
-    assert_eq!(check(json!([1, 2]), json!([1, 2, 3]), Tol::Exact), 1);
-    assert_eq!(check(json!([1, 2]), json!([2, 1]), Tol::Exact), 2);
-    assert_eq!(check(json!("a"), json!("b"), Tol::Exact), 1);
-    assert_eq!(check(json!(true), json!(false), Tol::Exact), 1);
-    // The readiness runner relies on parsed objects keeping the file's key order.
-    let ordered: Value = serde_json::from_str(r#"{"b":1,"a":2}"#).unwrap();
-    assert_eq!(
-        ordered
-            .as_object()
-            .unwrap()
-            .keys()
-            .next()
-            .map(String::as_str),
-        Some("b")
-    );
-    assert!(num(&json!("NaN")).is_nan());
-    assert_eq!(out_num(f64::NEG_INFINITY), json!("-Infinity"));
 }

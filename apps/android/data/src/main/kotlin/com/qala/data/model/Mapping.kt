@@ -37,7 +37,7 @@ internal fun LiftSetEntity.toRecord() = LiftSetRecord(
 /** The nested entries of a session, in position order. */
 fun LiftSessionWithEntries.entryRecords(): List<LiftEntryRecord> =
     entries.sortedBy { it.entry.position }.map { e ->
-        LiftEntryRecord(e.entry.exerciseId, e.sets.sortedBy { it.position }.map { it.toRecord() })
+        LiftEntryRecord(e.entry.exerciseId, e.sets.sortedBy { it.position }.map { it.toRecord() }, e.entry.equipment)
     }
 
 fun LiftSessionWithEntries.toRecord() = LiftSessionRecord(
@@ -56,7 +56,7 @@ internal fun childRows(sessionId: String, entries: List<LiftEntryRecord>): Pair<
     val setRows = ArrayList<LiftSetEntity>()
     entries.forEachIndexed { i, entry ->
         val entryId = "$sessionId/$i"
-        entryRows += LiftEntryEntity(entryId, sessionId, i, entry.exerciseId)
+        entryRows += LiftEntryEntity(entryId, sessionId, i, entry.exerciseId, entry.equipment)
         entry.sets.forEachIndexed { j, set ->
             setRows += LiftSetEntity(
                 id = "$entryId/$j",

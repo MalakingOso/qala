@@ -1443,4 +1443,19 @@ fn progress_script_truthy(script: Option<&str>) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_helpers_and_splice_start() {
+        assert_eq!(mark_current_description("// note"), "// ! note");
+        assert_eq!(mark_current_description("//  ! note"), "// ! note");
+        assert_eq!(mark_current_description("//!note"), "// ! note");
+        assert_eq!(mark_current_description("plain"), "plain");
+        assert_eq!(unmark_description("// ! note"), "// note");
+        assert_eq!(unmark_description("//   !   note"), "//   note");
+        assert_eq!(unmark_description("// note"), "// note");
+        assert_eq!(unmark_description("//!x"), "//x");
+        assert_eq!((splice_start(0, 3), splice_start(5, 3), splice_start(-1, 3), splice_start(-9, 3)), (0, 3, 2, 0));
+    }
+}

@@ -20,7 +20,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import uniffi.qala_ffi.buildEngineState as ffiBuildEngineState
+import uniffi.qala_ffi.changeExerciseName as ffiChangeExerciseName
 import uniffi.qala_ffi.classifyDay as ffiClassifyDay
+import uniffi.qala_ffi.exerciseCatalog as ffiExerciseCatalog
 import uniffi.qala_ffi.exerciseMuscles as ffiExerciseMuscles
 import uniffi.qala_ffi.injuredOn as ffiInjuredOn
 import uniffi.qala_ffi.forceEvaluateText as ffiForceEvaluateText
@@ -94,6 +96,28 @@ fun QalaCore.injuredOn(date: String, availability: Availability, skips: List<Day
 @Serializable
 private data class MusclesRequest(val exerciseIds: List<String>)
 
+/** One built-in exercise as the picker lists it: [equipment] is what it can be done with, [defaultEquipment] the usual one. */
+@Serializable
+data class CatalogExercise(
+    val id: String,
+    val name: String,
+    val defaultEquipment: String? = null,
+    val equipment: List<String> = emptyList(),
+    val startingWeightLb: Double = 0.0,
+    val startingWeightKg: Double = 0.0,
+    val targetMuscles: List<String> = emptyList(),
+    val synergistMuscles: List<String> = emptyList(),
+    val description: String = "",
+)
+
+/** Every built-in exercise, and the display name of each kind of equipment. */
+@Serializable
+data class ExerciseCatalog(val equipmentNames: Map<String, String>, val exercises: List<CatalogExercise>)
+
+/** The built-in exercise catalog (qala-lspp's seed DB). Cheap, but a few hundred entries: ask once and keep it. */
+fun QalaCore.exerciseCatalog(): ExerciseCatalog =
+    QalaJson.decodeFromJsonElement(ExerciseCatalog.serializer(), unwrap(ffiExerciseCatalog("""{"v":1}""")))
+
 /** The engine muscle ids of each liftosaur exercise id; an id the library does not know maps to null. */
 fun QalaCore.exerciseMuscles(exerciseIds: List<String>): Map<String, ExerciseMuscles?> =
     if (exerciseIds.isEmpty()) emptyMap() else call(
@@ -159,6 +183,14 @@ fun QalaCore.evaluateProgramText(text: String, name: String, settings: JsonObjec
     }
     return unwrap(ffiForceEvaluateText(request)).jsonObject
 }
+
+/**
+ * [text] with every exercise line named [from] renamed to [to]. Both are the name as written on the line, equipment
+ * included ("Bench Press", "Bench Press, Dumbbell"), and the match is exact.
+ */
+fun QalaCore.changeExerciseName(text: String, from: String, to: String, settings: JsonObject): String =
+    unwrap(ffiChangeExerciseName(lspp { put("text", text); put("from", from); put("to", to); put("settings", settings) }))
+        .jsonPrimitive.content
 
 /** The day view of an evaluated program (`{dayData, exercises}`), null when the program has no such day. */
 fun QalaCore.programDay(program: JsonObject, day: Int): JsonObject? {

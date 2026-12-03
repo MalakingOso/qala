@@ -163,6 +163,23 @@ pub fn force_evaluate_text(request: &str) -> ApiResult {
 }
 
 #[derive(Deserialize)]
+struct ChangeExerciseNameReq {
+    text: String,
+    from: String,
+    to: String,
+    settings: ISettings,
+}
+
+/// `changeExerciseName`. Request: `{v, text, from, to, settings}`. Result: the program text with every exercise-name node
+/// equal to `from` renamed to `to`. `from` and `to` are the name as written on the line, equipment included.
+pub fn change_exercise_name(request: &str) -> ApiResult {
+    guarded(|| {
+        let r: ChangeExerciseNameReq = parse_request(request)?;
+        ok(&qala_lspp::planner_eval::change_exercise_name(&r.text, &r.from, &r.to, &r.settings))
+    })
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EvaluateQalaReq {
     core_program: CoreProgram,
@@ -219,6 +236,47 @@ pub fn get_day(request: &str) -> ApiResult {
     guarded(|| {
         let r: GetDayReq = parse_request(request)?;
         ok(&runtime::get_day(&r.program, r.day))
+    })
+}
+
+/// Short coaching text per exercise id, kept out of `exercises.json` so a slip in either file cannot empty the other.
+fn exercise_notes() -> &'static std::collections::HashMap<String, String> {
+    static NOTES: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    NOTES.get_or_init(|| serde_json::from_str(include_str!("../data/exercise_notes.json")).expect("exercise_notes.json parses"))
+}
+
+/// `exerciseCatalog`. Request: `{v}`. Result: `{equipmentNames, exercises}`, every built-in exercise with its id, name, default
+/// equipment, the equipment it can be done with, its starting weights, its muscles and a short description, for the app's
+/// exercise picker and exercise screen.
+pub fn exercise_catalog(request: &str) -> ApiResult {
+    guarded(|| {
+        let _: Value = parse_request(request)?;
+        let db = qala_lspp::exercise::db();
+        let notes = exercise_notes();
+        let exercises: Vec<Value> = db
+            .exercises
+            .iter()
+            .map(|e| {
+                let mut equipment: Vec<String> = e.meta.sorted_equipment.clone().unwrap_or_default();
+                if let Some(d) = &e.default_equipment {
+                    if !equipment.contains(d) {
+                        equipment.insert(0, d.clone());
+                    }
+                }
+                serde_json::json!({
+                    "id": e.id,
+                    "name": e.name,
+                    "defaultEquipment": e.default_equipment,
+                    "equipment": equipment,
+                    "startingWeightLb": e.starting_weight_lb,
+                    "startingWeightKg": e.starting_weight_kg,
+                    "targetMuscles": e.meta.target_muscles,
+                    "synergistMuscles": e.meta.synergist_muscles,
+                    "description": notes.get(&e.id).cloned().unwrap_or_default(),
+                })
+            })
+            .collect();
+        ok(&serde_json::json!({ "equipmentNames": db.equipment_names, "exercises": exercises }))
     })
 }
 

@@ -90,7 +90,7 @@ data class DayOverview(
 )
 
 /** One exercise a program day uses. [index] is its position among the day's used exercises, as `next_history_entry` wants it. */
-data class DayExercise(val key: String, val exerciseId: String, val index: Int)
+data class DayExercise(val key: String, val exerciseId: String, val index: Int, val label: String? = null, val superset: String? = null, val equipment: String? = null)
 
 /**
  * LS++ evaluation for the app: program text in, days and exercises out. Evaluation is the expensive call, so
@@ -129,6 +129,9 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
                 key = e.getValue("key").jsonPrimitive.content,
                 exerciseId = e.getValue("exerciseType").jsonObject.getValue("id").jsonPrimitive.content,
                 index = index,
+                label = e["label"]?.jsonPrimitive?.contentOrNull,
+                superset = (e["superset"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                equipment = e.getValue("exerciseType").jsonObject["equipment"]?.jsonPrimitive?.contentOrNull,
             )
         }
 
@@ -171,7 +174,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
             val entry = if (withSets) entryFor(p, day, ex) else JsonObject(emptyMap())
             ExerciseOverview(
                 exerciseId = ex.exerciseId,
-                name = views[i].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content,
+                name = exerciseTitle(ex.label, views[i].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content, ex.exerciseId, ex.equipment),
                 sets = plannedSets(entry, unit),
                 warmups = plannedSets(JsonObject(mapOf("sets" to (entry["warmupSets"] ?: JsonArray(emptyList())))), unit),
                 equipment = views[i].getValue("exerciseType").jsonObject["equipment"]?.jsonPrimitive?.contentOrNull,

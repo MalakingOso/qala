@@ -75,48 +75,18 @@ mod tests {
     }
 
     #[test]
-    fn parses_values_and_metadata() {
-        let mut never = |_: &str, _: &str| -> Result<(), String> { Err("unexpected".to_string()) };
-        let (state, meta) = from_args(
-            &args(&["increase: 5lb", "pct: 10%", "n+: 3.456", "w: abc"]),
-            &mut never,
-        )
-        .unwrap_or_default();
-        assert_eq!(
-            state.get("increase"),
-            Some(&ScriptValue::Weight(crate::types::IWeight {
-                value: 5.0,
-                unit: IUnit::Lb
-            }))
-        );
-        assert_eq!(state.get("pct").map(|v| v.value()), Some(10.0));
-        assert_eq!(state.get("n"), Some(&ScriptValue::Number(3.46)));
-        assert!(state.get("w").is_some_and(|v| v.value() == 0.0));
-        assert_eq!(meta.get("n").and_then(|m| m.user_prompted), Some(true));
-        assert_eq!(
-            meta.get("increase").and_then(|m| m.user_prompted),
-            Some(false)
-        );
-    }
+    fn from_args_values_metadata_and_errors() {
+        let mut never = |_: &str, _: &str| -> Result<(), String> { Err("unexpected".into()) };
+        let (state, meta) = from_args(&args(&["increase: 5lb", "pct: 10%", "n+: 3.456", "w: abc"]), &mut never).unwrap();
+        assert_eq!(state.get("increase"), Some(&ScriptValue::Weight(crate::types::IWeight { value: 5.0, unit: IUnit::Lb })));
+        assert_eq!((state.get("pct").map(|v| v.value()), state.get("n"), state.get("w").map(|v| v.value())), (Some(10.0), Some(&ScriptValue::Number(3.46)), Some(0.0)));
+        assert_eq!((meta.get("n").and_then(|m| m.user_prompted), meta.get("increase").and_then(|m| m.user_prompted)), (Some(true), Some(false)));
 
-    #[test]
-    fn missing_value_reports_twice_when_not_throwing() {
         let mut calls = Vec::new();
-        let mut collect = |m: &str, v: &str| -> Result<(), ()> {
-            calls.push((m.to_string(), v.to_string()));
-            Ok(())
-        };
-        let _ = from_args(&args(&["bad"]), &mut collect);
-        assert_eq!(calls.len(), 2);
-        assert_eq!(calls[0].0, "Invalid argument bad");
-    }
+        let _ = from_args(&args(&["bad"]), &mut |m, v| -> Result<(), ()> { calls.push((m.to_string(), v.to_string())); Ok(()) });
+        assert_eq!((calls.len(), calls[0].0.as_str()), (2, "Invalid argument bad"));
 
-    #[test]
-    fn throwing_callback_stops() {
-        let mut stop = |m: &str, _: &str| -> Result<(), String> { Err(m.to_string()) };
-        assert_eq!(
-            from_args(&args(&["x:", "y: 1"]), &mut stop).err(),
-            Some("Invalid argument x:".to_string())
-        );
+        let err = from_args(&args(&["x:", "y: 1"]), &mut |m, _| Err(m.to_string())).unwrap_err();
+        assert_eq!(err, "Invalid argument x:");
     }
 }

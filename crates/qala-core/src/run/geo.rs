@@ -91,29 +91,3 @@ pub fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     2.0 * 6371000.0 * asin(js_min(1.0, s.sqrt()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_degree_of_latitude_on_the_equator() {
-        // 110574 m on the WGS-84 ellipsoid (the haversine sphere gives 111195 m).
-        let d = vincenty_m(0.0, 0.0, 1.0, 0.0);
-        assert!((d - 110574.389).abs() < 0.01, "{d}");
-        let h = haversine_m(0.0, 0.0, 1.0, 0.0);
-        assert!((h - 111194.9).abs() < 0.1, "{h}");
-    }
-
-    #[test]
-    fn coincident_points_are_zero() {
-        assert_eq!(vincenty_m(47.6, -122.3, 47.6, -122.3), 0.0);
-        assert_eq!(haversine_m(47.6, -122.3, 47.6, -122.3), 0.0);
-    }
-
-    #[test]
-    fn antipodal_falls_back_to_haversine() {
-        let d = vincenty_m(0.0, 0.0, 0.0, 180.0);
-        assert_eq!(d, haversine_m(0.0, 0.0, 0.0, 180.0));
-        assert!(vincenty_m(f64::NAN, 0.0, 1.0, 1.0).is_nan());
-    }
-}

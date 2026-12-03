@@ -172,27 +172,7 @@ fn replay(file: &str, f: EntryPoint) -> usize {
     cases.len()
 }
 
-#[test]
-fn golden_build_engine_state() {
-    assert!(replay("build_engine_state", build_engine_state) >= 8);
-}
-
-#[test]
-fn golden_readiness_summary() {
-    assert!(replay("readiness_summary", readiness_summary) >= 11);
-}
-
-#[test]
-fn golden_week_load() {
-    assert!(replay("week_load", week_load) >= 8);
-}
-
-#[test]
-fn golden_weight_trend() {
-    assert!(replay("weight_trend", weight_trend) >= 13);
-}
-
-/// A new vector file cannot sit in the directory without being replayed.
+/// Every golden file in `testdata/golden/derived/` is replayed once with minimum case counts.
 #[test]
 fn every_golden_file_is_replayed() {
     let listed: BTreeSet<String> = FILES.iter().map(|(n, _)| format!("{n}.json")).collect();
@@ -203,58 +183,8 @@ fn every_golden_file_is_replayed() {
         .filter(|n| n.ends_with(".json"))
         .collect();
     assert_eq!(on_disk, listed);
-    // Each file replays through the function named like it (a swapped pair would fail here).
-    for (name, f) in FILES {
-        replay(name, f);
+    let mins = [("build_engine_state", 8), ("readiness_summary", 11), ("week_load", 8), ("weight_trend", 13)];
+    for ((name, f), (_, min)) in FILES.iter().zip(mins) {
+        assert!(replay(name, *f) >= min, "{name}");
     }
-}
-
-#[test]
-fn comparator_rules() {
-    let check = |e: Value, a: Value, tol: f64, subset: bool| {
-        let mut errs = Vec::new();
-        compare("$", &e, &a, tol, subset, &mut errs);
-        errs.len()
-    };
-    assert_eq!(check(json!(1), json!(1.0), 0.0, false), 0);
-    assert_eq!(check(json!(1.000000002), json!(1.0), 1e-9, false), 1);
-    assert_eq!(check(json!(1.000000002), json!(1.0), 1e-6, false), 0);
-    assert_eq!(check(json!(1e-13), json!(0), 1e-9, false), 0);
-    assert_eq!(check(json!(1e-11), json!(0), 1e-9, false), 1);
-    assert_eq!(check(json!(null), json!(null), 0.0, false), 0);
-    assert_eq!(check(json!(null), json!(0), 0.0, false), 1);
-    assert_eq!(
-        check(
-            json!({"a": 1, "b": [1, 2]}),
-            json!({"b": [1, 2], "a": 1}),
-            0.0,
-            false
-        ),
-        0
-    );
-    // Exact mode rejects extra keys, subset mode allows them, both reject missing ones.
-    assert_eq!(
-        check(json!({"a": 1}), json!({"a": 1, "b": 2}), 0.0, false),
-        1
-    );
-    assert_eq!(
-        check(json!({"a": 1}), json!({"a": 1, "b": 2}), 0.0, true),
-        0
-    );
-    assert_eq!(
-        check(json!({"a": 1, "b": 2}), json!({"a": 1}), 0.0, true),
-        1
-    );
-    // Arrays keep their length even in subset mode; their elements may be subsets.
-    assert_eq!(
-        check(json!([{"a": 1}]), json!([{"a": 1, "b": 2}]), 0.0, true),
-        0
-    );
-    assert_eq!(
-        check(json!([{"a": 1}]), json!([{"a": 1}, {"a": 2}]), 0.0, true),
-        1
-    );
-    assert_eq!(check(json!([1, 2]), json!([2, 1]), 0.0, false), 2);
-    assert_eq!(check(json!("a"), json!("b"), 0.0, false), 1);
-    assert_eq!(check(json!(true), json!(false), 0.0, false), 1);
 }

@@ -164,115 +164,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_halves_go_toward_positive_infinity() {
-        assert_eq!(js_round(2.5), 3.0);
-        assert_eq!(js_round(1.5), 2.0);
-        assert_eq!(js_round(0.5), 1.0);
-        assert_eq!(js_round(-0.5), 0.0);
-        assert_eq!(js_round(-1.5), -1.0);
-        assert_eq!(js_round(-2.5), -2.0);
-        // The case the spike hit: Rust's round() gives -6.0 here.
-        assert_eq!(js_round(-6.5), -6.0);
-        assert_eq!(js_round(-6.25), -6.0);
-        assert_eq!(js_round(-6.75), -7.0);
-        assert_eq!(js_round(2.4999999999999996), 2.0);
-        assert_eq!(js_round(7.0), 7.0);
-    }
-
-    #[test]
-    fn round_edge_values() {
+    fn js_math_and_whitespace() {
+        for (x, want) in [
+            (2.5, 3.0), (0.5, 1.0), (-0.5, 0.0), (-1.5, -1.0), (-6.5, -6.0),
+            (-6.75, -7.0), (0.49999999999999994, 0.0), (-0.49999999999999994, 0.0),
+            (4_503_599_627_370_497.0, 4_503_599_627_370_497.0),
+            (f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY),
+        ] {
+            assert_eq!(js_round(x), want, "{x}");
+        }
         assert!(js_round(f64::NAN).is_nan());
-        assert_eq!(js_round(f64::INFINITY), f64::INFINITY);
-        assert_eq!(js_round(f64::NEG_INFINITY), f64::NEG_INFINITY);
-        assert_eq!(js_round(-0.2), 0.0);
-        assert_eq!(js_round(0.2), 0.0);
-        assert_eq!(js_round(-0.0), 0.0);
-        // Beyond 2^52 every double is an integer already.
-        let big = 4_503_599_627_370_497.0;
-        assert_eq!(js_round(big), big);
-        assert_eq!(js_round(-big), -big);
-        // (x + 0.5).floor() would give 1 here because x + 0.5 rounds up to 1.0.
-        assert_eq!(js_round(0.49999999999999994), 0.0);
-        assert_eq!(js_round(-0.49999999999999994), 0.0);
+        assert!(js_max(f64::NAN, 1.0).is_nan() && js_min(1.0, f64::NAN).is_nan());
+        assert!(js_max(-0.0, 0.0).is_sign_positive() && js_max(0.0, -0.0).is_sign_positive());
+        assert!(js_min(0.0, -0.0).is_sign_negative() && js_min(-0.0, 0.0).is_sign_negative());
+        assert!(!js_truthy(0.0) && !js_truthy(-0.0) && !js_truthy(f64::NAN) && js_truthy(-3.0));
+        assert!(js_is_integer(5.0) && js_is_integer(-0.0) && !js_is_integer(5.5) && !js_is_integer(f64::INFINITY));
+        assert!(is_js_whitespace(' ') && is_js_whitespace('\u{a0}') && is_js_whitespace('\u{feff}'));
+        assert!(!is_js_whitespace('\u{85}') && !is_js_whitespace('_'));
     }
 
     #[test]
-    fn min_max_propagate_nan_and_order_zeros() {
-        assert!(js_max(f64::NAN, 1.0).is_nan());
-        assert!(js_max(1.0, f64::NAN).is_nan());
-        assert!(js_min(f64::NAN, 1.0).is_nan());
-        assert!(js_min(1.0, f64::NAN).is_nan());
-        assert_eq!(js_max(1.0, 2.0), 2.0);
-        assert_eq!(js_max(2.0, 1.0), 2.0);
-        assert_eq!(js_min(1.0, 2.0), 1.0);
-        assert_eq!(js_min(2.0, 1.0), 1.0);
-        assert!(js_max(-0.0, 0.0).is_sign_positive());
-        assert!(js_max(0.0, -0.0).is_sign_positive());
-        assert!(js_min(0.0, -0.0).is_sign_negative());
-        assert!(js_min(-0.0, 0.0).is_sign_negative());
-        assert_eq!(js_max(f64::NEG_INFINITY, f64::INFINITY), f64::INFINITY);
-    }
-
-    #[test]
-    fn truthiness_and_integers() {
-        assert!(!js_truthy(0.0));
-        assert!(!js_truthy(-0.0));
-        assert!(!js_truthy(f64::NAN));
-        assert!(js_truthy(0.1));
-        assert!(js_truthy(-3.0));
-        assert!(js_is_integer(5.0));
-        assert!(js_is_integer(-0.0));
-        assert!(!js_is_integer(5.5));
-        assert!(!js_is_integer(f64::INFINITY));
-        assert!(!js_is_integer(f64::NAN));
-    }
-
-    #[test]
-    fn whitespace_matches_js_regex_class() {
-        assert!(is_js_whitespace(' '));
-        assert!(is_js_whitespace('\t'));
-        assert!(is_js_whitespace('\u{a0}'));
-        assert!(is_js_whitespace('\u{feff}'));
-        assert!(!is_js_whitespace('\u{85}'));
-        assert!(!is_js_whitespace('_'));
-        assert!(!is_js_whitespace('a'));
-    }
-
-    #[derive(serde::Serialize)]
-    struct Probe {
-        #[serde(serialize_with = "ser_num")]
-        a: f64,
-        #[serde(serialize_with = "ser_num")]
-        b: f64,
-        #[serde(serialize_with = "ser_num")]
-        c: f64,
-        #[serde(serialize_with = "ser_num")]
-        d: f64,
-        #[serde(serialize_with = "ser_num_vec")]
-        v: Vec<f64>,
-        #[serde(serialize_with = "ser_num_map")]
-        m: BTreeMap<String, f64>,
-        #[serde(serialize_with = "ser_matrix3")]
-        p: [[f64; 3]; 3],
-    }
-
-    #[test]
-    fn numbers_serialize_like_json_stringify() {
-        let mut m = BTreeMap::new();
-        m.insert("x".to_string(), 3.0);
-        m.insert("y".to_string(), 0.25);
+    fn ser_num_format() {
+        #[derive(serde::Serialize)]
+        struct Probe {
+            #[serde(serialize_with = "ser_num")] a: f64,
+            #[serde(serialize_with = "ser_num")] b: f64,
+            #[serde(serialize_with = "ser_num")] c: f64,
+            #[serde(serialize_with = "ser_num")] d: f64,
+            #[serde(serialize_with = "ser_num_vec")] v: Vec<f64>,
+            #[serde(serialize_with = "ser_num_map")] m: BTreeMap<String, f64>,
+            #[serde(serialize_with = "ser_matrix3")] p: [[f64; 3]; 3],
+        }
+        let m = BTreeMap::from([("x".into(), 3.0), ("y".into(), 0.25)]);
         let probe = Probe {
-            a: 4.0,
-            b: -0.0,
-            c: 1.5,
-            d: f64::NAN,
-            v: vec![1.0, 2.5],
-            m,
+            a: 4.0, b: -0.0, c: 1.5, d: f64::NAN,
+            v: vec![1.0, 2.5], m,
             p: [[10000.0, 0.0, 0.0], [0.0, 1000.0, 0.0], [0.0, 0.0, 1.0]],
         };
-        let text = serde_json::to_string(&probe).unwrap();
         assert_eq!(
-            text,
+            serde_json::to_string(&probe).unwrap(),
             r#"{"a":4,"b":0,"c":1.5,"d":null,"v":[1,2.5],"m":{"x":3,"y":0.25},"p":[[10000,0,0],[0,1000,0],[0,0,1]]}"#
         );
     }

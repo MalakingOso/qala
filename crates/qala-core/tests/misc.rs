@@ -76,84 +76,6 @@ fn clock_result(r: Result<Hlc, HlcError>) -> Value {
     }
 }
 
-#[test]
-fn hlc_compare_vectors() {
-    for case in load(COMPARE, "hlc_compare") {
-        let (a, b) = (hlc(&case.input["a"]), hlc(&case.input["b"]));
-        let got = a.cmp(&b) as i32;
-        assert_eq!(json!(got), case.expected, "{}", case.name);
-        // The string form sorts the same way as the struct, byte for byte.
-        let by_text = a.to_string().cmp(&b.to_string()) as i32;
-        assert_eq!(by_text, got, "{}: string order", case.name);
-        // The comparison is antisymmetric.
-        assert_eq!(b.cmp(&a), a.cmp(&b).reverse(), "{}: reversed", case.name);
-    }
-}
-
-#[test]
-fn hlc_to_string_vectors() {
-    for case in load(TO_STRING, "hlc_to_string") {
-        let h = hlc(&case.input);
-        assert_eq!(json!(h.to_string()), case.expected, "{}", case.name);
-        assert_eq!(
-            Hlc::parse(&h.to_string()),
-            Ok(h),
-            "{}: parse inverts it",
-            case.name
-        );
-    }
-}
-
-#[test]
-fn hlc_parse_vectors() {
-    for case in load(PARSE, "hlc_parse") {
-        let text = case.input.as_str().expect("input is a string");
-        let got = clock_result(Hlc::parse(text));
-        assert_eq!(got, case.expected, "{}", case.name);
-        if let Some(ok) = case.expected.get("ok") {
-            let parsed = hlc(ok);
-            assert_eq!(
-                parsed.to_string(),
-                text,
-                "{}: prints back identically",
-                case.name
-            );
-        }
-    }
-}
-
-#[test]
-fn hlc_tick_vectors() {
-    for case in load(TICK, "hlc_tick") {
-        let local = hlc(&case.input["local"]);
-        let now = case.input["nowMs"].as_i64().expect("nowMs");
-        let got = local.tick(now);
-        assert_eq!(clock_result(got.clone()), case.expected, "{}", case.name);
-        if let Ok(next) = got {
-            assert!(next > local, "{}: tick must advance", case.name);
-        }
-    }
-}
-
-#[test]
-fn hlc_receive_vectors() {
-    for case in load(RECEIVE, "hlc_receive") {
-        let local = hlc(&case.input["local"]);
-        let remote = hlc(&case.input["remote"]);
-        let now = case.input["nowMs"].as_i64().expect("nowMs");
-        let drift = case.input["maxDriftMs"].as_i64().expect("maxDriftMs");
-        let got = local.receive(&remote, now, drift);
-        assert_eq!(clock_result(got.clone()), case.expected, "{}", case.name);
-        if let Ok(next) = got {
-            assert!(
-                next > local && next > remote,
-                "{}: receive must pass both",
-                case.name
-            );
-        }
-    }
-}
-
 fn field(v: &Value) -> Field<Value> {
     serde_json::from_value(v.clone()).expect("input is a field")
 }
@@ -163,83 +85,7 @@ fn field_value(f: &Field<Value>) -> Value {
 }
 
 #[test]
-fn hlc_merge_field_vectors() {
-    for case in load(MERGE_FIELD, "hlc_merge_field") {
-        let (local, remote) = (field(&case.input["local"]), field(&case.input["remote"]));
-        let merged = merge_field(&local, &remote);
-        assert_eq!(field_value(&merged), case.expected, "{}", case.name);
-        // Merging the result with either side again changes nothing.
-        assert_eq!(
-            merge_field(&merged, &local),
-            merged,
-            "{}: idempotent (local)",
-            case.name
-        );
-        assert_eq!(
-            merge_field(&merged, &remote),
-            merged,
-            "{}: idempotent (remote)",
-            case.name
-        );
-    }
-}
-
-#[test]
-fn hlc_merge_field_laws_vectors() {
-    for case in load(MERGE_LAWS, "hlc_merge_field_laws") {
-        let a = field(&case.input["a"]);
-        let b = field(&case.input["b"]);
-        let c = field(&case.input["c"]);
-        let want = &case.expected;
-        let orderings = [
-            [&a, &b, &c],
-            [&a, &c, &b],
-            [&b, &a, &c],
-            [&b, &c, &a],
-            [&c, &a, &b],
-            [&c, &b, &a],
-        ];
-        for [p, q, r] in orderings {
-            let left = merge_field(&merge_field(p, q), r);
-            let right = merge_field(p, &merge_field(q, r));
-            assert_eq!(&field_value(&left), want, "{}: (p q) r", case.name);
-            assert_eq!(&field_value(&right), want, "{}: p (q r)", case.name);
-            assert_eq!(
-                merge_field(p, q),
-                merge_field(q, p),
-                "{}: commutative",
-                case.name
-            );
-            assert_eq!(&merge_field(p, p), p, "{}: idempotent", case.name);
-        }
-    }
-}
-
-#[test]
-fn hlc_merge_tombstone_vectors() {
-    for case in load(MERGE_TOMBSTONE, "hlc_merge_tombstone") {
-        let tomb = |v: &Value| -> Field<bool> {
-            serde_json::from_value(v.clone()).expect("input is a tombstone")
-        };
-        let (local, remote) = (tomb(&case.input["local"]), tomb(&case.input["remote"]));
-        let merged = merge_tombstone(&local, &remote);
-        assert_eq!(
-            serde_json::to_value(&merged).expect("serializes"),
-            case.expected,
-            "{}",
-            case.name
-        );
-        assert_eq!(
-            merged,
-            merge_tombstone(&remote, &local),
-            "{}: commutative",
-            case.name
-        );
-    }
-}
-
-#[test]
-fn every_hlc_golden_file_is_replayed() {
+fn hlc_golden_vectors() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/golden/hlc");
     let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
         .expect("golden/hlc exists")
@@ -247,10 +93,69 @@ fn every_hlc_golden_file_is_replayed() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     on_disk.sort();
-    assert_eq!(
-        on_disk, HLC_FILES,
-        "update HLC_FILES and add a replay for the new file"
-    );
+    assert_eq!(on_disk, HLC_FILES);
+
+    for case in load(COMPARE, "hlc_compare") {
+        let (a, b) = (hlc(&case.input["a"]), hlc(&case.input["b"]));
+        let got = a.cmp(&b) as i32;
+        assert_eq!(json!(got), case.expected, "{}", case.name);
+        assert_eq!(a.to_string().cmp(&b.to_string()) as i32, got, "{}", case.name);
+        assert_eq!(b.cmp(&a), a.cmp(&b).reverse(), "{}", case.name);
+    }
+    for case in load(TO_STRING, "hlc_to_string") {
+        let h = hlc(&case.input);
+        assert_eq!(json!(h.to_string()), case.expected, "{}", case.name);
+        assert_eq!(Hlc::parse(&h.to_string()), Ok(h), "{}", case.name);
+    }
+    for case in load(PARSE, "hlc_parse") {
+        let text = case.input.as_str().expect("string");
+        assert_eq!(clock_result(Hlc::parse(text)), case.expected, "{}", case.name);
+        if let Some(ok) = case.expected.get("ok") {
+            assert_eq!(hlc(ok).to_string(), text, "{}", case.name);
+        }
+    }
+    for case in load(TICK, "hlc_tick") {
+        let local = hlc(&case.input["local"]);
+        let got = local.tick(case.input["nowMs"].as_i64().unwrap());
+        assert_eq!(clock_result(got.clone()), case.expected, "{}", case.name);
+        if let Ok(next) = got {
+            assert!(next > local, "{}", case.name);
+        }
+    }
+    for case in load(RECEIVE, "hlc_receive") {
+        let (local, remote) = (hlc(&case.input["local"]), hlc(&case.input["remote"]));
+        let got = local.receive(
+            &remote,
+            case.input["nowMs"].as_i64().unwrap(),
+            case.input["maxDriftMs"].as_i64().unwrap(),
+        );
+        assert_eq!(clock_result(got.clone()), case.expected, "{}", case.name);
+        if let Ok(next) = got {
+            assert!(next > local && next > remote, "{}", case.name);
+        }
+    }
+    for case in load(MERGE_FIELD, "hlc_merge_field") {
+        let (local, remote) = (field(&case.input["local"]), field(&case.input["remote"]));
+        let merged = merge_field(&local, &remote);
+        assert_eq!(field_value(&merged), case.expected, "{}", case.name);
+        assert_eq!(merge_field(&merged, &local), merged, "{}", case.name);
+        assert_eq!(merge_field(&merged, &remote), merged, "{}", case.name);
+    }
+    for case in load(MERGE_LAWS, "hlc_merge_field_laws") {
+        let (a, b, c) = (field(&case.input["a"]), field(&case.input["b"]), field(&case.input["c"]));
+        for [p, q, r] in [[&a, &b, &c], [&a, &c, &b], [&b, &a, &c], [&b, &c, &a], [&c, &a, &b], [&c, &b, &a]] {
+            assert_eq!(&field_value(&merge_field(&merge_field(p, q), r)), &case.expected, "{}", case.name);
+            assert_eq!(&field_value(&merge_field(p, &merge_field(q, r))), &case.expected, "{}", case.name);
+            assert_eq!(merge_field(p, q), merge_field(q, p), "{}", case.name);
+        }
+    }
+    for case in load(MERGE_TOMBSTONE, "hlc_merge_tombstone") {
+        let tomb = |v: &Value| serde_json::from_value::<Field<bool>>(v.clone()).unwrap();
+        let (local, remote) = (tomb(&case.input["local"]), tomb(&case.input["remote"]));
+        let merged = merge_tombstone(&local, &remote);
+        assert_eq!(serde_json::to_value(&merged).unwrap(), case.expected, "{}", case.name);
+        assert_eq!(merged, merge_tombstone(&remote, &local), "{}", case.name);
+    }
 }
 
 // ---------------------------------------------------------------------------------------

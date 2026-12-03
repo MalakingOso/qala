@@ -67,6 +67,7 @@ fun coachDay(snapshot: EngineSnapshot): CoachDay {
         hero != null -> hero.dayName
         plan.liftDay -> "Lift day"
         plan.noProgram -> "No program"
+        plan.hasRun -> "Run day"
         else -> "Rest day"
     }
     val checkIn = snapshot.input?.checkIns

@@ -136,6 +136,9 @@ class ExerciseRow(
     val warmups: List<String>,
     /** Each set's weight when it is a barbell load in pounds, which gets plate faces beside it; null for any other set. */
     val plateWeights: List<Double?> = emptyList(),
+    /** The lift, for opening its screen. */
+    val exerciseId: String = "",
+    val equipment: String? = null,
 )
 
 /** The run on a day, as a row beside the exercises. */
@@ -197,6 +200,9 @@ class PlanModel(
     )
 
     val selectedDay: Int = nav.day.coerceIn(0, data.days.lastIndex)
+
+    /** The selected day's date when + Workout and + Run are offered on it (S58): today, or a day that is over. Null for a day still to come. */
+    val addDate: String? = data.days[selectedDay].date.takeIf { it <= today }
 
     val tabs: List<DayTab> = data.days.mapIndexed { i, d -> tab(d, selected = i == selectedDay) }
 
@@ -424,6 +430,8 @@ class PlanModel(
         sets = e.sets.map { setText(it) },
         warmups = e.warmups.map { setText(it) },
         plateWeights = e.sets.map { s -> s.weight?.takeIf { PlateMath.applies(s.unit, e.equipment == "barbell") } },
+        exerciseId = e.exerciseId,
+        equipment = e.equipment,
     )
 
     // ---- the week ----

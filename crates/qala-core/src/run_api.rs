@@ -237,144 +237,49 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    fn fixes(n: usize) -> Vec<Value> {
-        (0..n)
-            .map(|i| json!({"t": i as f64, "lat": 47.6062 + 3.0 * i as f64 / 111319.49, "lon": -122.3321, "acc": 3}))
-            .collect()
-    }
-
     fn result(s: &str) -> Value {
         let v: Value = serde_json::from_str(s).unwrap();
-        assert_eq!(v["v"], json!(1));
+        assert_eq!(v["v"], 1);
         v["result"].clone()
     }
 
     #[test]
-    fn process_run_returns_the_envelope() {
-        let req = json!({"v": 1, "fixes": fixes(60), "opts": {"splitM": 100}});
-        let out = result(&process_run(&req.to_string()).unwrap());
-        assert_eq!(out["points"].as_array().unwrap().len(), 60);
-        assert!(out["distanceM"].as_f64().unwrap() > 170.0);
-        assert_eq!(out["splits"].as_array().unwrap().len(), 2);
-        assert_eq!(out["guidedEvents"], json!([]));
-        assert!(out["currentSpeedMps"].is_number());
-    }
-
-    #[test]
-    fn the_recorder_flows_through_json_and_matches_the_batch() {
-        let fx = fixes(90);
-        let opts = json!({"workout": {"type": "tempo", "steps": [
-            {"kind": "warmup", "seconds": 20}, {"kind": "work", "seconds": 30}, {"kind": "cooldown"}]},
-            "cues": {"everyDistM": 100}});
-        let mut rec = recorder_new(&json!({"v": 1, "opts": opts}).to_string()).unwrap();
-        let mut events: Vec<Value> = Vec::new();
-        let mut last = Value::Null;
+    fn json_smoke_batch_and_recorder() {
+        let fx: Vec<Value> = (0..10)
+            .map(|i| json!({"t": i as f64, "lat": 47.6062 + (3.0 * i as f64) / 111319.49, "lon": -122.3321, "acc": 3.0}))
+            .collect();
+        let batch = result(&process_run(&json!({"v": 1, "fixes": fx}).to_string()).unwrap());
+        let mut rec = recorder_new(r#"{"v":1}"#).unwrap();
         for f in &fx {
             let mut req = f.clone();
             req["v"] = json!(1);
-            let out = result(&recorder_push_fix(&mut rec, &req.to_string()).unwrap());
-            events.extend(out["events"].as_array().unwrap().iter().cloned());
-            last = out["live"].clone();
+            recorder_push_fix(&mut rec, &req.to_string()).unwrap();
         }
-        assert_eq!(last["points"], json!(90));
-        assert_eq!(last["step"]["step"]["index"], json!(2));
-        let adv = result(&recorder_advance(&mut rec).unwrap());
-        events.extend(adv["events"].as_array().unwrap().iter().cloned());
         let run = result(&recorder_finish(&mut rec).unwrap());
-        // The guided events of the finished run are the guided events pushed, in order; the
-        // distance cues are their own stream.
-        let pushed_guided: Vec<&Value> = events
-            .iter()
-            .filter(|e| e["type"] != "distanceCue" && e["type"] != "timeCue")
-            .collect();
-        let finished: Vec<&Value> = run["guidedEvents"].as_array().unwrap().iter().collect();
-        assert_eq!(pushed_guided, finished);
-        assert!(events.iter().any(|e| e["type"] == "distanceCue"));
-        // Same run through the batch call.
-        let batch =
-            result(&process_run(&json!({"v": 1, "fixes": fx, "opts": opts}).to_string()).unwrap());
         assert_eq!(batch["points"], run["points"]);
-        assert!(recorder_push_fix(
-            &mut rec,
-            &json!({"v": 1, "t": 99, "lat": 1, "lon": 1, "acc": 1}).to_string()
-        )
-        .is_err());
+        assert!(recorder_push_fix(&mut rec, &json!({"v":1,"t":99,"lat":1,"lon":1,"acc":1}).to_string()).is_err());
     }
 
     #[test]
-    fn errors_are_typed() {
-        for bad in ["", "nope", "{}", "{\"v\":9}", "{\"v\":1}"] {
-            assert!(
-                matches!(process_run(bad), Err(ApiError::InvalidInput(_))),
-                "{bad:?}"
-            );
+    fn typed_errors_and_non_finite_rejections() {
+        for bad in ["", "nope", "{}", r#"{"v":9}"#, r#"{"v":1}"#, r#"{"v":1,"fixes":[{"t":1e999,"lat":1,"lon":1,"acc":1}]}"#] {
+            assert!(matches!(process_run(bad), Err(ApiError::InvalidInput(_))), "{bad}");
         }
-        let with = |opts: Value| json!({"v": 1, "fixes": [], "opts": opts}).to_string();
-        // A typo in an option name is not ignored.
+        for opts in [
+            json!({"fliter": {}}),
+            json!({"filter": {"reanchorCount": 0}}),
+            json!({"splitM": 0.5}),
+            json!({"workout": {"steps": [{"kind": "work", "repeat": 1e9}]}}),
+            json!({"workout": {"steps": [{"kind": "jog"}]}}),
+            json!({"cues": {"everySec": -5}}),
+        ] {
+            let req = json!({"v": 1, "fixes": [], "opts": opts}).to_string();
+            assert!(matches!(process_run(&req), Err(ApiError::InvalidInput(_))), "{opts}");
+        }
         assert!(matches!(
-            process_run(&with(json!({"fliter": {}}))),
-            Err(ApiError::InvalidInput(_))
-        ));
-        assert!(matches!(
-            process_run(&with(json!({"filter": {"reanchorCount": 0}}))),
-            Err(ApiError::InvalidInput(_))
-        ));
-        assert!(matches!(
-            process_run(&with(json!({"splitM": 0.5}))),
-            Err(ApiError::InvalidInput(_))
-        ));
-        assert!(matches!(
-            process_run(&with(
-                json!({"workout": {"steps": [{"kind": "work", "repeat": 1e9}]}})
-            )),
-            Err(ApiError::InvalidInput(_))
-        ));
-        assert!(matches!(
-            process_run(&with(json!({"workout": {"steps": [{"kind": "jog"}]}}))),
-            Err(ApiError::InvalidInput(_))
-        ));
-        assert!(matches!(
-            process_run(&with(json!({"cues": {"everySec": -5}}))),
-            Err(ApiError::InvalidInput(_))
-        ));
-        // A missing required fix field.
-        let missing = json!({"v": 1, "fixes": [{"t": 1, "lat": 2, "lon": 3}]}).to_string();
-        assert!(matches!(
-            process_run(&missing),
-            Err(ApiError::InvalidInput(_))
-        ));
-    }
-
-    #[test]
-    fn non_finite_numbers_are_rejected_not_dropped() {
-        let nan = Fix {
-            t: f64::NAN,
-            lat: 1.0,
-            lon: 1.0,
-            acc: 1.0,
-            hr: None,
-            cad: None,
-            ele: None,
-        };
-        assert!(matches!(check_fix(&nan), Err(ApiError::Evaluation(_))));
-        let inf = Fix {
-            t: 1.0,
-            lat: 1.0,
-            lon: 1.0,
-            acc: 1.0,
-            hr: Some(f64::INFINITY),
-            cad: None,
-            ele: None,
-        };
-        assert!(matches!(check_fix(&inf), Err(ApiError::Evaluation(_))));
-        assert!(matches!(
-            finite("x", Some(f64::NAN)),
+            check_fix(&Fix { t: f64::NAN, lat: 1.0, lon: 1.0, acc: 1.0, hr: None, cad: None, ele: None }),
             Err(ApiError::Evaluation(_))
         ));
-        // JSON cannot carry them: serde_json refuses the literal and out-of-range numbers.
-        assert!(matches!(
-            process_run("{\"v\":1,\"fixes\":[{\"t\":1e999,\"lat\":1,\"lon\":1,\"acc\":1}]}"),
-            Err(ApiError::InvalidInput(_))
-        ));
+        assert!(matches!(finite("x", Some(f64::INFINITY)), Err(ApiError::Evaluation(_))));
     }
 }

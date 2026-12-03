@@ -1,0 +1,172 @@
+package com.qala.app.plan
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.qala.app.LocalAppContainer
+import com.qala.app.today.Destination
+import com.qala.app.today.distanceUnit
+import com.qala.app.workout.Opened
+import com.qala.data.core.QalaCore
+import com.qala.data.core.dayName
+import com.qala.data.model.WeightUnit
+import com.qala.data.repo.NewRun
+import com.qala.design.LocalBarClearance
+import com.qala.design.PrimaryButton
+import com.qala.design.Qala
+import com.qala.design.QalaSheet
+import com.qala.design.QalaText
+import com.qala.design.QalaTextField
+import com.qala.design.QalaType
+import com.qala.design.SecondaryButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import java.time.LocalDate
+
+private const val MileM = 1609.344
+
+/** Noon of the local [date] (an ISO day): where a workout or run logged afterwards for that day is stamped. */
+private fun noonOf(date: String, zone: java.time.ZoneId): Long = LocalDate.parse(date).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+/** The sheets of [AddToDayButtons]; the state lives in the caller so the sheets can sit over the whole page. */
+enum class AddSheet { None, Workout, Run }
+
+/**
+ * + Workout and + Run under a day's card on Plan (S58), for today and for days that are over. With no program ([dayCount] 0) only + Run shows.
+ * On today they start it: the run goes to the run start, a workout opens on the program day you pick, whatever today holds. On a past day they
+ * log it afterwards (see [AddToDaySheets]).
+ */
+@Composable
+fun AddToDayButtons(isToday: Boolean, dayCount: Int, onSheet: (AddSheet) -> Unit, onGo: (Destination) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (dayCount > 0) SecondaryButton("+ Workout", { onSheet(AddSheet.Workout) }, Modifier.weight(1f))
+        SecondaryButton("+ Run", { if (isToday) onGo(Destination.Run) else onSheet(AddSheet.Run) }, Modifier.weight(1f))
+    }
+}
+
+/**
+ * The sheet behind [AddToDayButtons]. A workout is picked from the program's days: on today it opens at once, on a past day it opens in the
+ * lifting screens with the sets typed in and is saved on that day. A past run is a distance and a time.
+ */
+@Composable
+fun AddToDaySheets(sheet: AddSheet, date: String, today: String, dayCount: Int, unit: WeightUnit, onClose: () -> Unit, onGo: (Destination) -> Unit) {
+    val container = LocalAppContainer.current
+    WorkoutSheet(sheet == AddSheet.Workout, date, date == today, dayCount, unit, onClose = onClose, onGo = { onClose(); onGo(Destination.Workout) })
+    RunSheet(sheet == AddSheet.Run, date, unit, onClose = onClose, noonMs = noonOf(date, container.env.clock.zone))
+}
+
+@Composable
+private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount: Int, unit: WeightUnit, onClose: () -> Unit, onGo: () -> Unit) {
+    val container = LocalAppContainer.current
+    val c = Qala.colors
+    val ui = rememberCoroutineScope()
+    val active by container.programs.active.collectAsState(initial = null)
+    val exerciseData by container.settings.exerciseData.collectAsState(initial = JsonObject(emptyMap()))
+    val days by produceState<List<Pair<Int, String>>>(emptyList(), active, dayCount, unit, exerciseData) {
+        value = withContext(Dispatchers.Default) {
+            val program = active ?: return@withContext emptyList()
+            val evaluated = container.programEngine.evaluate(program.text, program.name, unit, exerciseData)
+            (1..dayCount).map { day -> day to (QalaCore.dayName(evaluated.program, day) ?: "Day $day") }
+        }
+    }
+    var message by remember(open) { mutableStateOf<String?>(null) }
+    QalaSheet(
+        open = open,
+        title = "Workout",
+        onClose = onClose,
+        hint = if (isToday) "Pick the day to lift today." else "Pick the day you lifted.",
+    ) {
+        days.forEach { (day, name) ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Add $name") {
+                        ui.launch {
+                            val at = if (isToday) null else noonOf(date, container.env.clock.zone)
+                            when (container.workout.open(day, picked = true, backdatedMs = at)) {
+                                Opened.Ready -> onGo()
+                                Opened.Busy -> message = "Finish or discard the workout in progress first."
+                                Opened.NoDay -> message = "That day has nothing prescribed."
+                            }
+                        }
+                    }
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // A program whose days are just numbered ("Day 3") has nothing to add to the name.
+                if (name != "Day $day") QalaText("Day $day", Modifier.width(56.dp), QalaType.hint, c.fgMuted)
+                QalaText(name, style = QalaType.bodyStrong, color = c.fg)
+            }
+        }
+        message?.let { QalaText(it, Modifier.padding(top = 10.dp), QalaType.bodyStrong, c.danger) }
+        Spacer(Modifier.height(LocalBarClearance.current))
+    }
+}
+
+@Composable
+private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () -> Unit, noonMs: Long) {
+    val container = LocalAppContainer.current
+    val c = Qala.colors
+    var distance by rememberSaveable(date) { mutableStateOf("") }
+    var minutes by rememberSaveable(date) { mutableStateOf("") }
+    val meters = distance.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { it * (if (unit == WeightUnit.Lb) MileM else 1000.0) }
+    val mins = minutes.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+    QalaSheet(
+        open = open,
+        title = "Run",
+        onClose = onClose,
+        hint = "Saved to History on $date.",
+        footer = {
+            PrimaryButton(
+                "Save run",
+                onClick = {
+                    val m = meters ?: return@PrimaryButton
+                    val min = mins ?: return@PrimaryButton
+                    // The container's scope, so closing the sheet cannot cancel the write.
+                    container.scope.launch { container.runs.saveRun(NewRun(startedAtMs = noonMs, distanceM = m, movingSec = min * 60, elapsedSec = min * 60, minutes = min)) }
+                    distance = ""
+                    minutes = ""
+                    onClose()
+                },
+                large = true,
+                enabled = meters != null && mins != null,
+            )
+            Spacer(Modifier.height(LocalBarClearance.current))
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                QalaText("Distance (${distanceUnit(unit)})", Modifier.padding(bottom = 6.dp), QalaType.hint, c.fgMuted)
+                QalaTextField(distance, { distance = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, "0.0", "Distance in ${distanceUnit(unit)}", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Decimal)
+            }
+            Column(Modifier.weight(1f)) {
+                QalaText("Time (minutes)", Modifier.padding(bottom = 6.dp), QalaType.hint, c.fgMuted)
+                QalaTextField(minutes, { minutes = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, "0", "Time in minutes", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Decimal)
+            }
+        }
+    }
+}

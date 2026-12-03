@@ -41,7 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The real Today route over the seeded container, with the clock pinned to a Friday (a lift day, six stages) so the
+ * The real Today route over the seeded container, with the clock pinned to a Friday (a lift day, five stages) so the
  * test means the same thing on any day it runs. The seed ends yesterday, so the day starts at check-in.
  */
 @RunWith(AndroidJUnit4::class)
@@ -89,11 +89,11 @@ class TodayRouteTest {
     fun theRailFollowsACheckInTheWarmUpAndTheLift() {
         showApp(container())
         waitForTheSeed()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
 
         rule.onNodeWithText("Check in").performClick()
         rule.onNodeWithText("Save check-in").performClick()
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
 
         // The warm-up's Start workout marks its stage and opens the workout; Back from there is Today, one stage on.
         rule.onNodeWithText("Start warm-up").performClick()
@@ -101,7 +101,7 @@ class TodayRouteTest {
         rule.onNodeWithText("Start workout").performClick()
         waitForText("Log set 1")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
 
         // The workout was opened and left, so Today offers to resume it. One set logged and the workout finished is a real session: the lift stage is done.
         rule.onNodeWithText("Resume workout").performClick()
@@ -113,13 +113,13 @@ class TodayRouteTest {
         rule.onNode(hasText("Finish workout") and hasClickAction() and hasAnyAncestor(sheet)).performClick()
         waitForText("Session complete")
         rule.onNodeWithText("Done").performClick()
-        railSays("Day stages: run now, 3 of 6 done")
+        railSays("Day stages: 3 of 5 done")
     }
 
     @Test
     fun systemBackAndTheInAppBackBothLeaveAScreenForToday() {
         showApp(container())
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
 
         rule.onNodeWithText("Start warm-up").assertDoesNotExist()
         rule.onNodeWithText("Check in").performClick()
@@ -131,12 +131,12 @@ class TodayRouteTest {
         rule.onNodeWithText("Check in").performClick()
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Check in").assertExists()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
 
         // The warm-up has the same two ways home.
         rule.onNodeWithText("Check in").performClick()
         rule.onNodeWithText("Save check-in").performClick()
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.onNodeWithText("Start warm-up").performClick()
         waitForText("EASY CARDIO", substring = true)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -145,17 +145,17 @@ class TodayRouteTest {
         waitForText("EASY CARDIO", substring = true)
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Start warm-up").assertExists()
-        railSays("Day stages: warm-up now, 1 of 6 done")             // leaving the warm-up records nothing
+        railSays("Day stages: warm-up now, 1 of 5 done")             // leaving the warm-up records nothing
     }
 
     @Test
     fun aPreviewIsAnnouncedAndReadOnly() {
         showApp(container())
         waitForTheSeed()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
 
         // TalkBack steps through the stages with the rail's custom actions.
-        val rail = rule.onNode(hasContentDescription("Day stages: check-in now, 0 of 6 done"))
+        val rail = rule.onNode(hasContentDescription("Day stages: check-in now, 0 of 5 done"))
         val next = rail.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Next stage" }
         rule.runOnUiThread { next.action() }
 
@@ -165,7 +165,7 @@ class TodayRouteTest {
         rule.onNodeWithText("Preview · warm-up".uppercase()).assertExists()
         rule.onNodeWithText("Start warm-up").assertIsNotEnabled()
         rule.onNodeWithText("Back to now").performClick()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
         rule.onNodeWithText("Check in").assertIsEnabled()
     }
 

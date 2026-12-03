@@ -153,7 +153,7 @@ class SettingsFlowTest {
         rule.onNodeWithText("1 pair").assertExists()
 
         rule.onNodeWithContentDescription("Back").performScrollTo().performClick()
-        railSays("Day stages: check-in now, 0 of 6 done")
+        railSays("Day stages: check-in now, 0 of 5 done")
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithContentDescription("Open plate calculator").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitForText("55 · 45 on each side", substring = true)                                   // 245 is now a 55 and a 45 a side
@@ -213,7 +213,7 @@ class SettingsFlowTest {
         val day = withTimeout(60_000) { container.engine.snapshot.first { it.today?.programDay != null }.today!!.programDay!! }
         container.checkIns.save(7.0)
         container.sessions.markStageDone(StubStage.WARM_UP, day)
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
         rule.onNodeWithText("Start workout").performClick()
         waitForText("Log set 1")
         waitForText("Then set 2")                                                              // the hint promises no rest
@@ -244,7 +244,7 @@ class SettingsFlowTest {
         val day = withTimeout(60_000) { container.engine.snapshot.first { it.today?.programDay != null }.today!!.programDay!! }
         container.checkIns.save(7.0)
         container.sessions.markStageDone(StubStage.WARM_UP, day)
-        railSays("Day stages: lift now, 2 of 6 done")
+        railSays("Day stages: lift now, 2 of 5 done")
         rule.onNodeWithText("Start workout").performClick()
         waitForText("Log set 1")
 
@@ -267,7 +267,7 @@ class SettingsFlowTest {
         container.settings.setOwned(EquipmentItem.Percussion, false)
         waitFor { !container.workout.gym.value.equipment.percussion }
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 6 done")
+        railSays("Day stages: warm-up now, 1 of 5 done")
         rule.onNodeWithText("Start warm-up").performClick()
         waitForText("Soft tissue")
         waitForText("Foam roller", substring = true)

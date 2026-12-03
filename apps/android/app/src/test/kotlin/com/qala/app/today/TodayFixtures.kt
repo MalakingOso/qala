@@ -34,17 +34,18 @@ const val Offset = -240
 fun at(date: String, hour: Int, minute: Int = 0, offsetMin: Int = Offset): Long =
     IsoTime.startOfDayMs(date, offsetMin) + hour * 3_600_000L + minute * 60_000L
 
-private val SixIds = listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT, StageId.RUN, StageId.RECOVER, StageId.WIND_DOWN)
-private val RestIds = listOf(StageId.CHECK_IN, StageId.RECOVER, StageId.WIND_DOWN)
+private val SixIds = listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT, StageId.RUN)
+private val LiftOnlyIds = listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT)
+private val RunOnlyIds = listOf(StageId.CHECK_IN, StageId.RUN)
+private val RestIds = listOf(StageId.CHECK_IN)
 
-/** A day's stages: the ones in [done] are done at the given hour, the first of the rest that is active is now. */
+/** A day's stages: the ones in [done] are done at the given hour, the first of the rest is now. */
 fun stages(ids: List<StageId>, date: String, done: Map<StageId, Int> = emptyMap(), skipped: Set<StageId> = emptySet()): List<DayStage> {
     var nowGiven = false
     return ids.map { id ->
         when {
             id in done -> DayStage(id, StageState.DONE, at(date, done.getValue(id)), Offset)
             id in skipped -> DayStage(id, StageState.SKIPPED)
-            id.passive -> DayStage(id, StageState.LATER)
             !nowGiven -> DayStage(id, StageState.NOW).also { nowGiven = true }
             else -> DayStage(id, StageState.LATER)
         }
@@ -56,9 +57,15 @@ fun liftPlan(
     done: Map<StageId, Int> = emptyMap(),
     skipped: Set<StageId> = emptySet(),
     programDay: Int? = 3,
+    hasRun: Boolean = true,
 ): TodayPlan {
-    val list = stages(SixIds, date, done, skipped)
+    val list = stages(if (hasRun) SixIds else LiftOnlyIds, date, done, skipped)
     return TodayPlan(date, true, null, programDay, list, list.firstOrNull { it.state == StageState.NOW }?.id)
+}
+
+fun runPlan(date: String = "2026-10-06", done: Map<StageId, Int> = emptyMap()): TodayPlan {
+    val list = stages(RunOnlyIds, date, done)
+    return TodayPlan(date, false, null, null, list, list.firstOrNull { it.state == StageState.NOW }?.id)
 }
 
 fun restPlan(date: String = "2026-10-06", done: Map<StageId, Int> = emptyMap(), reason: SkipReason? = null, noProgram: Boolean = false): TodayPlan {

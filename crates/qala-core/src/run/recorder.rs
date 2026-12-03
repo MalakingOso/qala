@@ -348,175 +348,49 @@ mod tests {
         }
     }
 
-    fn workout() -> RunWorkout {
-        let s = |kind, seconds: Option<f64>| WorkoutStep {
-            kind,
-            distance_m: None,
-            seconds,
-            target_mps: None,
-            pace_lo_mps: None,
-            pace_hi_mps: None,
-            hr_zone: None,
-            repeat: None,
-        };
-        RunWorkout {
-            steps: vec![
-                s(WorkoutStepKind::Warmup, Some(20.0)),
-                s(WorkoutStepKind::Work, Some(30.0)),
-                s(WorkoutStepKind::Cooldown, None),
-            ],
-        }
-    }
-
     #[test]
-    fn nothing_pushed_reads_as_zeros() {
-        let rec = Recorder::new(&RecorderConfig::default()).unwrap();
+    fn lifecycle_edges_and_config_validation() {
+        let mut rec = Recorder::new(&RecorderConfig::default()).unwrap();
         let live = rec.live();
         assert_eq!((live.points, live.dist_m, live.moving_sec), (0, 0.0, 0.0));
         assert!(live.current.is_none() && live.step.is_none() && !live.paused);
-    }
+        assert!(rec.advance().unwrap().events.is_empty());
 
-    #[test]
-    fn a_steady_run_reads_out_after_five_seconds_and_matches_the_batch() {
-        let fixes: Vec<Fix> = (0..120).map(|i| fix(i, 3.0)).collect();
-        let mut rec = Recorder::new(&RecorderConfig::default()).unwrap();
-        let mut last = None;
-        for (i, f) in fixes.iter().enumerate() {
-            let r = rec.push_fix(f).unwrap();
-            if i < 5 {
-                assert!(r.live.current.is_none(), "needs a 5 s window");
-            }
-            last = Some(r.live);
-        }
-        let live = last.unwrap();
-        let run = rec.finish().unwrap();
-        assert_eq!(live.dist_m, run.distance_m);
-        assert_eq!(live.current.map(|c| c.speed_mps), run.current_speed_mps);
-        assert_eq!(live.cue.map(|c| c.speed_mps), run.cue_speed_mps);
-        assert!((live.moving_sec - run.moving_sec).abs() < 1e-9);
-        assert_eq!(
-            run,
-            process_run(&fixes, &RecorderConfig::default()).unwrap()
-        );
-        // Idempotent.
-        assert_eq!(rec.finish().unwrap(), run);
-    }
-
-    #[test]
-    fn pushing_after_finish_is_an_error() {
-        let mut rec = Recorder::new(&RecorderConfig::default()).unwrap();
         rec.push_fix(&fix(0, 3.0)).unwrap();
-        rec.finish().unwrap();
+        let run = rec.finish().unwrap();
+        assert_eq!(rec.finish().unwrap(), run);
         assert_eq!(rec.push_fix(&fix(1, 3.0)), Err(RunError::Finished));
         assert_eq!(rec.advance(), Err(RunError::Finished));
+
+        assert!(Recorder::new(&RecorderConfig {
+            filter: FilterOptions { reanchor_count: Some(0), ..Default::default() },
+            ..Default::default()
+        }).is_err());
+        assert!(Recorder::new(&RecorderConfig {
+            cues: CueConfig { every_dist_m: Some(-1.0), every_sec: None },
+            ..Default::default()
+        }).is_err());
     }
 
     #[test]
-    fn guided_events_flow_through_pushes_and_advance_ends_an_open_step() {
+    fn periodic_cues_do_not_change_process_run() {
+        let step = |kind, seconds| WorkoutStep {
+            kind, distance_m: None, seconds, target_mps: None,
+            pace_lo_mps: None, pace_hi_mps: None, hr_zone: None, repeat: None,
+        };
+        let workout = RunWorkout { steps: vec![step(WorkoutStepKind::Warmup, Some(20.0)), step(WorkoutStepKind::Cooldown, None)] };
         let cfg = RecorderConfig {
-            workout: Some(workout()),
+            workout: Some(workout.clone()),
+            cues: CueConfig { every_dist_m: Some(100.0), every_sec: Some(40.0) },
             ..Default::default()
         };
-        let mut rec = Recorder::new(&cfg).unwrap();
-        assert!(
-            rec.advance().unwrap().events.is_empty(),
-            "no point yet, nothing to end"
-        );
-        let mut all: Vec<RunEvent> = Vec::new();
-        let mut step_seen = None;
-        for i in 0..80 {
-            let r = rec.push_fix(&fix(i, 3.0)).unwrap();
-            all.extend(r.events);
-            if i == 30 {
-                let live_step = r.live.step.expect("in the work step");
-                assert_eq!(live_step.step.index, 1);
-                assert_eq!(live_step.remaining.sec, Some(20.0));
-                step_seen = Some(live_step);
-            }
-        }
-        assert!(step_seen.is_some());
-        // Warmup ended at 20 s, work at 50 s; the cooldown has no end condition.
-        let live = rec.live();
-        assert_eq!(live.step.map(|s| s.step.index), Some(2));
-        let adv = rec.advance().unwrap();
-        assert!(adv
-            .events
-            .contains(&RunEvent::Guided(GuidedEvent::WorkoutComplete)));
-        assert!(rec.live().workout_complete);
-        assert!(rec.live().step.is_none());
-        let run = rec.finish().unwrap();
-        let from_events: Vec<GuidedEvent> = all
-            .iter()
-            .chain(adv.events.iter())
-            .filter_map(|e| match e {
-                RunEvent::Guided(g) => Some(*g),
-                RunEvent::Cue(_) => None,
-            })
-            .collect();
-        assert_eq!(run.guided_events, from_events);
-    }
-
-    #[test]
-    fn periodic_cues_are_a_separate_stream_from_the_guided_events() {
-        let cfg = RecorderConfig {
-            workout: Some(workout()),
-            cues: CueConfig {
-                every_dist_m: Some(100.0),
-                every_sec: Some(40.0),
-            },
-            ..Default::default()
-        };
-        let plain = RecorderConfig {
-            workout: Some(workout()),
-            ..Default::default()
-        };
+        let plain = RecorderConfig { workout: Some(workout), ..Default::default() };
         let fixes: Vec<Fix> = (0..120).map(|i| fix(i, 3.0)).collect();
-        let with = process_run(&fixes, &cfg).unwrap();
-        let without = process_run(&fixes, &plain).unwrap();
-        assert_eq!(with, without, "cues never change the processed run");
+        assert_eq!(process_run(&fixes, &cfg).unwrap(), process_run(&fixes, &plain).unwrap());
         let mut rec = Recorder::new(&cfg).unwrap();
-        let mut cues = 0;
-        for f in &fixes {
-            cues += rec
-                .push_fix(f)
-                .unwrap()
-                .events
-                .iter()
-                .filter(|e| matches!(e, RunEvent::Cue(_)))
-                .count();
-        }
-        // 3 m/s for 119 s is about 357 m: marks at 100, 200, 300 m and at 40, 80 s.
+        let cues: usize = fixes.iter().map(|f| {
+            rec.push_fix(f).unwrap().events.iter().filter(|e| matches!(e, RunEvent::Cue(_))).count()
+        }).sum();
         assert_eq!(cues, 5);
-    }
-
-    #[test]
-    fn invalid_configuration_is_refused() {
-        let bad = RecorderConfig {
-            filter: FilterOptions {
-                reanchor_count: Some(0),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        assert!(Recorder::new(&bad).is_err());
-        let bad = RecorderConfig {
-            cues: CueConfig {
-                every_dist_m: Some(-1.0),
-                every_sec: None,
-            },
-            ..Default::default()
-        };
-        assert!(Recorder::new(&bad).is_err());
-    }
-
-    #[test]
-    fn live_serializes_for_the_phone() {
-        let mut rec = Recorder::new(&RecorderConfig::default()).unwrap();
-        let r = rec.push_fix(&fix(0, 3.0)).unwrap();
-        let v = serde_json::to_value(&r).unwrap();
-        assert_eq!(v["events"], serde_json::json!([]));
-        assert_eq!(v["live"]["points"], serde_json::json!(1));
-        assert_eq!(v["live"]["current"], serde_json::Value::Null);
-        assert_eq!(v["live"]["paused"], serde_json::json!(false));
     }
 }

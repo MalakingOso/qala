@@ -2,6 +2,8 @@ package com.qala.data.program
 
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
+import com.qala.data.core.exerciseCatalog
+import com.qala.data.db.LiftEntryEntity
 import com.qala.data.core.finishDay
 import com.qala.data.core.FinishDayResult
 import com.qala.data.core.runUpdateScript
@@ -64,9 +66,31 @@ data class LiftExercise(
     val sets: List<PlannedSet>,
     val entry: JsonObject,
     val cls: ExerciseClass = ExerciseClass.Secondary,
+    /** The superset group the plan puts this exercise in (`superset: A`); null for a normal exercise. */
+    val superset: String? = null,
 ) {
     /** The key LS++ files this exercise's 1RM under in `exerciseData` (`squat_barbell`). */
-    val oneRepMaxKey: String get() = "${exerciseId}_${equipment ?: "bodyweight"}"
+    val oneRepMaxKey: String get() = liftKey(exerciseId, equipment)
+}
+
+/** `squat_barbell`: one lift for LS++'s `exerciseData` and for the history lookups. A lift with no equipment is a bodyweight one. */
+fun liftKey(exerciseId: String, equipment: String?): String = "${exerciseId}_${equipment ?: "bodyweight"}"
+
+/**
+ * What a plan's own label does to an exercise's name. `Supinated Row: Bent Over Row, Barbell` is shown as "Supinated Row". A tier tag
+ * (`t1`, `bbb`: lowercase letters and digits, no space) only groups an exercise for the program and keeps the real name.
+ */
+fun exerciseDisplayName(label: String?, typeName: String): String =
+    if (label.isNullOrBlank() || label.matches(Regex("[a-z0-9]+"))) typeName else label
+
+/**
+ * The name to show for a program exercise: [exerciseDisplayName], with the equipment after a comma when it is not the exercise's usual one,
+ * so a plan that swapped the barbell bench for the dumbbell one reads "Bench Press, Dumbbell". A label the plan wrote is shown as it is.
+ */
+fun exerciseTitle(label: String?, typeName: String, exerciseId: String, equipment: String?): String {
+    val shown = exerciseDisplayName(label, typeName)
+    if (shown != typeName || equipment == null || equipment == catalogDefaults[exerciseId]?.first) return shown
+    return "$shown, ${catalogDefaults[exerciseId]?.second?.get(equipment) ?: equipment.replaceFirstChar { it.uppercase() }}"
 }
 
 /** A program day ready to lift. */
@@ -148,10 +172,10 @@ fun completeEntry(entry: JsonObject, logged: List<LoggedSet?>, fallbackUnit: Wei
 }
 
 /** [logged] as the records a session stores: the sets that were done, in order, as completed work sets. */
-fun liftEntryRecord(exerciseId: String, planned: List<PlannedSet>, logged: List<LoggedSet?>, unit: WeightUnit): LiftEntryRecord =
+fun liftEntryRecord(exerciseId: String, planned: List<PlannedSet>, logged: List<LoggedSet?>, unit: WeightUnit, equipment: String? = null): LiftEntryRecord =
     LiftEntryRecord(
         exerciseId,
-        logged.withIndex().mapNotNull { (i, set) ->
+        sets = logged.withIndex().mapNotNull { (i, set) ->
             set ?: return@mapNotNull null
             LiftSetRecord(
                 weight = set.weight ?: 0.0,
@@ -167,6 +191,7 @@ fun liftEntryRecord(exerciseId: String, planned: List<PlannedSet>, logged: List<
                 restPlannedSec = set.rest?.plannedSec,
             )
         },
+        equipment = equipment,
     )
 
 /** The weight a JSON `{value, unit}` holds, in [unit]. */
@@ -206,12 +231,13 @@ fun ProgramEngine.liftPlan(
         LiftExercise(
             key = ex.key,
             exerciseId = ex.exerciseId,
-            name = type?.get("name")?.jsonPrimitive?.content ?: ex.exerciseId,
+            name = exerciseTitle(ex.label, type?.get("name")?.jsonPrimitive?.content ?: ex.exerciseId, ex.exerciseId, type?.get("equipment")?.jsonPrimitive?.content),
             index = ex.index,
             equipment = type?.get("equipment")?.jsonPrimitive?.content,
             sets = plannedSets(entry, unit),
             entry = entry,
             cls = classOf(ex.exerciseId),
+            superset = ex.superset,
         )
     }
     return LiftPlan(day, QalaCore.dayName(p.program, day) ?: "Day $day", programName.removeSuffix(".md"), exercises)
@@ -224,3 +250,13 @@ fun ProgramEngine.afterSet(p: EvaluatedProgram, day: Int, exerciseKey: String, e
 /** Runs the finish-day scripts of the day's completed [entries] and returns the advanced program. */
 fun ProgramEngine.finishDay(p: EvaluatedProgram, day: Int, entries: List<JsonObject>): FinishDayResult =
     QalaCore.finishDay(p.program, day, entries, p.settings)
+
+/** The default equipment of each library exercise, read once: what an entry stored without equipment (before v3) was done with. */
+private val catalogDefaults: Map<String, Pair<String?, Map<String, String>>> by lazy {
+    val c = QalaCore.exerciseCatalog()
+    c.exercises.associate { it.id to (it.defaultEquipment to c.equipmentNames) }
+}
+private val defaultEquipment: Map<String, String?> by lazy { catalogDefaults.mapValues { it.value.first } }
+
+/** The lift this stored entry is: its id with its equipment, or with the exercise's default when none was stored. */
+fun LiftEntryEntity.liftKey(): String = liftKey(exerciseId, equipment ?: defaultEquipment[exerciseId])

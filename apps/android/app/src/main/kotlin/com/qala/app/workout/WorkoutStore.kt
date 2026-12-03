@@ -3,14 +3,22 @@ package com.qala.app.workout
 import android.util.Log
 import com.qala.data.IsoTime
 import com.qala.data.QalaJson
+import com.qala.data.core.CatalogExercise
+import com.qala.data.core.ExerciseCatalog
 import com.qala.data.core.QalaCore
+import com.qala.data.core.exerciseCatalog
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.roundWeight
 import com.qala.data.model.GymSettings
 import com.qala.data.model.RestSettings
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
+import com.qala.app.exercise.exerciseSessions
+import com.qala.data.program.Builtins
 import com.qala.data.program.FinishOutcome
+import com.qala.data.program.PlanLift
+import com.qala.data.program.PlanSwap
+import com.qala.data.program.liftKey
 import com.qala.data.program.exerciseClassOf
 import com.qala.data.program.LiftService
 import com.qala.data.program.PlannedDay
@@ -47,7 +55,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
 /** How a day opened. [NoDay] is a program that has no exercise on the day, or no program at all. */
-enum class Opened { Ready, NoDay }
+enum class Opened { Ready, NoDay, Busy }
 
 /**
  * What the app-wide timers say, whichever screen is showing (S45). Each is sent once per rest or countdown: a relaunch into a
@@ -131,6 +139,11 @@ class WorkoutStore(
 
     /** The set whose row says "Saved" for a moment after an edit of it was saved. */
     val saved: StateFlow<SetRef?> = _saved
+
+    private val _handoff = MutableStateFlow<String?>(null)
+
+    /** "Now · Bicep Curl" for a moment after a set of a superset moved the logger on to its partner, with no Rest in between. */
+    val handoff: StateFlow<String?> = _handoff
 
     /** Completes once a stored draft has been taken up (or found to be none), so nothing acts on the empty state of a cold start. */
     private val loaded = CompletableDeferred<Unit>()
@@ -218,7 +231,7 @@ class WorkoutStore(
         // One ongoing notification from the workout's first action to its end.
         scope.launch {
             loaded.await()
-            _state.map { s -> s?.notice(env.clock.nowMs()) }.distinctUntilChanged().collect { notifier.update(it) }
+            _state.map { s -> s?.takeIf { it.backdatedMs == null }?.notice(env.clock.nowMs()) }.distinctUntilChanged().collect { notifier.update(it) }
         }
         // One writer for the draft. A write that is no longer the current state is skipped, so a late write never
         // brings back a draft that a finish has just cleared.
@@ -281,7 +294,7 @@ class WorkoutStore(
      * session was already saved was dropped. With [forWarmup] the draft is opened for the warm-up, which starts its clock and
      * leaves the lifting unstarted; opening it for the workout starts the lifting, so the workout's own clock runs from there.
      */
-    suspend fun open(day: Int, forWarmup: Boolean = false): Opened {
+    suspend fun open(day: Int, forWarmup: Boolean = false, picked: Boolean = false, backdatedMs: Long? = null): Opened {
         gymLoaded.await()
         loaded.await()
         return openLock.withLock {
@@ -289,9 +302,12 @@ class WorkoutStore(
             val programId = service.activeProgramId()
             _state.value?.let {
                 if (it.isFor(programId, day, now)) {
+                    // A workout picked from Plan never takes over one that is open for the same day in another way.
+                    if (picked && it.backdatedMs != backdatedMs) return@withLock Opened.Busy
                     _state.update { s -> if (forWarmup) s?.warmupStarted(now) else s?.beginLift(now, WarmupLongestSec) }
                     return@withLock Opened.Ready
                 }
+                if (picked) return@withLock Opened.Busy
             }
             val planned = service.plan(day) ?: return@withLock Opened.NoDay
             val rounded = roundedPrescriptions(planned)
@@ -299,10 +315,14 @@ class WorkoutStore(
             val opened = WorkoutState.open(
                 planned, env.ids.next(), now,
                 prescribed = { rounded[it.key] ?: it.sets },
-                lastTime = { id -> planned.lastTime[id]?.let(::lastTimeLine) },
+                lastTime = { k -> planned.lastTime[k]?.let(::lastTimeLine) },
                 ramps = { ramps[it.key].orEmpty() },
                 forWarmup = forWarmup,
-            )
+            ).let { st ->
+                // A lift logged for a day that is over has no warm-up to run.
+                val shaped = if (backdatedMs == null) st else st.copy(exercises = st.exercises.map { it.copy(ramps = emptyList(), rampMode = false) })
+                shaped.copy(picked = picked, backdatedMs = backdatedMs)
+            }
             _summary.value = null
             _state.value = opened
             loadRestContexts(opened)
@@ -438,15 +458,24 @@ class WorkoutStore(
      */
     fun log(): AfterLog {
         val now = env.clock.nowMs()
-        val autoRest = _gym.value.rest.auto
+        // While the warm-up is open the log button logs its step: it ticks the ramp row and starts that step's rest.
+        _state.value?.let { s ->
+            s.exercise.rampOpen?.let { step ->
+                tickRamp(s.current, step)
+                return if (_state.value?.rest != null && _gym.value.rest.auto) AfterLog.Rest else AfterLog.Stay
+            }
+        }
+        val autoRest = _gym.value.rest.auto && _state.value?.backdatedMs == null
         val adjust = _gym.value.rest.adjustLoad
         var result = AfterLog.Stay
         var logged: SetRef? = null
         var back: SetRef? = null
+        var partner: String? = null
         _state.update { s ->
             result = AfterLog.Stay
             logged = null
             back = null
+            partner = null
             if (s == null) return@update s
             val key = s.exercise.key
             val l = s.log(now, restContexts[key] ?: RestContext(), adjust, ::lowerLoad) ?: return@update s
@@ -454,12 +483,23 @@ class WorkoutStore(
             back = l.next
             val settled = l.settle(now, autoRest, restContexts)
             result = settled.after
+            if (l.next != null && settled.state.inRound(l.ref, l.next)) partner = settled.state.exercises[l.next.exercise].name
             settled.state
         }
+        partner?.let(::flashHandoff)
         logged?.let { runUpdateScript(it) }
         if (result == AfterLog.Saved) logged?.let { saved -> flashSaved(saved, back) }
         if (result == AfterLog.Rest) _state.value?.rest?.let { restPlates(it.logged, it.next) }
         return result
+    }
+
+    private fun flashHandoff(name: String) {
+        val text = "Now · $name"
+        _handoff.value = text
+        scope.launch {
+            delay(HandoffFlashMs)
+            _handoff.compareAndSet(text, null)
+        }
     }
 
     /** [weight] of [ex] rounded down to what its plates (or its dumbbell steps) can make. */
@@ -472,11 +512,19 @@ class WorkoutStore(
     /** Ticks ramp step [step] of exercise [exercise] (or takes the tick back); ticking starts its short rest on the same timer as any rest. */
     fun tickRamp(exercise: Int, step: Int) = edit { it.tickRamp(exercise, step, env.clock.nowMs()) }
 
+    /** Opens ramp step [step] of the open exercise ahead of its turn; the log button then logs it. */
+    fun pickRamp(step: Int) = edit { it.pickRamp(step) }
+    fun stepRamp(direction: Int) = edit { it.stepRamp(direction) }
+    fun setRampLoad(weight: Double) = edit { it.setRampLoad(weight) }
+
+    /** Finishes the open exercise's warm-up: the ramp steps left are done without their rests and the logger goes to the work sets. */
+    fun finishRamp() = edit { it.finishRamp(it.current, env.clock.nowMs()) }
+
     private fun runUpdateScript(ref: SetRef) {
         scope.launch {
             scriptLock.withLock {
                 val s = _state.value ?: return@withLock
-                val ex = s.exercises.getOrNull(ref.exercise) ?: return@withLock
+                val ex = s.exercises.getOrNull(ref.exercise)?.takeIf { !it.added } ?: return@withLock      // an added exercise has no program script
                 val entry = ex.completedEntry()
                 val updated = withContext(env.work) { service.afterSet(s.day, ex.key, entry, ref.set) }
                 if (updated != entry) {
@@ -502,8 +550,10 @@ class WorkoutStore(
             val setup = _gym.value.plates
             val answer = withContext(env.work) {
                 val hint = PlateMath.hint(nextWeight, setup) ?: return@withContext null
-                val doneEx = s.exercises[logged.exercise]
-                val doneWeight = doneEx.sets.getOrNull(logged.set)?.weight
+                // In a superset the set just logged is the partner's: the plates to change from are those of this exercise's own previous set.
+                val from = if (next.exercise in s.partners(logged.exercise)) nextEx.sets.take(next.set).indexOfLast { it.done }.takeIf { it >= 0 }?.let { SetRef(next.exercise, it) } else null
+                val doneEx = s.exercises[(from ?: logged).exercise]
+                val doneWeight = doneEx.sets.getOrNull((from ?: logged).set)?.weight
                 val change = if (doneEx.barbell && doneWeight != null) {
                     PlateMath.hint(doneWeight, setup)?.let { PlateMath.change(it.perSide, nextWeight, setup)?.instruction }
                 } else {
@@ -537,6 +587,115 @@ class WorkoutStore(
         return started
     }
 
+    // ---- adding an exercise ----
+
+    private var catalogCache: ExerciseCatalog? = null
+
+    /** The built-in exercise catalog, read from Rust once. */
+    suspend fun catalog(): ExerciseCatalog = catalogCache ?: withContext(env.work) { QalaCore.exerciseCatalog() }.also { catalogCache = it }
+
+    /**
+     * Adds [exercise] on [equipment] at the end of today's lift, [sets] sets of [reps] reps. It starts at the last weight logged for it, or at the
+     * catalog's starting weight when it was never lifted. It is not part of the program, so the scripts never see it (see [WorkoutState.addExercise]).
+     */
+    suspend fun addExercise(exercise: CatalogExercise, equipment: String?, sets: Int, reps: Int) {
+        val unit = settings.settings.first().unit
+        val last = service.lastSets(exercise.id, equipment)?.lastOrNull()
+        val weight = when {
+            last != null -> convertWeight(last.weight, last.unit, unit)
+            equipment == "bodyweight" -> null
+            else -> (if (unit == WeightUnit.Kg) exercise.startingWeightKg else exercise.startingWeightLb).takeIf { it > 0.0 }
+        }
+        val muscles = withContext(env.work) { QalaCore.exerciseMuscles(listOf(exercise.id))[exercise.id] }
+        val cls = exerciseClassOf(exercise.id, settings.settings.first().mainLifts, muscles)
+        val lastLine = service.lastSets(exercise.id, equipment)?.let(::lastTimeLine)
+        edit { it.addExercise(exercise.id, exercise.name, equipment, unit, cls, weight, sets, reps, lastLine) }
+    }
+
+    /**
+     * Swaps exercise [index] for [exercise] on [equipment], for today only (S61): same sets, reps and rests, at the weight last logged for the
+     * new lift or its catalog starting weight, with its own warm-up ramp. Nothing happens once the exercise has a set done.
+     */
+    suspend fun swapToday(index: Int, exercise: CatalogExercise, equipment: String?) {
+        val old = _state.value?.exercises?.getOrNull(index)?.takeIf { it.doneCount == 0 } ?: return
+        // Back to the lift the plan has there: the planned exercise returns whole, and the program sees it again.
+        val orig = old.swappedOut
+        if (orig != null && orig.exerciseId == exercise.id && (orig.equipment ?: exercise.defaultEquipment) == (equipment ?: exercise.defaultEquipment)) {
+            edit { it.unswapExercise(index) }
+            return
+        }
+        val unit = settings.settings.first().unit
+        val lastSets = service.lastSets(exercise.id, equipment)
+        val last = lastSets?.lastOrNull()
+        val weight = when {
+            last != null -> convertWeight(last.weight, last.unit, unit)
+            equipment == "bodyweight" -> null
+            else -> (if (unit == WeightUnit.Kg) exercise.startingWeightKg else exercise.startingWeightLb).takeIf { it > 0.0 }
+        }
+        val muscles = withContext(env.work) { QalaCore.exerciseMuscles(listOf(exercise.id))[exercise.id] }
+        val cls = exerciseClassOf(exercise.id, settings.settings.first().mainLifts, muscles)
+        val ramps = try {
+            val first = old.sets.firstOrNull { !it.skipped }
+            val plan = withContext(env.work) {
+                planWarmupFor(
+                    listOf(WarmupExercise(exercise.id, exercise.name, cls, muscles?.targets.orEmpty(), weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, barbell = equipment == "barbell")),
+                    unit,
+                )
+            }
+            plan.ramps.firstOrNull()?.takeIf { it.workWeight != null }?.steps?.map { RampSetState(it.load, it.reps, it.restSec, it.bar, it.extra) }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("WorkoutStore", "the warm-up ramp of the swapped lift could not be planned", e)
+            emptyList()
+        }
+        edit { it.swapExercise(index, exercise.id, exercise.name, equipment, cls, weight, lastSets?.let(::lastTimeLine), ramps) }
+    }
+
+    /**
+     * Where the weight step of a swap in the plan starts (S61): a weight the lifter can do for 5 on the new lift, from its best estimated 1RM on this
+     * equipment in the history, else the catalog's starting weight. On a barbell it is rounded to the plates; otherwise to the nearest half unit.
+     */
+    suspend fun fiveRepStart(exercise: CatalogExercise, equipment: String?): Double {
+        val unit = settings.settings.first().unit
+        val history = service.history()
+        val best = exerciseSessions(history, liftKey(exercise.id, equipment ?: exercise.defaultEquipment), unit).mapNotNull { it.e1rm }.maxOrNull()
+        val raw = best?.let { it * Builtins.FiveRepShare } ?: (if (unit == WeightUnit.Kg) exercise.startingWeightKg else exercise.startingWeightLb)
+        val setup = _gym.value.plates
+        return withContext(env.work) {
+            if (PlateMath.applies(unit, (equipment ?: exercise.defaultEquipment) == "barbell")) QalaCore.roundWeight(raw, setup.defaultBar, setup.plates) else Math.round(raw * 2) / 2.0
+        }
+    }
+
+    /**
+     * Swaps exercise [index] for [exercise] on [equipment] across the plan (S61): every line that names it is renamed (see [LiftService.swapInPlan]),
+     * then today's workout is read again from the changed program, so this exercise is the plan's own new one, with its scripts, and the others keep
+     * their keys. [fiveRepWeight] is the weight the new lift starts from: every built-in plan writes its weights as a share of the 1RM, so the swap sets it.
+     */
+    suspend fun swapInPlan(index: Int, exercise: CatalogExercise, equipment: String?, fiveRepWeight: Double?): PlanSwap {
+        val s = _state.value ?: return PlanSwap.Refused("There is no workout open.")
+        val old = s.exercises.getOrNull(index)?.takeIf { it.doneCount == 0 && !it.added } ?: return PlanSwap.Refused("This exercise cannot be swapped now.")
+        val cat = catalog()
+        val from = cat.exercises.firstOrNull { it.id == old.exerciseId } ?: return PlanSwap.Refused("This exercise is not in the library.")
+        val result = service.swapInPlan(PlanLift(from, old.equipment, cat.equipmentNames), PlanLift(exercise, equipment, cat.equipmentNames), fiveRepWeight)
+        if (result != PlanSwap.Swapped) return result
+        val planned = service.plan(s.day) ?: return result
+        val taken = _state.value?.exercises?.map { it.key }.orEmpty().toSet()
+        val ex = planned.plan.exercises.firstOrNull { it.exerciseId == exercise.id && (it.equipment ?: exercise.defaultEquipment) == (equipment ?: exercise.defaultEquipment) && it.key !in taken }
+            ?: return result
+        val rounded = roundedPrescriptions(planned)
+        val ramps = rampsFor(planned)
+        val fresh = WorkoutState.exerciseOf(ex, planned.unit, rounded[ex.key] ?: ex.sets, planned.lastTime[ex.oneRepMaxKey]?.let(::lastTimeLine), ramps[ex.key].orEmpty())
+        edit { it.replacePlanned(index, fresh) }
+        return result
+    }
+
+    private fun convertWeight(weight: Double, from: WeightUnit, to: WeightUnit): Double = when {
+        from == to -> weight
+        from == WeightUnit.Kg -> Math.round(weight * 2.2046226218 * 2) / 2.0
+        else -> Math.round(weight / 2.2046226218 * 2) / 2.0
+    }
+
     // ---- finishing ----
 
     /**
@@ -552,7 +711,7 @@ class WorkoutStore(
         } catch (e: Exception) {
             emptyMap()
         }
-        _summary.value = s.summary(now, muscles)
+        _summary.value = if (s.backdatedMs == null) s.summary(now, muscles) else null
         val outcome = try {
             service.finish(s.toLifted(now))
         } catch (e: Exception) {
@@ -619,11 +778,6 @@ class WorkoutStore(
     }
 
     private suspend fun buildWarmup(planned: PlannedDay): WarmupPlan {
-        val gym = _gym.value
-        val nowMs = env.clock.nowMs()
-        val today = IsoTime.localDateKey(nowMs, IsoTime.offsetMinAt(env.clock.zone, nowMs))
-        val checkIn = checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
-        val soreness = checkIn?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
         val exercises = planned.plan.exercises.map { ex ->
             val top = ex.sets.withIndex().filter { it.value.weight != null }.maxWithOrNull(compareBy({ it.value.weight }, { it.index }))?.value
             WarmupExercise(
@@ -638,7 +792,16 @@ class WorkoutStore(
                 barbell = ex.equipment == "barbell",
             )
         }
-        return planWarmup(warmupInput(exercises, planned.unit, soreness, checkIn?.recovery, gym))
+        return planWarmupFor(exercises, planned.unit)
+    }
+
+    /** The warm-up of [exercises] for today: today's check-in soreness and recovery, and the lifter's warm-up settings. */
+    private suspend fun planWarmupFor(exercises: List<WarmupExercise>, unit: WeightUnit): WarmupPlan {
+        val nowMs = env.clock.nowMs()
+        val today = IsoTime.localDateKey(nowMs, IsoTime.offsetMinAt(env.clock.zone, nowMs))
+        val checkIn = checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
+        val soreness = checkIn?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
+        return planWarmup(warmupInput(exercises, unit, soreness, checkIn?.recovery, _gym.value))
     }
 
     companion object {
@@ -656,6 +819,9 @@ class WorkoutStore(
 
         /** How long a saved set's row says "Saved". */
         const val SavedFlashMs = 1_000L
+
+        /** How long "Now · Bicep Curl" shows after a log inside a superset. */
+        const val HandoffFlashMs = 1_600L
 
         const val SaveFailed = "Couldn't save the workout. It's kept, tap Resume to try again."
     }

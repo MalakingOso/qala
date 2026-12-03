@@ -1,137 +1,68 @@
 package com.qala.app.workout
 
+import com.qala.data.core.RestFirstSet
+import com.qala.data.core.RestObservation
+import com.qala.data.db.LiftEntryEntity
+import com.qala.data.db.LiftEntryWithSets
+import com.qala.data.db.LiftSessionEntity
+import com.qala.data.db.LiftSessionWithEntries
+import com.qala.data.db.LiftSetEntity
 import com.qala.data.program.ExerciseClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** RestTimer countdown math, restSamples extraction from Room history, and thin FFI smoke for restPlan ledger. */
 class RestPlanTest {
-    private fun rest(
-        cls: ExerciseClass = ExerciseClass.Main,
-        targetReps: Double = 5.0,
-        reps: Double = targetReps,
-        rpe: Double? = null,
-        targetRpe: Double? = null,
-        set: Int = 1,
-        amrap: Boolean = false,
-        explicit: Int? = null,
-    ) = restPlan(RestInput(cls, targetReps, reps, rpe, targetRpe, set, amrap, explicit))
+    private fun set(i: Int, rpe: Double? = 8.0, target: Double? = 8.0, taken: Int? = null, warmup: Boolean = false) = LiftSetEntity(
+        "e/$i", "e", i, 100.0, "lb", 5.0, rpe, target, true, warmup, false, false,
+        restTakenSec = taken, restBaseSec = taken?.let { 120 }, restAdjustSec = taken?.let { 0 }, restPlannedSec = taken?.let { 120 },
+    )
+
+    private fun session(id: String, at: Long, vararg sets: LiftSetEntity, stub: Boolean = false) = LiftSessionWithEntries(
+        LiftSessionEntity(id, at, 0, 1, stub, null, null, null, null, false),
+        listOf(LiftEntryWithSets(LiftEntryEntity("$id/0", id, 0, "squat"), sets.toList())),
+    )
 
     @Test
-    fun theBaseComesFromTheClassAndTheRepRange() {
-        assertEquals(180, rest(ExerciseClass.Main, 5.0).seconds)
-        assertEquals(150, rest(ExerciseClass.Secondary, 5.0).seconds)
-        assertEquals(90, rest(ExerciseClass.Isolation, 5.0).seconds)
-        assertEquals("hypertrophy reps", 150, rest(ExerciseClass.Main, 10.0).seconds)
-        assertEquals(120, rest(ExerciseClass.Secondary, 10.0).seconds)
-        assertEquals(90, rest(ExerciseClass.Isolation, 12.0).seconds)
-        assertEquals("six reps still counts as strength", 180, rest(ExerciseClass.Main, 6.0).seconds)
-        assertEquals(150, rest(ExerciseClass.Main, 7.0).seconds)
+    fun restTimerCountsDownClampsAndAddsTime() {
+        val t = RestTimer(100_000, 60)
+        assertEquals(60, t.remainingSec(50_000))
+        assertEquals(0, t.elapsedSec(50_000))
+        assertEquals(30, t.remainingSec(130_000))
+        assertEquals(0.5f, t.fraction(130_000), 1e-4f)
+        assertFalse(t.isUp(159_999))
+        assertTrue(t.isUp(160_000))
+        assertEquals(0, t.remainingSec(900_000))
+        assertFalse(t.plus(30).isUp(160_000))
+        assertTrue(RestTimer(0, 0).isUp(0))
     }
 
     @Test
-    fun theProgramsOwnRestReplacesTheBaseButStaysInTheClassRange() {
-        val plan = rest(ExerciseClass.Isolation, 15.0, explicit = 90)
-        assertEquals(90, plan.seconds)
-        assertEquals("The program's rest", plan.rows.first().label)
-        assertEquals("a main lift is never rested under its floor", 120, rest(ExerciseClass.Main, 5.0, explicit = 30).seconds)
-        assertEquals("nor over its cap", 300, rest(ExerciseClass.Main, 5.0, explicit = 600).seconds)
+    fun restSamplesFiltersWarmupsStubsAndOutliersOldestFirst() {
+        val samples = restSamples(listOf(session("s", 1, set(0, taken = 90), set(1, rpe = 8.5), set(2, rpe = 9.5, taken = 100), set(3, rpe = 9.5))))
+        assertEquals(listOf(true, false), samples.map { it.second.hit })
+        assertEquals(RestObservation(90.0, 120.0, 0.0, 120.0, true), samples[0].second)
+        assertTrue(restSamples(listOf(session("one", 1, set(0, taken = 90)))).isEmpty())
+
+        val ordered = restSamples(listOf(session("b", 2, set(0, taken = 70), set(1)), session("a", 1, set(0, taken = 60), set(1))))
+        assertEquals(listOf(60.0, 70.0), ordered.map { it.second.taken })
+        assertTrue(restSamples(listOf(session("w", 1, set(0, taken = 60, warmup = true), set(1)))).isEmpty())
+        assertTrue(restSamples(listOf(session("st", 1, set(0, taken = 60), set(1), stub = true))).isEmpty())
+        assertTrue(restSamples(listOf(session("lg", 1, set(0, taken = 1200), set(1)))).isEmpty())
     }
 
     @Test
-    fun effortAgainstTheTargetMovesTheRestFifteenSecondsPerHalfPoint() {
-        assertEquals(210, rest(rpe = 9.0, targetRpe = 8.0).seconds)       // +30
-        assertEquals(225, rest(rpe = 9.5, targetRpe = 8.0).seconds)       // +45
-        assertEquals("capped at +45", 225, rest(rpe = 9.5, targetRpe = 7.0).seconds)
-        assertEquals(165, rest(rpe = 7.5, targetRpe = 8.0).seconds)       // -15
-        assertEquals("floored at -30", 150, rest(rpe = 6.0, targetRpe = 8.0).seconds)
-        assertEquals("no target, no adjustment", 180, rest(rpe = 9.0).seconds)
-        assertEquals("no RPE, no adjustment", 180, rest(targetRpe = 8.0).seconds)
-    }
+    fun restPlanFfiSmokeCoversLedgerLabelsAndSumInvariant() {
+        val base = RestInput(ExerciseClass.Secondary, 10.0, 10.0)
+        val paced = restPlan(base.copy(context = RestContext(cls = List(10) { RestObservation(90.0, 120.0, 0.0, 120.0, true) })))
+        assertEquals(paced.seconds, paced.rows.sumOf { it.seconds })
+        assertTrue(paced.rows[1].label.contains("Your pace"))
 
-    @Test
-    fun aFailureReplacesTheEffortAdjustment() {
-        val plan = rest(rpe = 10.0, targetRpe = 8.0)
-        assertEquals(240, plan.seconds)                                    // +60, not +45
-        assertTrue(plan.rows.any { it.seconds == 60 })
-        assertEquals("isolation takes +30", 120, rest(ExerciseClass.Isolation, 12.0, rpe = 10.0, targetRpe = 8.0).seconds)
-        assertEquals("reps short at RPE 9.5 is a failure", 240, rest(targetReps = 5.0, reps = 4.0, rpe = 9.5, targetRpe = 8.0).seconds)
-    }
-
-    @Test
-    fun repsShortOfTheTargetAddHalfAMinuteUnlessItWasAFailureOrAnAmrapSet() {
-        assertEquals(210, rest(targetReps = 5.0, reps = 4.0).seconds)
-        assertEquals("an as-many-as-possible set has no target to miss", 180, rest(targetReps = 5.0, reps = 3.0, amrap = true).seconds)
-        assertEquals(180, rest(targetReps = 5.0, reps = 6.0).seconds)
-    }
-
-    @Test
-    fun aLateSetOfAHeavyMainLiftAddsHalfAMinute() {
-        assertEquals(180, rest(set = 3).seconds)
-        assertEquals(210, rest(set = 4).seconds)
-        assertEquals("only for a heavy main lift", 150, rest(ExerciseClass.Secondary, 5.0, set = 4).seconds)
-        assertEquals("only at strength reps", 150, rest(ExerciseClass.Main, 10.0, set = 5).seconds)
-    }
-
-    @Test
-    fun theRestIsRoundedAndKeptInRangeAndTheLedgerSaysSo() {
-        val plan = rest(ExerciseClass.Isolation, 12.0, reps = 11.0, rpe = 9.0, targetRpe = 7.0)   // 90 + 45 + 30 = 165, over the 150 cap
-        assertEquals(150, plan.seconds)
-        assertEquals("the row that crossed the cap counts only the part that fit", 15, plan.rows.last().seconds)
-        assertFalse(plan.rows.last().atMax)
-        assertEquals("the ledger adds up to the rest", plan.seconds, plan.rows.sumOf { it.seconds })
-        assertEquals("a plain rest adds up too", 180, rest().rows.sumOf { it.seconds })
-    }
-
-    @Test
-    fun theLedgerAddsUpWhateverTheInputs() {
-        for (cls in ExerciseClass.entries) for (reps in listOf(3.0, 8.0, 15.0)) for (rpe in listOf(null, 7.0, 9.0, 10.0)) for (set in 1..5) {
-            val plan = rest(cls, reps, reps - 1, rpe, 8.0, set)
-            assertEquals("$cls $reps $rpe $set", plan.seconds, plan.rows.sumOf { it.seconds })
-            assertEquals(0, plan.seconds % 15)
-        }
-    }
-
-    // ---- the clock ----
-
-    @Test
-    fun theTimerCountsDownFromTheClockAndStopsAtZero() {
-        val timer = RestTimer(startedAtMs = 100_000, budgetSec = 180)
-        assertEquals(180, timer.remainingSec(100_000))
-        assertEquals(180, timer.remainingSec(100_999))
-        assertEquals(179, timer.remainingSec(101_000))
-        assertEquals(1, timer.remainingSec(279_000))
-        assertEquals(0, timer.remainingSec(280_000))
-        assertEquals(0, timer.remainingSec(900_000))
-        assertFalse(timer.isUp(279_999))
-        assertTrue(timer.isUp(280_000))
-    }
-
-    @Test
-    fun aClockBeforeTheStartDoesNotRunTheTimerBackwards() {
-        val timer = RestTimer(startedAtMs = 100_000, budgetSec = 60)
-        assertEquals(0, timer.elapsedSec(50_000))
-        assertEquals(60, timer.remainingSec(50_000))
-    }
-
-    @Test
-    fun addingTimeLengthensTheBudgetAndTheBarFollows() {
-        val timer = RestTimer(0, 60)
-        assertEquals(0.5f, timer.fraction(30_000), 0.0001f)
-        val longer = timer.plus(30)
-        assertEquals(90, longer.budgetSec)
-        assertEquals(60, longer.remainingSec(30_000))
-        assertEquals(2f / 3f, longer.fraction(30_000), 0.0001f)
-        assertFalse("time added after it was up starts it again", timer.isUp(30_000))
-        assertTrue(timer.isUp(60_000))
-        assertFalse(timer.plus(30).isUp(60_000))
-    }
-
-    @Test
-    fun anEmptyBudgetIsAlreadyUp() {
-        val timer = RestTimer(0, 0)
-        assertTrue(timer.isUp(0))
-        assertEquals(0f, timer.fraction(0), 0f)
+        val tired = restPlan(base.copy(context = RestContext(soreness = 4)))
+        assertEquals(150, tired.seconds)
+        val drift = restPlan(base.copy(loggedReps = 8.0, setNumber = 3, weight = 100.0, first = RestFirstSet(10.0, null, 100.0)))
+        assertTrue(drift.rows.any { it.label == "Reps or effort slipped since the first set" })
     }
 }

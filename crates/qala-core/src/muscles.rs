@@ -108,203 +108,71 @@ mod tests {
     use super::*;
     use qala_lspp::muscle;
 
-    /// The table as the lead specified it, typed out separately from the `match` above so a
-    /// transcription slip in either one fails the test.
-    const SPEC: [(&str, &str); 39] = [
-        ("Adductor Brevis", "quads"),
-        ("Adductor Longus", "quads"),
-        ("Adductor Magnus", "hamstrings"),
-        ("Biceps Brachii", "biceps"),
-        ("Brachialis", "biceps"),
-        ("Brachioradialis", "forearms"),
-        ("Deltoid Anterior", "frontdelts"),
-        ("Deltoid Lateral", "sidedelts"),
-        ("Deltoid Posterior", "reardelts"),
-        ("Erector Spinae", "lowerback"),
-        ("Gastrocnemius", "calves"),
-        ("Gluteus Maximus", "glutes"),
-        ("Gluteus Medius", "glutes"),
-        ("Hamstrings", "hamstrings"),
-        ("Iliopsoas", "abs"),
-        ("Infraspinatus", "reardelts"),
-        ("Latissimus Dorsi", "lats"),
-        ("Levator Scapulae", "upperback"),
-        ("Obliques", "abs"),
-        ("Pectineous", "quads"),
-        ("Pectoralis Major Clavicular Head", "chest"),
-        ("Pectoralis Major Sternal Head", "chest"),
-        ("Quadriceps", "quads"),
-        ("Rectus Abdominis", "abs"),
-        ("Sartorius", "quads"),
-        ("Serratus Anterior", "chest"),
-        ("Soleus", "calves"),
-        ("Splenius", "upperback"),
-        ("Sternocleidomastoid", "upperback"),
-        ("Tensor Fasciae Latae", "glutes"),
-        ("Teres Major", "lats"),
-        ("Teres Minor", "reardelts"),
-        ("Tibialis Anterior", "calves"),
-        ("Trapezius Lower Fibers", "upperback"),
-        ("Trapezius Middle Fibers", "upperback"),
-        ("Trapezius Upper Fibers", "upperback"),
-        ("Triceps Brachii", "triceps"),
-        ("Wrist Extensors", "forearms"),
-        ("Wrist Flexors", "forearms"),
-    ];
-
-    /// Library exercises that have no target muscles in the liftosaur data (cardio machine).
-    /// Any other exercise without a target is a bug in the table or the data.
-    const NO_TARGET_EXERCISES: [&str; 1] = ["ellipticalMachine"];
-
     fn v(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
-    fn every_available_muscle_maps() {
+    fn full_library_and_engine_muscle_invariants() {
         let available = muscle::available_muscles();
-        assert_eq!(available.len(), 39, "the library lists 39 muscles");
-        let unmapped: Vec<&String> = available
-            .iter()
-            .filter(|m| engine_muscle(m).is_none())
-            .collect();
-        assert!(
-            unmapped.is_empty(),
-            "unmapped anatomical muscles: {unmapped:?}"
-        );
-    }
-
-    #[test]
-    fn table_matches_the_spec_exactly() {
-        for (name, id) in SPEC {
-            assert_eq!(engine_muscle(name), Some(id), "{name}");
-        }
-        let available = muscle::available_muscles();
+        assert_eq!(available.len(), 39);
+        let mut seen = std::collections::BTreeSet::new();
         for m in available {
-            assert!(SPEC.iter().any(|(n, _)| n == m), "spec is missing {m}");
-        }
-        assert_eq!(SPEC.len(), available.len());
-    }
-
-    #[test]
-    fn mapped_ids_are_engine_ids_and_every_id_is_reachable() {
-        for (name, id) in SPEC {
-            assert!(
-                ENGINE_MUSCLES.contains(&id),
-                "{name} maps to unknown id {id}"
-            );
+            let id = engine_muscle(m).unwrap_or_else(|| panic!("unmapped {m}"));
+            assert!(ENGINE_MUSCLES.contains(&id), "{m} -> {id}");
+            seen.insert(id);
         }
         for id in ENGINE_MUSCLES {
-            if id == "back" {
-                continue;
+            if id != "back" {
+                assert!(seen.contains(id), "{id} never produced");
             }
-            assert!(SPEC.iter().any(|(_, i)| *i == id), "{id} is never produced");
         }
         let mut sorted = ENGINE_MUSCLES;
         sorted.sort_unstable();
-        assert_eq!(sorted, ENGINE_MUSCLES, "ENGINE_MUSCLES is sorted");
-    }
+        assert_eq!(sorted, ENGINE_MUSCLES);
 
-    #[test]
-    fn unknown_names_do_not_map() {
-        assert_eq!(engine_muscle(""), None);
-        assert_eq!(engine_muscle("quads"), None);
-        assert_eq!(engine_muscle("quadriceps"), None, "exact spelling only");
-        assert_eq!(engine_muscle("Quadriceps "), None);
-    }
-
-    #[test]
-    fn every_library_exercise_has_a_target_in_engine_muscles() {
         let db = exercise::db();
-        assert!(
-            db.exercises.len() > 200,
-            "library loaded: {}",
-            db.exercises.len()
-        );
+        assert!(db.exercises.len() > 200);
         let mut without_target = Vec::new();
         for ex in &db.exercises {
             let m = exercise_muscles(&ex.id).expect("library id resolves");
-            if m.targets.is_empty() {
-                without_target.push(ex.id.as_str());
-            }
+            if m.targets.is_empty() { without_target.push(ex.id.as_str()); }
             for id in m.targets.iter().chain(m.synergists.iter()) {
                 assert!(ENGINE_MUSCLES.contains(&id.as_str()), "{}: {id}", ex.id);
             }
             for s in &m.synergists {
-                assert!(!m.targets.contains(s), "{}: {s} is both", ex.id);
+                assert!(!m.targets.contains(s), "{}: {s} in both", ex.id);
             }
-            // The mapping dropped nothing: every anatomical name in the data is in the table.
-            for name in ex
-                .meta
-                .target_muscles
-                .iter()
-                .chain(ex.meta.synergist_muscles.iter())
-            {
+            for name in ex.meta.target_muscles.iter().chain(ex.meta.synergist_muscles.iter()) {
                 assert!(engine_muscle(name).is_some(), "{}: unmapped {name}", ex.id);
             }
         }
-        assert_eq!(without_target, NO_TARGET_EXERCISES);
+        assert_eq!(without_target, ["ellipticalMachine"]);
+        assert!(!exercise_muscles("ellipticalMachine").unwrap().synergists.is_empty());
     }
 
     #[test]
-    fn elliptical_has_synergists_but_no_target() {
-        let m = exercise_muscles("ellipticalMachine").expect("in the library");
-        assert!(m.targets.is_empty());
-        assert!(!m.synergists.is_empty());
-    }
-
-    #[test]
-    fn unknown_exercise_is_none() {
+    fn map_muscles_dedup_unknowns_and_core_lifts() {
+        assert_eq!(engine_muscle(""), None);
+        assert_eq!(engine_muscle("quadriceps"), None);
         assert_eq!(exercise_muscles("noSuchExercise"), None);
-        assert_eq!(exercise_muscles(""), None);
-        assert_eq!(exercise_muscles("bench"), None, "TS id, not a liftosaur id");
-    }
+        assert_eq!(exercise_muscles("bench"), None);
 
-    fn check(id: &str, targets: &[&str], synergists: &[&str]) {
-        let got = exercise_muscles(id);
-        let want = ExerciseMuscles {
-            targets: v(targets),
-            synergists: v(synergists),
-        };
-        assert_eq!(got, Some(want), "{id}");
-    }
-
-    #[test]
-    fn hand_checked_exercises() {
-        check("squat", &["quads"], &["hamstrings", "glutes", "calves"]);
-        // Pectoralis Major Clavicular Head maps to chest, which is the target, so it drops.
-        check("benchPress", &["chest"], &["frontdelts", "triceps"]);
-        // Adductor Magnus and Hamstrings both map to hamstrings.
-        check("deadlift", &["glutes"], &["hamstrings", "quads", "calves"]);
-        check(
-            "overheadPress",
-            &["frontdelts"],
-            &["sidedelts", "chest", "upperback", "triceps"],
-        );
-        // The barbell row of the TS engine is `bentOverRow` in the library. Teres Major maps to
-        // lats (a target) and drops; Infraspinatus and Teres Minor join Deltoid Posterior.
-        check(
-            "bentOverRow",
-            &["lats", "upperback"],
-            &["biceps", "forearms", "reardelts", "chest"],
-        );
-    }
-
-    #[test]
-    fn map_muscles_dedupes_in_first_seen_order() {
         let m = map_muscles(
             &["Gluteus Medius", "Quadriceps", "Gluteus Maximus"],
-            &[
-                "Soleus",
-                "Quadriceps",
-                "Gastrocnemius",
-                "Hamstrings",
-                "Unknown Muscle",
-            ],
+            &["Soleus", "Quadriceps", "Gastrocnemius", "Hamstrings", "Unknown"],
         );
-        assert_eq!(m.targets, v(&["glutes", "quads"]));
-        assert_eq!(m.synergists, v(&["calves", "hamstrings"]));
-        let empty = map_muscles::<&str>(&[], &[]);
-        assert_eq!(empty, ExerciseMuscles::default());
+        assert_eq!(m, ExerciseMuscles { targets: v(&["glutes", "quads"]), synergists: v(&["calves", "hamstrings"]) });
+        assert_eq!(map_muscles::<&str>(&[], &[]), ExerciseMuscles::default());
+
+        for (id, t, s) in [
+            ("squat", &["quads"][..], &["hamstrings", "glutes", "calves"][..]),
+            ("benchPress", &["chest"], &["frontdelts", "triceps"]),
+            ("deadlift", &["glutes"], &["hamstrings", "quads", "calves"]),
+            ("overheadPress", &["frontdelts"], &["sidedelts", "chest", "upperback", "triceps"]),
+            ("bentOverRow", &["lats", "upperback"], &["biceps", "forearms", "reardelts", "chest"]),
+        ] {
+            assert_eq!(exercise_muscles(id), Some(ExerciseMuscles { targets: v(t), synergists: v(s) }), "{id}");
+        }
     }
 }

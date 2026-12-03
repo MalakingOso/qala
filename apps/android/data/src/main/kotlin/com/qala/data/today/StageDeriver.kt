@@ -12,15 +12,6 @@ enum class StageId {
     WARM_UP,
     LIFT,
     RUN,
-
-    /** Passive interlude: no doneness, "now" skips it, a static-copy hero. */
-    RECOVER,
-
-    /** Passive interlude, like [RECOVER]. */
-    WIND_DOWN,
-    ;
-
-    val passive: Boolean get() = this == RECOVER || this == WIND_DOWN
 }
 
 /** The state of one stage dot. [SKIPPED] renders as a hollow ring (M3). */
@@ -35,26 +26,27 @@ data class DayStage(
     val state: StageState,
     val doneAtMs: Long? = null,
     val doneOffsetMin: Int? = null,
-) {
-    val passive: Boolean get() = id.passive
-}
+)
 
 /** Today as the rail and the stage hero read it. */
 data class TodayPlan(
     /** Local `YYYY-MM-DD`. */
     val date: String,
-    /** True on a lift day: six stages. A rest day has three. */
+    /** True on a lift day: check-in, warm-up (when on), lift, plus run when scheduled today. */
     val liftDay: Boolean,
     /** Why a training weekday is a rest day today (a skip or status), null otherwise. An injury is not one. */
     val skipReason: SkipReason?,
     /** The 1-based LS++ program day to lift today, null on a rest day. */
     val programDay: Int?,
     val stages: List<DayStage>,
-    /** The first stage that is not done or skipped and not passive; null when the day's work is done. */
+    /** The first stage that is not done or skipped; null when the day's work is done. */
     val now: StageId?,
-    /** A training weekday with nothing to lift because there is no program: three stages, and the hero says so. */
+    /** A training weekday with nothing to lift because there is no program, and the hero says so. */
     val noProgram: Boolean = false,
-)
+) {
+    /** True when a run is scheduled today (and today is not skipped), so Run appears on the rail. */
+    val hasRun: Boolean get() = stages.any { it.id == StageId.RUN }
+}
 
 /** Everything the deriver reads. The caller computes [today] from its clock and zone. */
 class TodayInput(
@@ -74,21 +66,23 @@ class TodayInput(
 )
 
 /**
- * Today's kind, day and stages, mirroring `StageState` in `apps/web/src/store/types.ts` plus the passive
- * interludes (docs/archive/completed.md, M2 as built). Pure: no clock, no storage.
+ * Today's kind, day and stages, mirroring `StageState` in `apps/web/src/store/types.ts`
+ * (docs/archive/completed.md, M2 as built). Pure: no clock, no storage.
  *
  * - A lift day is a training weekday that is not skipped and has a program to lift (or any day with a lift
- *   already logged, since a logged day stays logged). It has six stages: check-in, warm-up, lift, run, recover,
- *   wind down. Every other day is a rest day with three: check-in, recover, wind down. An injury does not
- *   skip the day, it trains around the muscle ([offReasonOn]). With no program a training weekday has no
- *   warm-up or lift to do, so it takes the rest-day shape too (a "now" parked on a stage nothing can complete
- *   would be a dead end) and [TodayPlan.noProgram] tells the hero why.
+ *   already logged, since a logged day stays logged). It includes warm-up (when [TodayInput.warmupEnabled])
+ *   and lift. An injury does not skip the day, it trains around the muscle ([offReasonOn]). With no program
+ *   a training weekday has no warm-up or lift to do, so it omits them (a "now" parked on a stage nothing can
+ *   complete would be a dead end) and [TodayPlan.noProgram] tells the hero why.
+ * - The run stage appears if and only if a run is scheduled for today in [TodayInput.runPlan] and today is
+ *   not skipped ([offReasonOn] is null) — whether today is also a lift day or not. That gives four shapes:
+ *   lift+run (4 stages, or 3 without warm-up), lift-only (3, or 2 without warm-up), run-only (2: check-in,
+ *   run), and rest (1: check-in). Recover and wind down were stages until 2026-12-03; see the Roadmap.
  * - A stage is done when a record of its kind exists today. Check-in: a check-in. Warm-up: a warm-up stub,
  *   or a real session (which includes it). Lift: a real session or a lift stub. Run: a run, stub or real.
  * - A check-in, warm-up or lift that is not done while a later one of the three is done was skipped. The run
  *   stands apart: it is done when a run is logged, whenever in the day, and implies nothing about the rest.
- * - The now stage is the first active stage that is neither done nor skipped, and it skips the passive
- *   ones, so it is null once the day's work is done.
+ * - The now stage is the first stage that is neither done nor skipped, so it is null once the day's work is done.
  *
  * A stub record is as good as a real one for all of this.
  */
@@ -103,11 +97,15 @@ object StageDeriver {
         val skipReason = if (!liftDay && schedule.isTrainingWeekday(date)) reason else null
         val noProgram = !liftDay && trains
 
-        val ids = if (liftDay) {
-            listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT, StageId.RUN, StageId.RECOVER, StageId.WIND_DOWN)
-                .filter { it != StageId.WARM_UP || input.warmupEnabled }
-        } else {
-            listOf(StageId.CHECK_IN, StageId.RECOVER, StageId.WIND_DOWN)
+        val runScheduled = input.runPlan.on(IsoTime.weekdayIndex(date)) != null && reason == null
+
+        val ids = buildList {
+            add(StageId.CHECK_IN)
+            if (liftDay) {
+                if (input.warmupEnabled) add(StageId.WARM_UP)
+                add(StageId.LIFT)
+            }
+            if (runScheduled) add(StageId.RUN)
         }
 
         val done: Map<StageId, Pair<Long, Int>> = buildMap {
@@ -118,21 +116,21 @@ object StageDeriver {
                     .minByOrNull { it.startedAtMs }?.let { put(StageId.WARM_UP, it.startedAtMs to it.offsetMin) }
                 liftedToday.filter { it.stage != LiftStage.WARMUP }
                     .maxByOrNull { it.startedAtMs }?.let { put(StageId.LIFT, it.startedAtMs to it.offsetMin) }
+            }
+            if (runScheduled) {
                 input.records.runs.filter { local(it.startedAtMs, it.offsetMin) == date }
                     .maxByOrNull { it.startedAtMs }?.let { put(StageId.RUN, it.startedAtMs to it.offsetMin) }
             }
         }
 
-        val active = ids.filterNot { it.passive }
         // The run is not part of the chain: it is as often done before the lift as after it, so a run on record
         // says nothing about the stages before it.
-        val chain = active.filterNot { it == StageId.RUN }
+        val chain = ids.filterNot { it == StageId.RUN }
         val lastDone = chain.indexOfLast { it in done }
         var nowAssigned: StageId? = null
         val stages = ids.map { id ->
             val record = done[id]
             val state = when {
-                id.passive -> StageState.LATER
                 record != null -> StageState.DONE
                 chain.indexOf(id) in 0 until lastDone -> StageState.SKIPPED
                 nowAssigned == null -> StageState.NOW.also { nowAssigned = id }

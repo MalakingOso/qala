@@ -47,25 +47,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sequential_is_deterministic() {
+    fn uid_sources() {
         let mut a = SequentialUid::new();
-        assert_eq!(a.generate_uid(6), "aaaaaa");
-        assert_eq!(a.generate_uid(6), "aaaaab");
+        assert_eq!((a.generate_uid(6), a.generate_uid(6)), ("aaaaaa".into(), "aaaaab".into()));
         let mut b = SequentialUid::starting_at(26);
-        assert_eq!(b.generate_uid(3), "aba");
-        assert_eq!(b.generate_uid(0), "");
-        let mut c = SequentialUid::starting_at(27);
-        assert_eq!(c.generate_uid(1), "b");
-    }
+        assert_eq!((b.generate_uid(3), b.generate_uid(0)), ("aba".into(), "".into()));
+        assert_eq!(SequentialUid::starting_at(27).generate_uid(1), "b");
 
-    #[test]
-    fn closure_source() {
         let mut n = 0;
-        let mut f = move |len: usize| {
-            n += 1;
-            format!("{}{}", "x".repeat(len), n)
-        };
-        assert_eq!(UidSource::generate_uid(&mut f, 2), "xx1");
-        assert_eq!(UidSource::generate_uid(&mut f, 2), "xx2");
+        let mut f = move |len: usize| { n += 1; format!("{}{}", "x".repeat(len), n) };
+        assert_eq!((UidSource::generate_uid(&mut f, 2), UidSource::generate_uid(&mut f, 2)), ("xx1".into(), "xx2".into()));
     }
 }

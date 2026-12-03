@@ -258,4 +258,27 @@ fn signature(root: &Node, text: &str) -> Vec<(&'static str, String)> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_planner_cases_and_syntax_error() {
+        for (input, want) in [
+            ("# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: lp(5lb)\nBench / 2x5, 1x5+ 60kg\n",
+             "# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: lp(5lb)\nBench / 2x5, 1x5+ 60kg\n"),
+            ("Squat/3x5   100lb  /\tprogress: lp(5lb)", "Squat / 3x5 100lb / progress: lp(5lb)\n"),
+            ("Squat / 2x5 ,1x5+", "Squat / 2x5, 1x5+\n"),
+            ("Squat / progress: custom(a: 1lb ,b: 2lb) {~ x ~}", "Squat / progress: custom(a: 1lb, b: 2lb) {~ x ~}\n"),
+            ("\n\n# Week 1  \r\n \n\n\n## Day 1\r\nSquat / 3x5   \n\n\n", "\n\n# Week 1\n\n\n\n## Day 1\nSquat / 3x5\n\n\n"),
+            ("// keep   this\nSquat / 3x5 / progress: custom(i: 1lb) {~\n  if (x)   {\n\ty  \n  }\n~}\n",
+             "// keep   this\nSquat / 3x5 / progress: custom(i: 1lb) {~\n  if (x)   {\n\ty  \n  }\n~}\n"),
+            ("main / used: none / 2x5 \\\n      / progress: lp(5lb)\n", "main / used: none / 2x5 \\\n  / progress: lp(5lb)\n"),
+            ("Bench  Press / 3x5 (5RM  Test)", "Bench  Press / 3x5 (5RM  Test)\n"),
+            ("", ""),
+            ("  \n\n", "\n\n"),
+        ] {
+            assert_eq!(format_planner(input).unwrap(), want, "{input:?}");
+        }
+        assert!(matches!(format_planner("Squat / 3x"), Err(FormatError::Syntax(d)) if !d.is_empty() && d[0].suggestion.is_some()));
+    }
+}

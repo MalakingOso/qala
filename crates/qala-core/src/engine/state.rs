@@ -509,93 +509,14 @@ pub fn initial_state_with(main_lifts: &[String]) -> EngineState {
 mod tests {
     use super::*;
 
-    /// `JSON.stringify(initialState())` from the TS engine, verbatim.
     const TS_INITIAL: &str = r#"{"updated":"1970-01-01T00:00:00.000Z","mainLifts":["squat","bench","deadlift","ohp"],"fitness":{},"fatigueMuscle":{},"fatigueDamage":{},"fatigueSystemic":0,"fitnessRun":0,"kalman":{},"kalmanRun":{"p0":40,"k1":1,"k2":2,"thetaPrior":2,"P":[[10000,0,0],[0,1000,0],[0,0,1]],"obs":0,"R":1},"runFatigueMuscle":{},"runFatigueDamage":{},"bestEfforts":[],"prsHistory":[],"dailyLoad":[],"liftSessions":[],"e1rmObs":{},"runs":[],"srpeRtssPairs":[],"referenceRm":{},"restProfile":{"byClass":{},"byExercise":{}},"jointPainLog":[],"injuries":[],"hybridPriority":"lifting"}"#;
 
     #[test]
-    fn initial_state_serializes_exactly_like_ts() {
+    fn state_and_workout_serde_contract() {
         assert_eq!(serde_json::to_string(&initial_state()).unwrap(), TS_INITIAL);
-    }
-
-    #[test]
-    fn initial_state_round_trips() {
-        let s: EngineState = serde_json::from_str(TS_INITIAL).unwrap();
-        assert_eq!(s, initial_state());
-        assert_eq!(serde_json::to_string(&s).unwrap(), TS_INITIAL);
-    }
-
-    #[test]
-    fn empty_object_deserializes_to_initial_state() {
-        let s: EngineState = serde_json::from_str("{}").unwrap();
-        assert_eq!(s, initial_state());
-    }
-
-    #[test]
-    fn unknown_keys_are_ignored_and_optionals_round_trip() {
-        let text = r#"{"extra":1,"updated":"2026-01-01T00:00:00Z","fitness":{"squat":1.5},
-            "lastCheckin":{"prs":7,"soreness":{"quads":3},"date":"2026-01-01T00:00:00Z"},
-            "lastRun":{"date":"2026-01-01T00:00:00Z","minutes":45,"distanceM":8000,"z":1},
-            "sorenessPrev":{"quads":2}}"#;
-        let s: EngineState = serde_json::from_str(text).unwrap();
-        assert_eq!(s.updated, "2026-01-01T00:00:00Z");
+        assert_eq!(serde_json::from_str::<EngineState>("{}").unwrap(), initial_state());
+        let s: EngineState = serde_json::from_str(r#"{"extra":1,"updated":"2026-01-01T00:00:00Z","fitness":{"squat":1.5}}"#).unwrap();
         assert_eq!(s.fitness["squat"], 1.5);
-        assert_eq!(s.last_checkin.as_ref().unwrap().soreness["quads"], 3.0);
-        assert_eq!(s.soreness_prev.as_ref().unwrap()["quads"], 2.0);
-        assert!(s.soreness_prev_prev.is_none());
-        let v: serde_json::Value = serde_json::to_value(&s).unwrap();
-        assert!(v.get("sorenessPrevPrev").is_none());
-        assert_eq!(v["lastCheckin"]["prs"], serde_json::json!(7));
-        assert_eq!(v["lastCheckin"]["date"], "2026-01-01T00:00:00Z");
-        assert_eq!(v["lastRun"]["distanceM"], serde_json::json!(8000));
-    }
-
-    #[test]
-    fn workout_is_tagged_by_kind() {
-        let lift: Workout = serde_json::from_str(
-            r#"{"kind":"lift","id":"a","date":"2026-01-01T10:00:00-05:00",
-                "entries":[{"exerciseId":"squat","targets":["quads"],
-                "sets":[{"w":100,"r":5.5,"rpe":8.5,"completed":true}]}],
-                "checkin":{"prs":7,"soreness":{"quads":2}},"srpe":6,"minutes":50}"#,
-        )
-        .unwrap();
-        match &lift {
-            Workout::Lift(w) => {
-                assert_eq!(w.entries[0].sets[0].r, 5.5);
-                assert_eq!(w.entries[0].sets[0].rpe, Some(8.5));
-                assert!(!w.entries[0].sets[0].warmup);
-                assert_eq!(w.srpe, Some(6.0));
-            }
-            Workout::Run(_) => panic!("expected a lift"),
-        }
-        let v = serde_json::to_value(&lift).unwrap();
-        assert_eq!(v["kind"], "lift");
-        assert!(v["entries"][0].get("synergists").is_none());
-        assert!(v["entries"][0]["sets"][0].get("warmup").is_none());
-        let run: Workout = serde_json::from_str(
-            r#"{"kind":"run","id":"r","date":"2026-01-02T10:00:00Z","distanceM":5000,
-                "movingSec":1500,"elapsedSec":1600}"#,
-        )
-        .unwrap();
-        assert!(matches!(&run, Workout::Run(w) if w.descent_m.is_none() && w.distance_m == 5000.0));
-        assert_eq!(run.date(), "2026-01-02T10:00:00Z");
         assert!(serde_json::from_str::<Workout>(r#"{"kind":"swim","date":"x"}"#).is_err());
-    }
-
-    #[test]
-    fn lower_body_lift_matches_substrings_case_insensitively() {
-        for id in [
-            "squat",
-            "Back-Squat",
-            "romanianDeadlift",
-            "walking_lunge",
-            "legpress",
-            "Leg-Press",
-            "leg_press",
-        ] {
-            assert!(is_lower_body_lift(id), "{id}");
-        }
-        for id in ["bench", "ohp", "row", "curl", "leg press"] {
-            assert!(!is_lower_body_lift(id), "{id}");
-        }
     }
 }

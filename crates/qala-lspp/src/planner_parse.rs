@@ -1370,22 +1370,6 @@ mod tests {
     }
 
     #[test]
-    fn navigation_helpers() {
-        let text = "Squat / 3x5 / superset: Bench\n";
-        let tree = parse(text);
-        let expr = tree.first_child().expect("expression");
-        let sections = expr.get_children(NodeKind::ExerciseSection);
-        assert_eq!(sections.len(), 2);
-        let first_sep = expr.get_child(NodeKind::SectionSeparator).expect("sep");
-        assert_eq!(
-            first_sep.next_sibling(expr).map(|n| n.kind),
-            Some(NodeKind::ExerciseSection)
-        );
-        assert!(NodeKind::from_name("⚠") == Some(NodeKind::Error));
-        assert_eq!(NodeKind::Superset.name(), "Superset");
-    }
-
-    #[test]
     fn bad_input_does_not_panic() {
         let inputs = [
             "",

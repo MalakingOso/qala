@@ -139,7 +139,9 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
                 }
 
                 if (next != null) {
-                    WashCard(Modifier.padding(top = 16.dp)) {
+                    // A superset says which round just ended: the rest after it is the plan's own timer.
+                    from?.round?.let { (round, rounds) -> QalaText("Round $round of $rounds done", Modifier.padding(top = 16.dp), Wash.Kicker, Wash.Ember, maxLines = 1) }
+                    WashCard(Modifier.padding(top = if (from?.round != null) 6.dp else 16.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                             GroupLabel(if (next.newExercise) "Next · ${next.exerciseName}" else "Next · set ${next.setNumber}", Modifier.weight(1f, fill = false))
                             QalaText(

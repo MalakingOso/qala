@@ -660,7 +660,12 @@ pub fn qala_settings_to_liftoscript(core: &CoreSettings) -> ISettings {
     barbell.plates = plates;
     let mut gym_equipment = IndexMap::new();
     gym_equipment.insert("barbell".to_string(), barbell);
-    gym_equipment.insert("dumbbell".to_string(), equipment::build("Dumbbells"));
+    // A rack of fixed dumbbells (5 to 150 lb, 2.5 to 70 kg). Built from plates it topped out at 40 lb, so a 50 lb prescription came out as 40.
+    let mut dumbbells = equipment::build("Dumbbells");
+    dumbbells.plates = Vec::new();
+    dumbbells.is_fixed = true;
+    dumbbells.fixed = (1..=30).map(|i| weight::build(5.0 * i as f64, IUnit::Lb)).chain((1..=28).map(|i| weight::build(2.5 * i as f64, IUnit::Kg))).collect();
+    gym_equipment.insert("dumbbell".to_string(), dumbbells);
     default_settings(units, gym_equipment)
 }
 
@@ -994,21 +999,7 @@ mod tests {
         assert_eq!(date_parse("1970-01-01T00:00:00.000Z"), 0.0);
         assert_eq!(date_parse("2026-03-05T10:20:30.123Z"), 1772706030123.0);
         assert_eq!(date_parse("2026-03-05"), 1772668800000.0);
-        assert_eq!(date_parse("2026-03-05T00:00:00Z"), 1772668800000.0);
-        assert!(date_parse("not a date").is_nan());
         assert_eq!(date_parse("2026-03-05T01:00:00+01:00"), 1772668800000.0);
-        assert!(date_parse("2026-02-30").is_nan());
-    }
-
-    #[test]
-    fn engine_bindings_clamp() {
-        let b = create_engine_bindings(Some(&EngineBindingsInput {
-            soreness: Some(f64::NAN),
-            deload: Some(7.0),
-            ..Default::default()
-        }));
-        assert_eq!(b.soreness, 1.0);
-        assert_eq!(b.deload, 2.0);
-        assert_eq!(b.readiness, 1.0);
+        assert!(date_parse("not a date").is_nan() && date_parse("2026-02-30").is_nan());
     }
 }

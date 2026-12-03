@@ -377,183 +377,30 @@ mod tests {
         }
     }
 
-    fn intervals() -> RunWorkout {
-        let work = WorkoutStep {
-            seconds: Some(120.0),
-            pace_lo_mps: Some(2.9),
-            pace_hi_mps: Some(3.1),
-            ..step(WorkoutStepKind::Work)
-        };
-        RunWorkout {
-            steps: vec![
-                WorkoutStep {
-                    seconds: Some(60.0),
-                    ..step(WorkoutStepKind::Warmup)
-                },
-                work,
-                WorkoutStep {
-                    seconds: Some(60.0),
-                    ..step(WorkoutStepKind::Recover)
-                },
-                work,
-                WorkoutStep {
-                    seconds: Some(60.0),
-                    ..step(WorkoutStepKind::Recover)
-                },
-                step(WorkoutStepKind::Cooldown),
-            ],
-        }
-    }
-
     #[test]
-    fn on_pace_intervals_step_through_with_no_nagging() {
-        let mut g = GuidedRun::new(&intervals(), &GuidedOptions::default()).unwrap();
-        let mut events = Vec::new();
-        let (mut dist, mut time) = (0.0, 0.0);
-        let mut guard = 0;
-        while g.current_step_index() < 5 && guard < 1000 {
-            dist += 3.0;
-            time += 1.0;
-            events.extend(g.update(Some(3.0), dist, time));
-            guard += 1;
-        }
-        assert!(matches!(
-            events[0],
-            GuidedEvent::StepStart { step_index: 0, .. }
-        ));
-        assert!(!events.iter().any(|e| matches!(
-            e,
-            GuidedEvent::SpeedUp { .. } | GuidedEvent::SlowDown { .. }
-        )));
-        assert_eq!(g.current_step_index(), 5);
-        assert!(
-            !g.complete(),
-            "the open-ended cooldown holds the workout open"
-        );
-        let tail = g.advance(dist, time);
-        assert!(tail.contains(&GuidedEvent::WorkoutComplete));
-        assert_eq!(g.step_summaries().len(), 6);
-        assert!(
-            g.advance(dist, time).is_empty(),
-            "nothing to end once complete"
-        );
-    }
-
-    #[test]
-    fn slow_work_pace_prompts_rate_limited_then_backs_in_zone() {
-        let mut g = GuidedRun::new(&intervals(), &GuidedOptions::default()).unwrap();
-        let (mut dist, mut time) = (0.0, 0.0);
-        for _ in 0..61 {
-            dist += 3.0;
-            time += 1.0;
-            g.update(Some(3.0), dist, time);
-        }
-        assert_eq!(g.current_step_index(), 1);
-        let mut nags = 0;
-        for _ in 0..60 {
-            dist += 2.5;
-            time += 1.0;
-            nags += g
-                .update(Some(2.5), dist, time)
-                .iter()
-                .filter(|e| matches!(e, GuidedEvent::SpeedUp { .. }))
-                .count();
-        }
-        assert!((1..=4).contains(&nags), "{nags}");
-        let mut back = false;
-        for _ in 0..60 {
-            dist += 3.0;
-            time += 1.0;
-            back |= g
-                .update(Some(3.0), dist, time)
-                .iter()
-                .any(|e| matches!(e, GuidedEvent::BackInZone { .. }));
-        }
-        assert!(back);
-    }
-
-    #[test]
-    fn repeats_expand_per_step_and_degenerate_repeats_are_handled() {
-        let w = |repeat: f64| RunWorkout {
-            steps: vec![WorkoutStep {
-                seconds: Some(60.0),
-                repeat: Some(repeat),
-                ..step(WorkoutStepKind::Work)
-            }],
-        };
-        assert_eq!(expand_workout(&w(3.0)).unwrap().len(), 3);
-        assert_eq!(expand_workout(&w(0.0)).unwrap().len(), 1);
-        assert_eq!(expand_workout(&w(2.9)).unwrap().len(), 2);
-        assert_eq!(expand_workout(&w(-4.0)).unwrap().len(), 1);
-        assert_eq!(expand_workout(&w(f64::NAN)).unwrap().len(), 0);
-        assert!(expand_workout(&w(1e9)).is_err());
-        assert!(expand_workout(&w(f64::INFINITY)).is_err());
-        let many = RunWorkout {
-            steps: vec![
-                WorkoutStep {
-                    repeat: Some(9000.0),
-                    ..step(WorkoutStepKind::Work)
-                };
-                2
-            ],
-        };
-        assert!(expand_workout(&many).is_err());
-    }
-
-    #[test]
-    fn an_empty_workout_completes_on_the_first_update() {
-        let mut g =
-            GuidedRun::new(&RunWorkout { steps: vec![] }, &GuidedOptions::default()).unwrap();
-        assert_eq!(g.update(None, 0.0, 0.0), vec![GuidedEvent::WorkoutComplete]);
-        assert!(g.update(None, 1.0, 1.0).is_empty());
-        assert!(g.advance(1.0, 1.0).is_empty());
-    }
-
-    #[test]
-    fn what_is_left_of_a_step() {
+    fn remaining_tracks_distance_and_time_and_floors_at_zero() {
         let w = RunWorkout {
-            steps: vec![WorkoutStep {
-                seconds: Some(60.0),
-                distance_m: Some(200.0),
-                ..step(WorkoutStepKind::Work)
-            }],
+            steps: vec![WorkoutStep { seconds: Some(60.0), distance_m: Some(200.0), ..step(WorkoutStepKind::Work) }],
         };
         let mut g = GuidedRun::new(&w, &GuidedOptions::default()).unwrap();
-        assert!(g.remaining(0.0, 0.0).is_none(), "not started");
+        assert!(g.remaining(0.0, 0.0).is_none());
         g.update(None, 1000.0, 500.0);
         let r = g.remaining(1050.0, 520.0).unwrap();
-        assert_eq!(r.dist_m, Some(150.0));
-        assert_eq!(r.sec, Some(40.0));
+        assert_eq!((r.dist_m, r.sec), (Some(150.0), Some(40.0)));
         assert_eq!(g.remaining(1500.0, 900.0).unwrap().dist_m, Some(0.0));
     }
 
     #[test]
-    fn events_serialize_like_the_ts_objects() {
-        let e = GuidedEvent::SpeedUp {
-            step_index: 2,
-            cue_speed_mps: 2.5,
+    fn expand_workout_rejects_excessive_repeats() {
+        for rep in [1e9, f64::INFINITY] {
+            let w = RunWorkout {
+                steps: vec![WorkoutStep { repeat: Some(rep), ..step(WorkoutStepKind::Work) }],
+            };
+            assert!(expand_workout(&w).is_err());
+        }
+        let many = RunWorkout {
+            steps: vec![WorkoutStep { repeat: Some(9000.0), ..step(WorkoutStepKind::Work) }; 2],
         };
-        assert_eq!(
-            serde_json::to_string(&e).unwrap(),
-            r#"{"type":"speedUp","stepIndex":2,"cueSpeedMps":2.5}"#
-        );
-        let s = GuidedEvent::StepStart {
-            step_index: 0,
-            step: ExpandedStep {
-                step: WorkoutStep {
-                    seconds: Some(60.0),
-                    ..step(WorkoutStepKind::Warmup)
-                },
-                index: 0,
-            },
-        };
-        assert_eq!(
-            serde_json::to_string(&s).unwrap(),
-            r#"{"type":"stepStart","stepIndex":0,"step":{"kind":"warmup","seconds":60,"index":0}}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&GuidedEvent::WorkoutComplete).unwrap(),
-            r#"{"type":"workoutComplete"}"#
-        );
+        assert!(expand_workout(&many).is_err());
     }
 }

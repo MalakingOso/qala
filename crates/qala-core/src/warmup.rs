@@ -458,17 +458,14 @@ mod tests {
     use crate::plates::{Pairs, PlateEntry};
 
     fn plates() -> Vec<PlateEntry> {
-        let p = |weight: f64| PlateEntry { weight, pairs: Pairs::Enough, color: String::new() };
-        vec![p(45.0), p(35.0), p(25.0), p(10.0), p(5.0), p(2.5)]
+        [45.0, 35.0, 25.0, 10.0, 5.0, 2.5].into_iter()
+            .map(|weight| PlateEntry { weight, pairs: Pairs::Enough, color: String::new() })
+            .collect()
     }
 
     fn ramp(weight: f64, intensity: f64) -> Vec<RampStep> {
         let input = RampInput { weight, intensity, isolation: false, first_for_muscle: true, already_trained_secondary: false, extra_step: false };
         ramp_sets(&input, Unit::Lb, 45.0, &plates())
-    }
-
-    fn loads(steps: &[RampStep]) -> Vec<f64> {
-        steps.iter().map(|s| s.load).collect()
     }
 
     fn exercise(id: &str, class: RestClass, muscles: &[&str], weight: f64, reference: Option<f64>) -> WarmupExercise {
@@ -477,147 +474,93 @@ mod tests {
 
     fn input(exercises: Vec<WarmupExercise>) -> WarmupInput {
         WarmupInput {
-            exercises,
-            unit: Unit::Lb,
-            soreness: BTreeMap::new(),
-            recovery: None,
+            exercises, unit: Unit::Lb, soreness: BTreeMap::new(), recovery: None,
             equipment: Equipment { foam_roller: true, percussion: true, cardio: Some("bike".into()) },
-            prefer_percussion: true,
-            budget_min: 15,
-            plates: plates(),
-            bar_weight: 45.0,
-            soft_tissue: true,
-            enabled: true,
+            prefer_percussion: true, budget_min: 15, plates: plates(), bar_weight: 45.0, soft_tissue: true, enabled: true,
         }
     }
 
     #[test]
-    fn rounding_is_the_plate_math_in_pounds_on_a_bar_and_a_step_elsewhere() {
+    fn rounding_intensity_and_ramp_tiers() {
         assert_eq!(round_loadable(67.5, Unit::Lb, 45.0, &plates()), 65.0);
-        assert_eq!(round_loadable(20.0, Unit::Lb, 45.0, &plates()), 45.0);     // never under the bar
-        assert_eq!(round_loadable(32.4, Unit::Lb, 0.0, &plates()), 30.0);       // a cable stack: nearest 5
-        assert_eq!(round_loadable(32.5, Unit::Lb, 0.0, &plates()), 35.0);       // halves up
+        assert_eq!(round_loadable(20.0, Unit::Lb, 45.0, &plates()), 45.0);
+        assert_eq!(round_loadable(32.4, Unit::Lb, 0.0, &plates()), 30.0);
+        assert_eq!(round_loadable(32.5, Unit::Lb, 0.0, &plates()), 35.0);
         assert_eq!(round_loadable(61.0, Unit::Kg, 20.0, &plates()), 60.0);
         assert_eq!(round_loadable(5.0, Unit::Kg, 20.0, &plates()), 20.0);
-    }
 
-    #[test]
-    fn the_tier_follows_the_intensity_and_each_step_is_a_loadable_weight() {
-        assert_eq!(loads(&ramp(200.0, 0.5)), vec![100.0]);                      // T0: one easy set
-        assert_eq!(loads(&ramp(200.0, 0.65)), vec![100.0, 160.0]);              // T1
-        assert_eq!(loads(&ramp(225.0, 0.8)), vec![100.0, 145.0, 190.0]);        // T2
+        assert_eq!(intensity_of(225.0, Some(300.0), 5.0), 0.75);
+        assert!((intensity_of(100.0, None, 5.0) - 1.0 / (1.0 + 5.0 / 30.0)).abs() < 1e-12);
+        assert!((intensity_of(100.0, Some(0.0), 30.0) - 0.5).abs() < 1e-12);
+
+        let loads = |s: &[RampStep]| s.iter().map(|x| x.load).collect::<Vec<_>>();
+        assert_eq!(loads(&ramp(200.0, 0.5)), vec![100.0]);
+        assert_eq!(loads(&ramp(200.0, 0.65)), vec![100.0, 160.0]);
+        assert_eq!(loads(&ramp(225.0, 0.8)), vec![100.0, 145.0, 190.0]);
         let t3 = ramp(315.0, 0.88);
-        assert_eq!(t3.len(), 4);
-        assert_eq!(t3.last().unwrap().reps, 1);
-        assert_eq!(ramp(400.0, 0.95).len(), 5);                                 // T4
-    }
+        assert_eq!((t3.len(), t3.last().unwrap().reps, ramp(400.0, 0.95).len()), (4, 1, 5));
 
-    #[test]
-    fn a_step_under_the_bar_is_one_bar_set_and_duplicates_and_the_working_weight_are_dropped() {
         let light = ramp(65.0, 0.8);
-        assert!(light[0].bar && light[0].load == 45.0 && light[0].reps == 8);
-        assert_eq!(light.iter().filter(|s| s.bar).count(), 1);
+        assert!(light[0].bar && light[0].load == 45.0 && light.iter().filter(|s| s.bar).count() == 1);
         assert!(light.iter().all(|s| s.load < 65.0));
-    }
 
-    #[test]
-    fn isolation_and_a_second_lift_get_one_set_and_soreness_adds_a_step() {
-        let iso = RampInput { weight: 100.0, intensity: 0.9, isolation: true, first_for_muscle: false, already_trained_secondary: false, extra_step: false };
-        assert!(ramp_sets(&iso, Unit::Lb, 45.0, &plates()).is_empty());
-        let repeat = RampInput { weight: 150.0, intensity: 0.7, isolation: false, first_for_muscle: false, already_trained_secondary: true, extra_step: false };
-        let r = ramp_sets(&repeat, Unit::Lb, 45.0, &plates());
-        assert_eq!((r.len(), r[0].reps), (1, 4));
+        assert!(ramp_sets(&RampInput { weight: 100.0, intensity: 0.9, isolation: true, first_for_muscle: false, already_trained_secondary: false, extra_step: false }, Unit::Lb, 45.0, &plates()).is_empty());
+        let repeat = ramp_sets(&RampInput { weight: 150.0, intensity: 0.7, isolation: false, first_for_muscle: false, already_trained_secondary: true, extra_step: false }, Unit::Lb, 45.0, &plates());
+        assert_eq!((repeat.len(), repeat[0].reps), (1, 4));
         let base = RampInput { weight: 315.0, intensity: 0.88, isolation: false, first_for_muscle: true, already_trained_secondary: false, extra_step: false };
-        let plain = ramp_sets(&base, Unit::Lb, 45.0, &plates());
         let sore = ramp_sets(&RampInput { extra_step: true, ..base }, Unit::Lb, 45.0, &plates());
-        assert_eq!(sore.len(), plain.len() + 1);
+        assert_eq!(sore.len(), ramp_sets(&base, Unit::Lb, 45.0, &plates()).len() + 1);
         assert!(sore[1].extra);
     }
 
     #[test]
-    fn intensity_is_the_share_of_the_max_or_inverse_epley_without_one() {
-        assert_eq!(intensity_of(225.0, Some(300.0), 5.0), 0.75);
-        assert!((intensity_of(100.0, None, 5.0) - 1.0 / (1.0 + 5.0 / 30.0)).abs() < 1e-12);
-        assert!((intensity_of(100.0, Some(0.0), 30.0) - 0.5).abs() < 1e-12);
-    }
-
-    #[test]
-    fn a_normal_day_has_cardio_soft_tissue_and_mobility_inside_the_time() {
+    fn normal_heavy_and_sore_warmup_plans() {
         let day = input(vec![exercise("squat", RestClass::Main, &["quads", "glutes"], 225.0, Some(300.0)), exercise("bench", RestClass::Secondary, &["chest", "triceps"], 155.0, Some(200.0))]);
         let plan = plan_warmup(&day);
-        assert!(!plan.heavy);
-        assert_eq!(plan.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(), vec![BlockKind::General, BlockKind::SoftTissue, BlockKind::Mobility]);
-        assert_eq!(plan.blocks[0].minutes, 5);
-        assert!(plan.minutes <= 15);
-        // Chest is a poor roller muscle: the percussion gun takes it. Quads go to the preferred gun too.
-        let tools: Vec<(String, Tool)> = plan.blocks[1].items.iter().filter_map(|i| match i { Item::Tissue { muscle, tool, .. } => Some((muscle.clone(), *tool)), _ => None }).collect();
-        assert!(tools.contains(&("chest".to_string(), Tool::Percussion)));
-        assert_eq!(plan.ramps.len(), 2);
+        assert!(!plan.heavy && plan.blocks[0].minutes == 5 && plan.minutes <= 15 && plan.ramps.len() == 2);
+        assert!(plan.blocks[1].items.iter().any(|i| matches!(i, Item::Tissue { muscle, tool: Tool::Percussion, .. } if muscle == "chest")));
+
+        let heavy = plan_warmup(&input(vec![exercise("squat", RestClass::Main, &["quads"], 285.0, Some(300.0))]));
+        assert!(heavy.heavy);
+        assert!(matches!(&heavy.blocks[0].items[0], Item::Cardio { minutes: 10, why: CardioWhy::Heavy, top_pct: Some(95), .. }));
+        assert!(matches!(&heavy.blocks[1].items[0], Item::Tissue { tool: Tool::FoamRoller, why: TissueWhy::FirstLifts, .. }));
+
+        let mut sore_day = input(vec![exercise("squat", RestClass::Main, &["quads"], 225.0, Some(300.0)), exercise("curl", RestClass::Isolation, &["biceps"], 35.0, None)]);
+        sore_day.soreness.insert("biceps".into(), 3);
+        let sp = plan_warmup(&sore_day);
+        assert!(sp.blocks[1].items.iter().any(|i| matches!(i, Item::Tissue { muscle, tool: Tool::FoamRoller, seconds: 120, why: TissueWhy::Sore, .. } if muscle == "biceps")));
     }
 
     #[test]
-    fn a_heavy_top_set_lengthens_the_cardio_and_rolls_instead_of_hitting_the_primed_muscle() {
-        let day = input(vec![exercise("squat", RestClass::Main, &["quads"], 285.0, Some(300.0))]);
-        let plan = plan_warmup(&day);
-        assert!(plan.heavy);
-        match &plan.blocks[0].items[0] {
-            Item::Cardio { minutes, why, top_pct, .. } => assert_eq!((*minutes, *why, *top_pct), (10, CardioWhy::Heavy, Some(95))),
-            other => panic!("{other:?}"),
-        }
-        assert!(matches!(&plan.blocks[1].items[0], Item::Tissue { tool: Tool::FoamRoller, why: TissueWhy::FirstLifts, .. }));
-    }
-
-    #[test]
-    fn a_sore_muscle_is_rolled_for_two_minutes_and_never_hit() {
-        let mut day = input(vec![exercise("squat", RestClass::Main, &["quads"], 225.0, Some(300.0)), exercise("row", RestClass::Secondary, &["lats"], 135.0, Some(200.0)), exercise("curl", RestClass::Isolation, &["biceps"], 35.0, None)]);
-        day.soreness.insert("biceps".into(), 3);
-        let plan = plan_warmup(&day);
-        let biceps = plan.blocks[1].items.iter().find_map(|i| match i { Item::Tissue { muscle, tool, seconds, why, .. } if muscle == "biceps" => Some((*tool, *seconds, *why)), _ => None });
-        assert_eq!(biceps, Some((Tool::FoamRoller, 120, TissueWhy::Sore)));
-    }
-
-    #[test]
-    fn over_the_time_the_soft_tissue_goes_then_a_mobility_drill_then_the_cardio() {
+    fn budget_cuts_disabled_equipment_ramps_and_mobility() {
         let heavy = vec![exercise("squat", RestClass::Main, &["quads", "glutes"], 285.0, Some(300.0)), exercise("rdl", RestClass::Secondary, &["hamstrings"], 225.0, Some(300.0))];
-        let tight = WarmupInput { budget_min: 8, ..input(heavy.clone()) };
-        let p = plan_warmup(&tight);
-        assert_eq!(p.blocks[1].skip_reason, Some(SkipReason::CutForTime));
-        assert!(p.blocks[1].items.is_empty());
-        let tighter = WarmupInput { budget_min: 3, ..input(heavy) };
-        let p = plan_warmup(&tighter);
-        assert_eq!(p.blocks[0].minutes, 3);
-        assert!(matches!(&p.blocks[0].items[0], Item::Cardio { why: CardioWhy::Short, .. }));
-        let mobility = p.blocks.iter().find(|b| b.kind == BlockKind::Mobility).unwrap();
-        assert_eq!(mobility.items.len(), 1);
-        assert_eq!(p.minutes, p.blocks.iter().map(|b| b.minutes).sum::<i32>());
-    }
+        let tight = plan_warmup(&WarmupInput { budget_min: 8, ..input(heavy.clone()) });
+        assert_eq!(tight.blocks[1].skip_reason, Some(SkipReason::CutForTime));
+        assert!(tight.blocks[1].items.is_empty());
+        let tighter = plan_warmup(&WarmupInput { budget_min: 3, ..input(heavy) });
+        assert!(matches!(&tighter.blocks[0].items[0], Item::Cardio { why: CardioWhy::Short, .. }));
+        assert_eq!(tighter.blocks.iter().find(|b| b.kind == BlockKind::Mobility).unwrap().items.len(), 1);
+        assert_eq!(tighter.minutes, tighter.blocks.iter().map(|b| b.minutes).sum::<i32>());
 
-    #[test]
-    fn off_in_settings_only_the_ramp_stays_and_no_tool_means_no_soft_tissue() {
         let day = input(vec![exercise("squat", RestClass::Main, &["quads"], 225.0, Some(300.0))]);
         let off = plan_warmup(&WarmupInput { enabled: false, ..day.clone() });
-        assert!(off.blocks.iter().all(|b| b.skip_reason == Some(SkipReason::OffInSettings) && b.minutes == 0));
-        assert_eq!(off.minutes, 0);
-        assert!(!off.ramps[0].steps.is_empty());
-        let bare = Equipment { foam_roller: false, percussion: false, cardio: None };
-        let none = plan_warmup(&WarmupInput { equipment: bare, ..day });
+        assert!(off.minutes == 0 && !off.ramps[0].steps.is_empty());
+        assert!(off.blocks.iter().all(|b| b.skip_reason == Some(SkipReason::OffInSettings)));
+        let none = plan_warmup(&WarmupInput { equipment: Equipment { foam_roller: false, percussion: false, cardio: None }, ..day });
         assert!(none.blocks.iter().all(|b| b.kind != BlockKind::SoftTissue));
         assert!(matches!(&none.blocks[0].items[0], Item::Cardio { machine: None, .. }));
-    }
 
-    #[test]
-    fn a_second_lift_on_trained_muscles_and_a_dumbbell_lift_ramp_differently() {
-        let day = input(vec![exercise("bench", RestClass::Main, &["chest"], 185.0, Some(250.0)), WarmupExercise { barbell: true, ..exercise("incline", RestClass::Secondary, &["chest"], 135.0, Some(200.0)) }, WarmupExercise { barbell: false, ..exercise("fly", RestClass::Main, &["sidedelts"], 20.0, Some(30.0)) }]);
-        let plan = plan_warmup(&day);
-        assert_eq!(plan.ramps[1].steps.len(), 1);                               // already trained: one set at 80%
-        assert!(plan.ramps[2].steps.iter().all(|s| !s.bar));                    // no bar to start from
-    }
+        let multi = plan_warmup(&input(vec![
+            exercise("bench", RestClass::Main, &["chest"], 185.0, Some(250.0)),
+            exercise("incline", RestClass::Secondary, &["chest"], 135.0, Some(200.0)),
+            WarmupExercise { barbell: false, ..exercise("fly", RestClass::Main, &["sidedelts"], 20.0, Some(30.0)) },
+        ]));
+        assert_eq!(multi.ramps[1].steps.len(), 1);
+        assert!(multi.ramps[2].steps.iter().all(|s| !s.bar));
 
-    #[test]
-    fn mobility_picks_up_to_three_groups_two_drills_each_with_a_fallback() {
-        let rows = mobility_rows(&["quads".to_string(), "hamstrings".to_string(), "chest".to_string(), "lats".to_string()]);
+        let rows = mobility_rows(&["quads".into(), "hamstrings".into(), "chest".into(), "lats".into()]);
         assert_eq!(rows.len(), 3);
         assert!(rows.iter().all(|r| r.len() == 2));
-        assert_eq!(mobility_rows(&["nothing".to_string()]), vec![vec!["Bodyweight squats", "Walking lunges"]]);
+        assert_eq!(mobility_rows(&["nothing".into()]), vec![vec!["Bodyweight squats", "Walking lunges"]]);
     }
 }

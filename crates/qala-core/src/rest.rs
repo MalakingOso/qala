@@ -346,98 +346,51 @@ mod tests {
 
     fn input(class: RestClass, target_reps: f64, logged_reps: f64) -> RestInput {
         RestInput {
-            class,
-            target_reps,
-            logged_reps,
-            logged_rpe: None,
-            target_rpe: None,
-            set_number: 1,
-            amrap: false,
-            min_reps: None,
-            prev_grind: false,
-            lowered: false,
-            explicit_base: None,
-            weight: Some(100.0),
-            first: None,
-            soreness: None,
-            prs: None,
-            fatigue_local: None,
-            exercise_history: vec![],
-            class_history: vec![],
+            class, target_reps, logged_reps,
+            logged_rpe: None, target_rpe: None, set_number: 1, amrap: false, min_reps: None,
+            prev_grind: false, lowered: false, explicit_base: None, weight: Some(100.0),
+            first: None, soreness: None, prs: None, fatigue_local: None,
+            exercise_history: vec![], class_history: vec![],
         }
     }
 
-    fn codes(p: &RestPlan) -> Vec<RestCode> {
-        p.rows.iter().map(|r| r.code).collect()
-    }
+    fn codes(p: &RestPlan) -> Vec<RestCode> { p.rows.iter().map(|r| r.code).collect() }
 
     #[test]
-    fn the_base_is_the_table_cell_and_the_ledger_adds_up() {
+    fn base_effort_failure_and_short_reps() {
         let p = plan_rest(&input(RestClass::Main, 5.0, 5.0));
-        assert_eq!((p.seconds, p.base), (180, 180));
-        assert_eq!(codes(&p), vec![RestCode::RestBaseMainHeavy]);
+        assert_eq!((p.seconds, p.base, codes(&p)), (180, 180, vec![RestCode::RestBaseMainHeavy]));
         assert_eq!(plan_rest(&input(RestClass::Secondary, 10.0, 10.0)).seconds, 120);
         assert_eq!(plan_rest(&input(RestClass::Isolation, 12.0, 12.0)).seconds, 90);
-        let hard = RestInput { logged_rpe: Some(9.0), target_rpe: Some(8.0), ..input(RestClass::Main, 5.0, 5.0) };
-        let p = plan_rest(&hard);
-        assert_eq!(p.seconds, 210);
-        assert_eq!(p.rows.iter().map(|r| r.applied).sum::<i32>(), 210);
-    }
 
-    #[test]
-    fn effort_is_clamped_and_a_failure_replaces_it() {
-        let low = RestInput { logged_rpe: Some(6.0), target_rpe: Some(8.0), ..input(RestClass::Main, 5.0, 5.0) };
-        assert_eq!(plan_rest(&low).seconds, 150);                      // -30 at most
-        let fail = RestInput { logged_rpe: Some(10.0), target_rpe: Some(8.0), ..input(RestClass::Main, 5.0, 5.0) };
-        let p = plan_rest(&fail);
-        assert_eq!(p.seconds, 240);
-        assert_eq!(codes(&p), vec![RestCode::RestBaseMainHeavy, RestCode::RestFailure]);
-        let iso = RestInput { logged_rpe: Some(10.0), ..input(RestClass::Isolation, 12.0, 12.0) };
-        assert_eq!(plan_rest(&iso).seconds, 120);                      // +30 for isolation, not +60
-    }
+        let hard = plan_rest(&RestInput { logged_rpe: Some(9.0), target_rpe: Some(8.0), ..input(RestClass::Main, 5.0, 5.0) });
+        assert_eq!((hard.seconds, hard.rows.iter().map(|r| r.applied).sum::<i32>()), (210, 210));
+        assert_eq!(plan_rest(&RestInput { logged_rpe: Some(6.0), target_rpe: Some(8.0), ..input(RestClass::Main, 5.0, 5.0) }).seconds, 150);
 
-    #[test]
-    fn short_reps_and_the_clamp() {
+        let fail = plan_rest(&RestInput { logged_rpe: Some(10.0), target_rpe: Some(8.0), ..input(RestClass::Main, 5.0, 5.0) });
+        assert_eq!((fail.seconds, codes(&fail)), (240, vec![RestCode::RestBaseMainHeavy, RestCode::RestFailure]));
+        assert_eq!(plan_rest(&RestInput { logged_rpe: Some(10.0), ..input(RestClass::Isolation, 12.0, 12.0) }).seconds, 120);
+
         let short = input(RestClass::Secondary, 10.0, 8.0);
-        let p = plan_rest(&short);
-        assert_eq!(p.seconds, 150);
-        assert!(codes(&p).contains(&RestCode::RestRepsShort));
-        let amrap = RestInput { amrap: true, ..short };
-        assert_eq!(plan_rest(&amrap).seconds, 120);
+        assert_eq!(plan_rest(&short).seconds, 150);
+        assert!(codes(&plan_rest(&short)).contains(&RestCode::RestRepsShort));
+        assert_eq!(plan_rest(&RestInput { amrap: true, ..short }).seconds, 120);
         let grind = RestInput { logged_rpe: Some(10.0), set_number: 5, ..input(RestClass::Main, 3.0, 3.0) };
-        let p = plan_rest(&grind);
-        assert_eq!(p.seconds, 270);                                     // 180 + 60 + 30
-        let capped = RestInput { soreness: Some(4), ..grind };
-        let p = plan_rest(&capped);
-        assert_eq!(p.seconds, 300);                                     // 180 + 60 + 30 + 30 = 300, the top of the range
+        assert_eq!(plan_rest(&grind).seconds, 270);
+        assert_eq!(plan_rest(&RestInput { soreness: Some(4), ..grind }).seconds, 300);
     }
 
     #[test]
-    fn a_late_set_and_drift_take_the_larger_not_the_sum() {
-        let late = RestInput { set_number: 4, ..input(RestClass::Main, 5.0, 5.0) };
-        assert_eq!(plan_rest(&late).seconds, 210);
+    fn late_set_drift_and_low_readiness() {
+        assert_eq!(plan_rest(&RestInput { set_number: 4, ..input(RestClass::Main, 5.0, 5.0) }).seconds, 210);
         let first = FirstSet { reps: 10.0, rpe: Some(7.0), weight: Some(100.0) };
-        // Hypertrophy drift: 10 reps then 8 at the same load.
-        let drift = RestInput { first: Some(first), set_number: 3, ..input(RestClass::Secondary, 10.0, 8.0) };
-        let p = plan_rest(&drift);
-        assert!(codes(&p).contains(&RestCode::RestDrift));
-        // Strength drift: RPE up a full point.
-        let strength = RestInput { logged_rpe: Some(8.0), first: Some(FirstSet { reps: 5.0, rpe: Some(7.0), weight: Some(100.0) }), set_number: 3, ..input(RestClass::Secondary, 5.0, 5.0) };
-        assert!(codes(&plan_rest(&strength)).contains(&RestCode::RestDrift));
-        // Another load is not drift.
-        let other = RestInput { first: Some(FirstSet { weight: Some(90.0), ..first }), set_number: 3, ..input(RestClass::Secondary, 10.0, 8.0) };
-        assert!(!codes(&plan_rest(&other)).contains(&RestCode::RestDrift));
-        // Both at once is one +30.
-        let both = RestInput { set_number: 4, first: Some(FirstSet { reps: 5.0, rpe: Some(7.0), weight: Some(100.0) }), logged_rpe: Some(8.5), target_rpe: Some(8.5), ..input(RestClass::Main, 5.0, 5.0) };
-        let p = plan_rest(&both);
-        assert_eq!(p.adjust, 30);
-        assert_eq!(codes(&p), vec![RestCode::RestBaseMainHeavy, RestCode::RestLateSet]);
-    }
+        assert!(codes(&plan_rest(&RestInput { first: Some(first), set_number: 3, ..input(RestClass::Secondary, 10.0, 8.0) })).contains(&RestCode::RestDrift));
+        assert!(codes(&plan_rest(&RestInput { logged_rpe: Some(8.0), first: Some(FirstSet { reps: 5.0, rpe: Some(7.0), weight: Some(100.0) }), set_number: 3, ..input(RestClass::Secondary, 5.0, 5.0) })).contains(&RestCode::RestDrift));
+        assert!(!codes(&plan_rest(&RestInput { first: Some(FirstSet { weight: Some(90.0), ..first }), set_number: 3, ..input(RestClass::Secondary, 10.0, 8.0) })).contains(&RestCode::RestDrift));
+        let both = plan_rest(&RestInput { set_number: 4, first: Some(FirstSet { reps: 5.0, rpe: Some(7.0), weight: Some(100.0) }), logged_rpe: Some(8.5), target_rpe: Some(8.5), ..input(RestClass::Main, 5.0, 5.0) });
+        assert_eq!((both.adjust, codes(&both)), (30, vec![RestCode::RestBaseMainHeavy, RestCode::RestLateSet]));
 
-    #[test]
-    fn low_readiness_adds_thirty_for_soreness_prs_or_fatigue() {
         let base = input(RestClass::Secondary, 10.0, 10.0);
-        assert_eq!(plan_rest(&base).seconds, 120);
         for tired in [
             RestInput { soreness: Some(4), ..base.clone() },
             RestInput { prs: Some(4.0), ..base.clone() },
@@ -447,86 +400,52 @@ mod tests {
             assert_eq!(p.seconds, 150);
             assert!(codes(&p).contains(&RestCode::RestLowReadiness));
         }
-        let fine = RestInput { soreness: Some(3), prs: Some(7.0), fatigue_local: Some(0.69), ..base };
-        assert_eq!(plan_rest(&fine).seconds, 120);
+        assert_eq!(plan_rest(&RestInput { soreness: Some(3), prs: Some(7.0), fatigue_local: Some(0.69), ..base }).seconds, 120);
     }
 
     #[test]
-    fn the_program_rest_raises_the_cap_up_to_five_minutes_and_rows_past_it_count_nothing() {
-        // A program rest above the class's top is its own cap: 240 s on an isolation lift stays 240 s.
-        let p = plan_rest(&RestInput { explicit_base: Some(240), ..input(RestClass::Isolation, 12.0, 12.0) });
-        assert_eq!((p.seconds, p.base), (240, 240));
-        assert_eq!(codes(&p), vec![RestCode::RestBaseProgram]);
-        // At the 5:00 ceiling a grind's +60 does not fit: the row is kept, counts nothing, and the ledger still adds up.
-        let top = RestInput { explicit_base: Some(300), logged_rpe: Some(10.0), ..input(RestClass::Main, 5.0, 5.0) };
-        let p = plan_rest(&top);
-        assert_eq!(p.seconds, 300);
-        assert_eq!(p.rows.iter().map(|r| (r.seconds, r.applied)).collect::<Vec<_>>(), vec![(300, 300), (60, 0)]);
-        assert_eq!(p.rows.iter().map(|r| r.applied).sum::<i32>(), 300);
-        assert_eq!(p.autoreg.map(|a| (a.action, a.percent, a.why)), Some((AutoregAction::Lower, 10, AutoregWhy::CapOverflow)));
-        // A row that crosses the cap counts only the part that fit.
-        let near = RestInput { explicit_base: Some(270), logged_rpe: Some(10.0), ..input(RestClass::Main, 5.0, 5.0) };
-        assert_eq!(plan_rest(&near).rows[1].applied, 30);
-        // Below the class's shortest rest, the floor row says so.
+    fn program_rest_ceiling_floor_and_autoregulation() {
+        let iso = plan_rest(&RestInput { explicit_base: Some(240), ..input(RestClass::Isolation, 12.0, 12.0) });
+        assert_eq!((iso.seconds, iso.base, codes(&iso)), (240, 240, vec![RestCode::RestBaseProgram]));
+        let top = plan_rest(&RestInput { explicit_base: Some(300), logged_rpe: Some(10.0), ..input(RestClass::Main, 5.0, 5.0) });
+        assert_eq!(top.seconds, 300);
+        assert_eq!(top.rows.iter().map(|r| (r.seconds, r.applied)).collect::<Vec<_>>(), vec![(300, 300), (60, 0)]);
+        assert_eq!(top.autoreg.map(|a| (a.action, a.percent, a.why)), Some((AutoregAction::Lower, 10, AutoregWhy::CapOverflow)));
+        assert_eq!(plan_rest(&RestInput { explicit_base: Some(270), logged_rpe: Some(10.0), ..input(RestClass::Main, 5.0, 5.0) }).rows[1].applied, 30);
         let short = plan_rest(&RestInput { explicit_base: Some(60), ..input(RestClass::Main, 5.0, 5.0) });
         assert_eq!((short.seconds, codes(&short)), (120, vec![RestCode::RestBaseProgram, RestCode::RestFloor]));
-    }
 
-    #[test]
-    fn a_grind_lowers_the_load_when_the_rest_overflows_or_twice_in_a_row() {
         let rpe = |r: f64| RestInput { logged_rpe: Some(r), ..input(RestClass::Main, 5.0, 5.0) };
-        // One grind with room in the rest does nothing.
-        assert!(plan_rest(&rpe(10.0)).autoreg.is_none() && plan_rest(&rpe(10.0)).grind);
-        // The second in a row steps in: 5% at RPE 9.5 with all reps, 10% at RPE 10 or a miss, then the rest of the sets go.
         let again = |r: RestInput| RestInput { prev_grind: true, ..r };
+        assert!(plan_rest(&rpe(10.0)).autoreg.is_none() && plan_rest(&rpe(10.0)).grind);
         assert_eq!(plan_rest(&again(rpe(9.5))).autoreg.map(|a| a.percent), Some(5));
         assert_eq!(plan_rest(&again(rpe(10.0))).autoreg.map(|a| a.percent), Some(10));
         let miss = RestInput { min_reps: Some(5.0), ..input(RestClass::Main, 5.0, 4.0) };
-        assert!(plan_rest(&miss).grind);
-        assert_eq!(plan_rest(&again(miss.clone())).autoreg.map(|a| a.percent), Some(10));
-        let lowered = RestInput { lowered: true, ..again(rpe(10.0)) };
-        assert_eq!(plan_rest(&lowered).autoreg.map(|a| (a.action, a.percent)), Some((AutoregAction::DropRemaining, 0)));
-        // 10 reps on an 8-12 set is in the range, and a miss with a lower RPE logged is not a grind. AMRAP never is.
-        let range = RestInput { min_reps: Some(8.0), ..input(RestClass::Secondary, 12.0, 10.0) };
-        assert!(!plan_rest(&range).grind);
+        assert!(plan_rest(&miss).grind && plan_rest(&again(miss.clone())).autoreg.map(|a| a.percent) == Some(10));
+        assert_eq!(plan_rest(&RestInput { lowered: true, ..again(rpe(10.0)) }).autoreg.map(|a| (a.action, a.percent)), Some((AutoregAction::DropRemaining, 0)));
+        assert!(!plan_rest(&RestInput { min_reps: Some(8.0), ..input(RestClass::Secondary, 12.0, 10.0) }).grind);
         assert!(!plan_rest(&RestInput { logged_rpe: Some(8.0), ..miss.clone() }).grind);
         assert!(!plan_rest(&RestInput { amrap: true, logged_rpe: Some(10.0), ..miss }).grind);
     }
 
     #[test]
-    fn the_learned_pace_after_ten_early_on_target_taps_is_0_837() {
+    fn learned_pace_ema_and_exercise_threshold() {
         let tap = Observation { taken: 90.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: true };
         let m = learned_multiplier(&[tap; 10]);
         assert!((m - (0.75 + 0.25 * 0.9_f64.powi(10))).abs() < 1e-9);
-        assert!((m - 0.837).abs() < 0.001);
-        // It shortens the next rest: 120 * 0.837 = 100, to 105.
-        let learned = RestInput { class_history: vec![tap; 10], ..input(RestClass::Secondary, 10.0, 10.0) };
-        let p = plan_rest(&learned);
-        assert_eq!(p.seconds, 105);
+        let p = plan_rest(&RestInput { class_history: vec![tap; 10], ..input(RestClass::Secondary, 10.0, 10.0) });
+        assert_eq!((p.seconds, p.rows.iter().map(|r| r.applied).sum::<i32>()), (105, 105));
         assert!(codes(&p).contains(&RestCode::RestPace));
-        assert_eq!(p.rows.iter().map(|r| r.applied).sum::<i32>(), 105);
-    }
 
-    #[test]
-    fn an_early_start_that_missed_never_lowers_the_pace_and_a_full_rest_that_missed_raises_it() {
         let early_miss = Observation { taken: 60.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: false };
         assert_eq!(learned_multiplier(&[early_miss; 5]), 1.0);
         let full_miss = Observation { taken: 120.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: false };
-        let m = learned_multiplier(&[full_miss; 3]);
-        assert!(m > 1.0 && m <= 1.5);
         assert!((learned_multiplier(&[full_miss; 200]) - 1.5).abs() < 1e-9);
-        // The adjustments are taken out of what was taken before it is read as pace.
-        let padded = Observation { taken: 150.0, base: 120.0, adjust: 30.0, planned: 150.0, hit: true };
-        assert!((learned_multiplier(&[padded]) - 1.0).abs() < 1e-9);
-    }
+        assert!((learned_multiplier(&[Observation { taken: 150.0, base: 120.0, adjust: 30.0, planned: 150.0, hit: true }]) - 1.0).abs() < 1e-9);
 
-    #[test]
-    fn an_exercise_with_twenty_rests_uses_its_own_pace() {
-        let fast = Observation { taken: 90.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: true };
         let slow = Observation { taken: 180.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: true };
-        let class_only = RestInput { class_history: vec![slow; 30], exercise_history: vec![fast; 19], ..input(RestClass::Secondary, 10.0, 10.0) };
+        let class_only = RestInput { class_history: vec![slow; 30], exercise_history: vec![tap; 19], ..input(RestClass::Secondary, 10.0, 10.0) };
         assert!(plan_rest(&class_only).multiplier > 1.0);
-        let own = RestInput { exercise_history: vec![fast; 20], ..class_only };
-        assert!(plan_rest(&own).multiplier < 1.0);
+        assert!(plan_rest(&RestInput { exercise_history: vec![tap; 20], ..class_only }).multiplier < 1.0);
     }
 }

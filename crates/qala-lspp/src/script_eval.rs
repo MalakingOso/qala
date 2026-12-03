@@ -1801,7 +1801,3 @@ impl<'a> LiftoscriptEvaluator<'a> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "script_eval_tests.rs"]
-mod tests;

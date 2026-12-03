@@ -37,8 +37,8 @@ enum class CtaIcon { None, CircleCheck, Flame, Dumbbell, SportShoe }
 
 data class Cta(val label: String, val to: Destination, val icon: CtaIcon = CtaIcon.None)
 
-/** One layout per stage hero. The two interludes share one. */
-enum class HeroLayout { CheckIn, WarmUp, Lift, Run, Interlude }
+/** One layout per stage hero. */
+enum class HeroLayout { CheckIn, WarmUp, Lift, Run }
 
 /**
  * The big number of a hero: "112.5 lb × 3+" for the lift's top set, "4.0 mi" for a run. [label] sits over it,
@@ -126,6 +126,7 @@ class TodayModel(private val snapshot: EngineSnapshot, val plan: TodayPlan, priv
     val eyebrow: String = headEyebrow(snapshot, plan)
 
     val nextRun: InfoCard = nextRunCard(snapshot)
+
     val readiness: InfoCard = readinessCard(snapshot)
     val week: WeekCard = weekCard(snapshot)
     val weight: InfoCard = weightCard(snapshot)
@@ -153,8 +154,6 @@ val StageId.label: String
         StageId.WARM_UP -> "Warm-up"
         StageId.LIFT -> "Lift"
         StageId.RUN -> "Run"
-        StageId.RECOVER -> "Recover"
-        StageId.WIND_DOWN -> "Wind down"
     }
 
 /** The rail's id for a stage: stable across days, so a preview survives the list changing shape. */
@@ -164,8 +163,6 @@ val StageId.railId: String
         StageId.WARM_UP -> "warm-up"
         StageId.LIFT -> "lift"
         StageId.RUN -> "run"
-        StageId.RECOVER -> "recover"
-        StageId.WIND_DOWN -> "wind-down"
     }
 
 /** Today's stages as the timeline reads them. A done stage carries its time, read at the record's own offset. */
@@ -179,7 +176,6 @@ fun railStages(plan: TodayPlan, use24h: Boolean): List<RailStage> = plan.stages.
             StageState.LATER -> StageDotState.Later
             StageState.SKIPPED -> StageDotState.Skipped
         },
-        interlude = s.passive,
         doneTime = if (s.state == StageState.DONE) s.doneAtMs?.let { formatClock(it, s.doneOffsetMin ?: 0, use24h) } else null,
     )
 }
@@ -197,6 +193,7 @@ fun headEyebrow(snapshot: EngineSnapshot, plan: TodayPlan): String {
         plan.liftDay -> "$day · Lift day"
         plan.noProgram -> "$day · No program yet"
         plan.skipReason != null -> "$day · Rest day, ${reasonWord(plan.skipReason!!)}"
+        plan.hasRun -> "$day · Run day"
         else -> "$day · Rest day"
     }
 }
@@ -259,27 +256,6 @@ fun heroFor(snapshot: EngineSnapshot, plan: TodayPlan, viewing: Int, nowIndex: I
             StageState.SKIPPED -> skipped(stage.id, HeroLayout.Run, kicker)
             else -> runHero(snapshot, plan, kicker, live)
         }
-
-        StageId.RECOVER -> Hero(
-            stage.id, HeroLayout.Interlude, kicker, "Recover",
-            lines = listOf(
-                if (plan.liftDay) "Eat and drink well and keep moving gently. The easy run stays easy if you recover first."
-                else "Rest day. Eat well, drink water and take a walk.",
-            ),
-            cta = Cta("See plan", Destination.Plan),
-            ctaEnabled = live,
-        )
-
-        StageId.WIND_DOWN -> Hero(
-            stage.id, HeroLayout.Interlude, kicker,
-            if (plan.now == null) "Day complete" else "Wind down",
-            lines = listOf(
-                if (plan.now == null) "Nothing left for today. Sleep well."
-                else "Screens down and lights low. The day is complete when its work is done.",
-            ),
-            cta = Cta("See plan", Destination.Plan),
-            ctaEnabled = live,
-        )
     }
     val open = stage.state == StageState.NOW
     // A half-logged workout is waiting (D34): the Warm-up stage counts as done only once a session is saved, so the button
@@ -293,7 +269,7 @@ fun heroFor(snapshot: EngineSnapshot, plan: TodayPlan, viewing: Int, nowIndex: I
     }
     return resumed.copy(
         now = isNow && stage.state != StageState.DONE && stage.state != StageState.SKIPPED,
-        skip = if (isNow && open && !stage.passive && plan.liftDay && snapshot.status == null) Cta("Skip today", Destination.Skip) else null,
+        skip = if (isNow && open && (plan.liftDay || plan.hasRun) && snapshot.status == null) Cta("Skip today", Destination.Skip) else null,
     )
 }
 
@@ -336,7 +312,8 @@ private fun noProgramPointer(plan: TodayPlan, hero: Hero): Hero =
 private fun checkInLine(plan: TodayPlan): String = when {
     plan.skipReason != null -> "Today is off (${reasonWord(plan.skipReason!!)}). Check in, then rest."
     plan.noProgram -> "Two quick questions set your readiness for the day. It takes about a minute."
-    !plan.liftDay -> "Rest day. Check in, then recover."
+    !plan.liftDay && plan.hasRun -> "Run day. Check in to set today's readiness."
+    !plan.liftDay -> "Rest day. Check in, then rest."
     plan.programDay == null -> "Check in to set today's readiness."
     else -> "Check in to set today's loads."
 }
@@ -373,27 +350,30 @@ private fun liftHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, 
 private fun runHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, live: Boolean): Hero {
     val next = snapshot.nextRun
     val unit = snapshot.unit
+    // Looking ahead to the run on a lift day: the button is live and offers to put the run first (DESIGN 6.2).
+    val first = !live && plan.liftDay
+    fun cta(label: String) = Cta(if (first) "Run first instead" else label, Destination.Run, CtaIcon.SportShoe)
     return when {
         next != null && next.date == plan.date -> Hero(
             StageId.RUN, HeroLayout.Run, kicker, next.plan.label,
             figure = HeroFigure("Distance", distanceIn(unit, next.plan.distanceM), distanceUnit(unit)),
             lines = listOf(effortText(next.plan.zone) + "."),
-            cta = Cta("Start run", Destination.Run, CtaIcon.SportShoe),
-            ctaEnabled = live,
+            cta = cta("Start run"),
+            ctaEnabled = live || first,
         )
 
         next != null -> Hero(
             StageId.RUN, HeroLayout.Run, kicker, "No run today",
             lines = listOf("Your next run is ${dayWord(plan.date, next.date)}: ${next.plan.label.lowercase()}, ${distanceIn(unit, next.plan.distanceM)} ${distanceUnit(unit)}."),
-            cta = Cta("Start a run", Destination.Run, CtaIcon.SportShoe),
-            ctaEnabled = live,
+            cta = cta("Start a run"),
+            ctaEnabled = live || first,
         )
 
         else -> Hero(
             StageId.RUN, HeroLayout.Run, kicker, "No run planned",
             lines = listOf("Plan a run and it shows here. You can still start one."),
-            cta = Cta("Start a run", Destination.Run, CtaIcon.SportShoe),
-            ctaEnabled = live,
+            cta = cta("Start a run"),
+            ctaEnabled = live || first,
         )
     }
 }
