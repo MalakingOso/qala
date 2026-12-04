@@ -35,13 +35,14 @@ explains the numbers. Runs feed the same fatigue model as lifting.
 
 ## Status
 
-Web is v1 on sample data: a landing page and the desktop author shell. The web
+Web is v1 on sample data: a landing page and the desktop author shell on the S51 surfaces. The web
 phone shell was deleted on 2026-11-12 (DECISIONS S13); the phone is the native
 Android app.
 
 The Android app is the active work. It has the Rust core, the Room data layer,
-Today with the day rail, check-in, the lifting loop, the Coach screen, run
-recording, the stats screens and a signed release build. Record sync, accounts,
+Today with the film and timeline, check-in, the plan picker with three built-ins, the lifting loop
+(supersets, warm-up cards, exercise swap), the Coach screen, run recording,
+the stats screens and a signed release build. Record sync, accounts,
 the route map and the guided run are not built, and the phone stays offline-first
 on Room. Everything on Android has run on the emulator only.
 
