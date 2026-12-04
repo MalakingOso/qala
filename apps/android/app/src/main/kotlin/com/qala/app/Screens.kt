@@ -71,7 +71,7 @@ fun Screen(
     onPlates: () -> Unit,
     onEditPlates: () -> Unit,
     onPush: (Route) -> Unit,
-    exercise: ExerciseRef = ExerciseRef(""),
+    onFinished: () -> Unit = onBack,
     onExercise: (ExerciseRef) -> Unit = {},
     settingsFocus: SettingsFocus? = null,
     onSettingsFocused: () -> Unit = {},
@@ -97,11 +97,11 @@ fun Screen(
         Route.Workout -> OnSoftWash {
             // A workout picked from Plan's + Workout is on its own day, not today's.
             val open by LocalAppContainer.current.workout.state.collectAsState()
-            WorkoutScreen(open?.takeIf { it.picked }?.day ?: programDay(today), onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = { onPush(Route.SessionComplete) }, onExercise = onExercise)
+            WorkoutScreen(open?.takeIf { it.picked }?.day ?: programDay(today), onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = onFinished, onExercise = onExercise)
         }
         Route.Rest -> OnSoftWash { RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }) }
         Route.Run -> RunRoute(snapshot, onBack)
-        Route.Exercise -> ExerciseScreen(exercise, scroll, onBack)
+        is Route.Exercise -> ExerciseScreen(route.ref, scroll, onBack)
         Route.AllExercises -> AllExercisesScreen(programDay(today), onBack, onWorkout = { onPush(Route.Workout) })
     }
 }

@@ -6,7 +6,6 @@ import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -16,9 +15,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -36,12 +35,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +53,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.qala.app.exercise.ExerciseRef
-import com.qala.app.exercise.ExerciseRefSaver
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
+import androidx.navigation3.ui.NavDisplay
 import com.qala.app.settings.SettingsFocus
 import com.qala.app.workout.Alerts
 import com.qala.app.workout.AppVisibility
@@ -120,34 +123,32 @@ fun QalaApp(animate: Boolean? = null) {
         ThemeMode.System -> isSystemInDarkTheme()
     }
     QalaTheme(dark, if (look.titleFont == TitleFont.Faustina) FaustinaFamily else QalaTestFamily) {
-        var nav by rememberSaveable(stateSaver = Nav.Saver) { mutableStateOf(Nav()) }
+        // The back stack, with Today always at its root. NavDisplay keeps each entry's saved state (scroll, Plan's day) while it is under another.
+        val backStack = rememberNavBackStack(Route.Today)
+        val stack = backStack.map { it as Route }
+        val current = { backStack.map { it as Route } }
         SystemBars()
         val handOver = remember { HandOver() }
         val scope = rememberCoroutineScope()
         // The plate calculator's Edit plates lands on Settings scrolled to the inventory.
         var settingsFocus by remember { mutableStateOf<SettingsFocus?>(null) }
-        // The exercise screen's lift, kept across a rotation; the route itself carries no arguments.
-        var exercise by rememberSaveable(stateSaver = ExerciseRefSaver) { mutableStateOf(ExerciseRef("")) }
         val context = LocalContext.current
-        val latest by rememberUpdatedState(nav)
+        val motion = animate ?: animationsEnabled(context)
         // The one way the user moves the shell. A move across Today goes under the veil, quicker unless it is a push out of Today into a flow;
         // anything else is left to the content transition. Only if the shell is still where it started when the veil is whole: a notification or
         // a rest ending may have moved it meanwhile.
-        val navigate: (Nav) -> Unit = { next ->
-            val from = latest.route
+        val navigate: (List<Route>) -> Unit = { next ->
+            val from = current().top
             when {
-                next == latest || handOver.running -> {}
-                (from == Route.Today) != (next.route == Route.Today) && (animate ?: animationsEnabled(context)) ->
+                next == current() || handOver.running -> {}
+                (from == Route.Today) != (next.top == Route.Today) && motion ->
                     scope.launch {
-                        val half = if (from == Route.Today && next.route.isPushed) HandOver.HalfMs else HandOver.QuickHalfMs
-                        handOver.run(half) { if (latest.route == from) nav = next }
+                        val half = if (from == Route.Today && next.top.isPushed) HandOver.HalfMs else HandOver.QuickHalfMs
+                        handOver.run(half) { if (current().top == from) backStack.replaceWith(next) }
                     }
-                else -> nav = next
+                else -> backStack.replaceWith(next)
             }
         }
-        val back = nav.back()
-        BackHandler(enabled = back != null) { back?.let(navigate) }
-        BackHandler(enabled = handOver.running) {}          // registered after the one above, so it wins: Back does nothing mid-flight
 
         // A run that is recording or waiting on its Summary opens its screen once, when the app comes up with it.
         val runState by container.runRecording.state.collectAsState()
@@ -155,7 +156,7 @@ fun QalaApp(animate: Boolean? = null) {
         LaunchedEffect(runState !is RunState.Idle) {
             if (runState !is RunState.Idle && !runOpened) {
                 runOpened = true
-                if (nav.route != Route.Run) nav = nav.push(Route.Run)
+                if (current().top != Route.Run) backStack.replaceWith(current().push(Route.Run))
             }
         }
 
@@ -167,14 +168,16 @@ fun QalaApp(animate: Boolean? = null) {
                 Route.Workout -> {
                     container.workout.awaitLoaded()
                     val open = container.workout.state.value
-                    nav = when {
-                        open == null -> Nav()
-                        open.rest?.timer?.isUp(container.env.clock.nowMs()) == false -> Nav(Route.Workout).push(Route.Rest)
-                        !open.liftStarted -> Nav().push(Route.WarmUp)
-                        else -> Nav(Route.Workout)
-                    }
+                    backStack.replaceWith(
+                        when {
+                            open == null -> RootStack
+                            open.rest?.timer?.isUp(container.env.clock.nowMs()) == false -> listOf(Route.Today, Route.Workout, Route.Rest)
+                            !open.liftStarted -> listOf(Route.Today, Route.WarmUp)
+                            else -> listOf(Route.Today, Route.Workout)
+                        },
+                    )
                 }
-                Route.Run -> nav = Nav().push(Route.Run)
+                Route.Run -> backStack.replaceWith(listOf(Route.Today, Route.Run))
                 else -> {}
             }
             if (requested != null) container.pendingRoute.value = null
@@ -196,7 +199,8 @@ fun QalaApp(animate: Boolean? = null) {
                     is WorkoutEvent.RestOver -> {
                         alerts.over(alertNow)
                         event.next?.let { container.workout.show(it.exercise, it.set) }
-                        if (latest.route != Route.Workout && latest.route != Route.Run && latest.route != Route.SessionComplete) nav = Nav(Route.Workout)
+                        val at = current().top
+                        if (at != Route.Workout && at != Route.Run && at != Route.SessionComplete) backStack.replaceWith(listOf(Route.Today, Route.Workout))
                     }
                 }
             }
@@ -208,9 +212,9 @@ fun QalaApp(animate: Boolean? = null) {
         val resumeWarmup by container.workout.resumeAtWarmup.collectAsState()
         val today = remember(snapshot, use24h, resume, resumeWarmup) { todayLoad(snapshot, use24h, resume, resumeWarmup) }
         val ui = remember { TodayUiState() }
-        LaunchedEffect(nav.route) { if (nav.route != Route.Today) ui.reset() }
+        LaunchedEffect(stack.top) { if (stack.top != Route.Today) ui.reset() }
 
-        // The shell's one call for the route's screen; each route gets a Box to fill, and the scroll state it owns.
+        // The shell's one call for the route's screen; each entry gets a Box to fill, and the scroll state it owns.
         val screen: @Composable (Route, ScrollState) -> Unit = { route, scroll ->
             Screen(
                 route = route,
@@ -222,16 +226,16 @@ fun QalaApp(animate: Boolean? = null) {
                     when {
                         handOver.running -> {}                  // a second tap during the hand-over is ignored
                         to == Destination.Skip -> (today as? TodayLoad.Ready)?.let { ui.skip.show(it.model.skip) }
-                        else -> navigate(latest.go(to))
+                        else -> navigate(current().go(to))
                     }
                 },
                 // Only the screen the shell is on can go back: one that is still leaving (a Rest that ended itself, in the exit transition) must not pop the workout it left to.
-                onBack = { if (latest.route == route) latest.back()?.let(navigate) },
-                onPlates = { navigate(latest.push(Route.Plates)) },
-                onEditPlates = { settingsFocus = SettingsFocus.Plates; navigate(latest.push(Route.Settings)) },
-                onPush = { navigate(latest.push(it)) },
-                exercise = exercise,
-                onExercise = { exercise = it; navigate(latest.push(Route.Exercise)) },
+                onBack = { if (current().top == route) current().back()?.let(navigate) },
+                onPlates = { navigate(current().push(Route.Plates)) },
+                onEditPlates = { settingsFocus = SettingsFocus.Plates; navigate(current().push(Route.Settings)) },
+                onPush = { navigate(current().push(it)) },
+                onFinished = { navigate(current().finish()) },
+                onExercise = { navigate(current().push(Route.Exercise(it))) },
                 settingsFocus = settingsFocus,
                 onSettingsFocused = { settingsFocus = null },
             )
@@ -239,66 +243,75 @@ fun QalaApp(animate: Boolean? = null) {
         val tabBar: @Composable (Modifier) -> Unit = { modifier ->
             TabBar(
                 items = Route.tabs.map { TabItems.getValue(it) },
-                selectedIndex = Route.tabs.indexOf(nav.route.tab),
-                onSelect = { navigate(latest.selectTab(Route.tabs[it])) },
+                selectedIndex = Route.tabs.indexOf(stack.top.tab),
+                onSelect = { navigate(selectTab(Route.tabs[it])) },
                 modifier = modifier,
             )
         }
 
-        Box(Modifier.fillMaxSize().background(Qala.colors.bg), contentAlignment = Alignment.TopCenter) {
-            FlowBackdrop(visible = { nav.route.onWash })
-            if (nav.route == Route.Today) {
-                // Today is full window: the film runs under the status bar and the tab bar, and the tab bar is dark glass over it.
-                key(nav.route) {
-                    val scroll = rememberScrollState()
-                    Box(Modifier.fillMaxSize().semantics { if (ui.skip.open) hideFromAccessibility() }) {       // the skip sheet is modal: the screen behind it is not reachable
-                        screen(Route.Today, scroll)
-                        tabBar(Modifier.align(Alignment.BottomCenter))
-                    }
+        // One entry's screen. Today is full window: the film runs under the status bar and the tab bar, and the tab bar is dark glass over it.
+        // Every other screen sits in the capped column, with the hand-over's rise and its own bar clearance.
+        val entryContent: @Composable (Route) -> Unit = { route ->
+            if (route == Route.Today) {
+                val scroll = rememberScrollState()
+                Box(Modifier.fillMaxSize().semantics { if (ui.skip.open) hideFromAccessibility() }) {       // the skip sheet is modal: the screen behind it is not reachable
+                    screen(Route.Today, scroll)
+                    tabBar(Modifier.align(Alignment.BottomCenter))
                 }
             } else {
-                Column(
-                    Modifier
-                        .widthIn(max = ContentMaxWidth)
-                        .fillMaxSize()
-                        // The screen's content comes in as the second half of the hand-over runs, rising a little as it does; read in the layer, so a frame of it recomposes nothing.
-                        .graphicsLayer {
-                            val c = HandOverCurve.content(handOver.progress)
-                            alpha = c
-                            translationY = (1f - c) * HandOverRise.toPx()
-                        }
-                        .then(if (nav.route == Route.CheckIn || nav.route == Route.Coach || nav.route == Route.PlanPicker) Modifier.imePadding() else Modifier)      // the note, the coach's composer and the starting weights stay above the keyboard
-                        .semantics { if (ui.skip.open) hideFromAccessibility() },                        // the skip sheet is modal: the screen behind it is not reachable
-                ) {
-                    // The tab bar floats over the screen and paints nothing behind it, so each screen scrolls clear of it by this much: its zone plus the
-                    // navigation inset, and nothing where the lifting flow has no bar (a thumb mid-set should not land on Plan, and the screens want the height)
-                    // or a keyboard is up.
-                    val density = LocalDensity.current
-                    val keyboardUp = WindowInsets.ime.getBottom(density) > 0
-                    val barRoom = TabBarHeight + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-                    val risePx = with(density) { HandOverRise.roundToPx() }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        AnimatedContent(
-                            targetState = nav.route,
-                            transitionSpec = { routeTransition(initialState, targetState, animate ?: animationsEnabled(context), risePx) },
-                            label = "route",
-                        ) { route ->
-                            // Each screen is judged by its own route, so one that is leaving does not jump as the one arriving changes the bar.
-                            CompositionLocalProvider(LocalBarClearance provides if (route.isFocus || (route == Route.Exercise && nav.hidesBar) || keyboardUp) 0.dp else barRoom) {
-                                key(route) {       // each screen keeps its own scroll position
-                                    val scroll = rememberScrollState()
-                                    Box(Modifier.fillMaxSize()) { screen(route, scroll) }
-                                }
+                // Whether this entry has a bar is settled when it arrives, from the entry under it, so one that is leaving does not jump as the stack changes.
+                val noBar = remember(route) { Snapshot.withoutReadObservation { current().let { s -> s.indexOf(route).let { i -> i >= 0 && s.hidesBarAt(i) } } } }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        Modifier
+                            .widthIn(max = ContentMaxWidth)
+                            .fillMaxSize()
+                            // The screen's content comes in as the second half of the hand-over runs, rising a little as it does; read in the layer, so a frame of it recomposes nothing.
+                            .graphicsLayer {
+                                val c = HandOverCurve.content(handOver.progress)
+                                alpha = c
+                                translationY = (1f - c) * HandOverRise.toPx()
                             }
+                            .then(if (route == Route.CheckIn || route == Route.Coach || route == Route.PlanPicker) Modifier.imePadding() else Modifier)      // the note, the coach's composer and the starting weights stay above the keyboard
+                            .semantics { if (ui.skip.open) hideFromAccessibility() },                        // the skip sheet is modal: the screen behind it is not reachable
+                    ) {
+                        // The tab bar floats over the screen and paints nothing behind it, so each screen scrolls clear of it by this much: its zone plus the
+                        // navigation inset, and nothing where the lifting flow has no bar (a thumb mid-set should not land on Plan, and the screens want the height)
+                        // or a keyboard is up.
+                        val density = LocalDensity.current
+                        val keyboardUp = WindowInsets.ime.getBottom(density) > 0
+                        val barRoom = TabBarHeight + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+                        CompositionLocalProvider(LocalBarClearance provides if (noBar || keyboardUp) 0.dp else barRoom) {
+                            val scroll = rememberScrollState()          // saveable, so the entry keeps its scroll position under another and across a rotation
+                            Box(Modifier.weight(1f).fillMaxWidth()) { screen(route, scroll) }
                         }
                     }
                 }
-                if (!nav.hidesBar) {
-                    tabBar(Modifier.align(Alignment.BottomCenter).semantics { if (ui.skip.open) hideFromAccessibility() })
-                }
+            }
+        }
+        val density = LocalDensity.current
+        val risePx = with(density) { HandOverRise.roundToPx() }
+
+        Box(Modifier.fillMaxSize().background(Qala.colors.bg), contentAlignment = Alignment.TopCenter) {
+            FlowBackdrop(visible = { current().top.onWash })
+            NavDisplay(
+                backStack = backStack,
+                modifier = Modifier.fillMaxSize(),
+                onBack = { if (!handOver.running) current().back()?.let(navigate) },
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                transitionSpec = { routeTransition(initialState.route, targetState.route, pop = false, motion, risePx) },
+                popTransitionSpec = { routeTransition(initialState.route, targetState.route, pop = true, motion, risePx) },
+                predictivePopTransitionSpec = { routeTransition(initialState.route, targetState.route, pop = true, motion, risePx) },
+                entryProvider = { key -> NavEntry(key, metadata = mapOf(RouteMeta to key)) { entryContent(it as Route) } },
+            )
+            // Back into Today is the veil's, not the display's: a gesture that slid the screen away would show Today's controls through the wash
+            // (the film is behind the window), so this handler, registered after the display's, takes the gesture and the screen stays put until it commits.
+            BackHandler(enabled = stack.size == 2) { if (!handOver.running) current().back()?.let(navigate) }
+            if (stack.top != Route.Today && !stack.hidesBar) {
+                tabBar(Modifier.align(Alignment.BottomCenter).semantics { if (ui.skip.open) hideFromAccessibility() })
             }
             // Change on Settings' Training status opens the same sheet over Settings.
-            if (nav.route == Route.Today || nav.route == Route.Settings) SkipSheet(ui.skip, Modifier.zIndex(3f))
+            if (stack.top == Route.Today || stack.top == Route.Settings) SkipSheet(ui.skip, Modifier.zIndex(3f))
             HandOverVeil(handOver, Modifier.zIndex(10f))
         }
     }
@@ -310,25 +323,26 @@ private val HandOverRise = 20.dp
 /** `--ease` from the web (DESIGN 7.15), the curve the rest of the app's motion uses. */
 private val Ease = CubicBezierEasing(0.25f, 1f, 0.5f, 1f)
 
-/** How deep a screen sits: a tab is 0, a pushed screen 1, and the ones opened over a pushed screen 2. Only the direction of a move reads it. */
-private val Route.depth: Int
-    get() = when (this) {
-        Route.Rest, Route.AllExercises, Route.Exercise, Route.Plates, Route.SessionComplete -> 2
-        else -> if (isPushed) 1 else 0
-    }
+/** The metadata key under which an entry carries its [Route], so a transition can read the screens it moves between. */
+private const val RouteMeta = "route"
+
+private val Scene<NavKey>.route: Route get() = entries.last().metadata.getValue(RouteMeta) as Route
 
 /**
- * A move between two screens that both sit on the wash, which stays put: only the content moves. A tab to a tab crossfades; a push fades the
- * new screen in as it rises into place over the old one, which clears quickly; Back lets the old one sink away as the one under it comes up.
- * With animations off it is a plain swap.
+ * A move between two screens. Tab to tab crossfades; a push fades the new screen in as it rises into place over the old one, which clears
+ * quickly; Back lets the old one sink away as the one under it comes up. A move into or out of Today is a plain swap: the veil does that work,
+ * since Today's film is a SurfaceView and nothing over it may be an alpha layer. That includes a back gesture into Today: sliding the screen away
+ * showed Today's controls over the bare wash (the film is behind the window, under the wash), so the gesture shows nothing and commits into the
+ * veil. With animations off every move is a swap.
  */
-private fun routeTransition(from: Route, to: Route, motion: Boolean, risePx: Int): ContentTransform {
+private fun routeTransition(from: Route, to: Route, pop: Boolean, motion: Boolean, risePx: Int): ContentTransform {
     // No size transform: both screens fill the same box, and the default one would clip it for nothing.
     fun move(enter: EnterTransition, exit: ExitTransition) = ContentTransform(enter, exit, sizeTransform = null)
     if (!motion) return move(EnterTransition.None, ExitTransition.None)
     return when {
-        from.depth == 0 && to.depth == 0 -> move(fadeIn(tween(220, easing = Ease)), fadeOut(tween(140, easing = Ease)))
-        to.depth >= from.depth ->
+        from == Route.Today || to == Route.Today -> move(EnterTransition.None, ExitTransition.None)
+        from in Route.tabs && to in Route.tabs -> move(fadeIn(tween(220, easing = Ease)), fadeOut(tween(140, easing = Ease)))
+        !pop ->
             move(fadeIn(tween(240, delayMillis = 60, easing = Ease)) + slideInVertically(tween<IntOffset>(300, easing = Ease)) { risePx }, fadeOut(tween(120, easing = Ease)))
         else ->
             move(fadeIn(tween(240, easing = Ease)), fadeOut(tween(180, easing = Ease)) + slideOutVertically(tween<IntOffset>(240, easing = Ease)) { risePx })

@@ -1,42 +1,88 @@
 package com.qala.app
 
-import androidx.compose.runtime.saveable.SaverScope
+import com.qala.app.exercise.ExerciseRef
 import com.qala.app.today.Destination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Nav stack transitions, focus routes, AllExercises/Rest parent tracking, and Saver round-trip. */
+/** The back stack's rules: tabs, push (a screen already on the stack is returned to), Back, and which screens drop the bar. */
 class NavTest {
-    @Test
-    fun routeIdsFocusFlagsAndBackStack() {
-        val all = Route.tabs + Route.History + Route.Settings + Route.Plates + Route.CheckIn + Route.WarmUp + Route.Workout + Route.Rest + Route.Run + Route.AllExercises
-        for (r in all) assertEquals(r, Route.fromId(r.id))
-        assertEquals(Route.Today, Route.fromId("nope"))
-        assertEquals(listOf(Route.WarmUp, Route.Workout, Route.Rest, Route.AllExercises), all.filter { it.isFocus })
+    private val root = RootStack
+    private val lift = Route.Exercise(ExerciseRef("squat"))
 
-        // Tabs back -> Today -> null; pushed screens return to originating tab.
-        assertEquals(Nav(), Nav().selectTab(Route.Body).back())
-        assertNull(Nav().back())
-        assertEquals(Nav(Route.Plan), Nav().selectTab(Route.Plan).go(Destination.History).back())
-        assertEquals(Nav(Route.Plan), Nav().selectTab(Route.Plan).push(Route.History).push(Route.Settings).back())
-        assertEquals(Nav(), Nav().push(Route.Settings).push(Route.Plates).back())
+    @Test
+    fun tabsAndFocusFlags() {
+        val all = Route.tabs + Route.History + Route.Settings + Route.Plates + Route.CheckIn + Route.WarmUp + Route.Workout + Route.Rest + Route.Run + Route.AllExercises
+        assertEquals(listOf(Route.WarmUp, Route.Workout, Route.Rest, Route.AllExercises), all.filter { it.isFocus })
+        assertEquals(root, selectTab(Route.Today))
+        assertEquals(listOf(Route.Today, Route.Body), selectTab(Route.Body))
+        // Tab back -> Today -> null.
+        assertEquals(root, selectTab(Route.Body).back())
+        assertNull(root.back())
+        // A pushed screen counts as Today on the bar, a tab as itself.
+        assertEquals(Route.Today, Route.Settings.tab)
+        assertEquals(Route.Plan, Route.Plan.tab)
     }
 
     @Test
-    fun workoutRestAllExercisesNestingAndSaver() {
-        // Plan -> Workout -> Rest -> AllExercises unwinds cleanly, and jumping to Workout clears Rest+AllExercises.
-        val grid = Nav().selectTab(Route.Plan).push(Route.Workout).push(Route.Rest).push(Route.AllExercises)
-        assertEquals(Nav(Route.Rest, Route.Plan), grid.back())
-        assertEquals(Nav(Route.Workout, Route.Plan), grid.back()!!.back())
-        assertEquals(Nav(Route.Plan), grid.back()!!.back()!!.back())
+    fun pushedScreensGoBackOneAtATime() {
+        assertEquals(selectTab(Route.Plan), selectTab(Route.Plan).go(Destination.History).back())
+        // History, then Settings, then Back lands on History, not on the tab under both.
+        assertEquals(selectTab(Route.Plan) + Route.History, selectTab(Route.Plan).push(Route.History).push(Route.Settings).back())
+        // Settings, then Plates, then Back lands on Settings.
+        assertEquals(root + Route.Settings, root.push(Route.Settings).push(Route.Plates).back())
+        // Plates' Edit plates goes to the Settings already under it.
+        assertEquals(root + Route.Settings, root.push(Route.Settings).push(Route.Plates).push(Route.Settings))
+    }
 
-        val jumped = Nav().push(Route.Workout).push(Route.Rest).push(Route.AllExercises).push(Route.Workout)
-        assertEquals(Nav(Route.Workout, Route.Today), jumped)
-        assertEquals(Nav(), jumped.back())
+    @Test
+    fun theSecondBackKeepsTheParent() {
+        // Workout, then All exercises, then an exercise, then Back twice lands on the workout.
+        val deep = root.push(Route.Workout).push(Route.AllExercises).push(lift)
+        assertEquals(root + Route.Workout + Route.AllExercises, deep.back())
+        assertEquals(root + Route.Workout, deep.back()!!.back())
+        assertEquals(root, deep.back()!!.back()!!.back())
 
-        val saved = with(Nav.Saver) { SaverScope { true }.save(grid)!! }
-        assertEquals(grid, Nav.Saver.restore(saved))
-        assertEquals(Nav(Route.Workout), Nav.Saver.restore(listOf("workout", "today")))
+        // Plan -> Workout -> Rest -> All exercises unwinds one screen at a time.
+        val grid = selectTab(Route.Plan).push(Route.Workout).push(Route.Rest).push(Route.AllExercises)
+        assertEquals(selectTab(Route.Plan) + Route.Workout + Route.Rest, grid.back())
+        assertEquals(selectTab(Route.Plan) + Route.Workout, grid.back()!!.back())
+        assertEquals(selectTab(Route.Plan), grid.back()!!.back()!!.back())
+    }
+
+    @Test
+    fun aScreenAlreadyOnTheStackIsReturnedTo() {
+        // Jumping to the workout from All exercises or Rest drops what was opened over it.
+        assertEquals(root + Route.Workout, root.push(Route.Workout).push(Route.Rest).push(Route.AllExercises).push(Route.Workout))
+        // The Warm-up the workout linked to goes back to it on Start.
+        assertEquals(root + Route.Workout, root.push(Route.Workout).push(Route.WarmUp).push(Route.Workout))
+        // A Warm-up opened from Today is replaced by the workout, so Back goes home.
+        assertEquals(root + Route.Workout, root.push(Route.WarmUp).push(Route.Workout))
+        assertEquals(root + Route.Workout, root.push(Route.WarmUp).push(Route.AllExercises).push(Route.Workout))
+        // The same lift twice does not stack.
+        assertEquals(root + Route.Workout + lift, root.push(Route.Workout).push(lift).push(lift))
+        // A different lift does.
+        val other = Route.Exercise(ExerciseRef("bench"))
+        assertEquals(root + Route.Workout + lift + other, root.push(Route.Workout).push(lift).push(other))
+    }
+
+    @Test
+    fun finishingReplacesTheFlowWithTheSummary() {
+        assertEquals(root + Route.SessionComplete, root.push(Route.Workout).push(Route.Rest).finish())
+        assertEquals(selectTab(Route.Plan) + Route.SessionComplete, selectTab(Route.Plan).push(Route.Workout).push(lift).finish())
+        assertEquals(root, root.push(Route.Workout).finish().back())
+    }
+
+    @Test
+    fun theBarIsDroppedInTheFlowAndOnAnExerciseOpenedFromIt() {
+        assertTrue(root.push(Route.Workout).hidesBar)
+        assertTrue((root + Route.Workout + lift).hidesBar)
+        assertFalse((selectTab(Route.Progress) + lift).hidesBar)
+        assertFalse(root.push(Route.Settings).hidesBar)
+        // An entry is judged by the one under it, so one that is leaving does not change with the stack.
+        assertFalse((root + Route.Workout + lift).hidesBarAt(0))
     }
 }

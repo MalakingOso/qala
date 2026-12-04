@@ -133,6 +133,24 @@ private const val WeekSwipeDp = 48f
 
 private val BodyStyle = QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp)
 
+/**
+ * The week last laid out. Plan comes back from an exercise as a new composition, and a page that starts empty is short, which would clamp the
+ * scroll position it was given back; drawing the same week at once keeps it.
+ */
+private object LastWeek {
+    private var snapshot: EngineSnapshot? = null
+    private var offset = 0
+    private var data: PlanWeekData? = null
+
+    fun of(snapshot: EngineSnapshot, offset: Int): PlanWeekData? = data.takeIf { this.snapshot === snapshot && this.offset == offset }
+
+    fun keep(snapshot: EngineSnapshot, offset: Int, data: PlanWeekData) {
+        this.snapshot = snapshot
+        this.offset = offset
+        this.data = data
+    }
+}
+
 @Composable
 private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: ScrollState, onGo: (Destination) -> Unit, onChangePlan: () -> Unit, onExercise: (ExerciseRef) -> Unit) {
     val container = LocalAppContainer.current
@@ -142,9 +160,9 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
     var nav by rememberSaveable(stateSaver = PlanNavSaver) { mutableStateOf(PlanNav(day = IsoTime.weekdayIndex(snapshot.date))) }
     val bounds = remember(snapshot) { container.planCompute.bounds(input, snapshot.builtAtMs, zone) }
     val shown = nav.within(bounds)
-    val week by produceState<PlanWeekData?>(null, snapshot, shown.offset) {
+    val week by produceState(LastWeek.of(snapshot, shown.offset), snapshot, shown.offset) {
         // Rust and JSON work, off the main thread. The previous week stays on screen until the next one is ready.
-        value = withContext(container.env.work) { container.planCompute.week(input, snapshot.builtAtMs, zone, shown.offset) }
+        value = withContext(container.env.work) { container.planCompute.week(input, snapshot.builtAtMs, zone, shown.offset) }.also { LastWeek.keep(snapshot, shown.offset, it) }
     }
     val data = week
     if (data == null) {

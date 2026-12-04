@@ -1,46 +1,45 @@
 package com.qala.app
 
-import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import com.qala.app.exercise.ExerciseRef
 import com.qala.app.today.Destination
+import kotlinx.serialization.Serializable
 
 /**
  * The places the shell can show. Five are tabs; History, Settings, the plan picker, check-in, the lifting flow (warm-up, workout, rest,
- * all exercises) and the run stub are pushed over a tab. Three screens have a parent of their own: Rest, which sits over
- * Workout, and All exercises and an exercise's own screen, which sit over whichever flow screen opened them. A hand-written two-level model still
- * covers both, and Navigation Compose versus Navigation 3 stays open.
+ * all exercises, an exercise's own screen) and the run stub are pushed over a tab. Each is a key on the shell's back stack (Navigation 3),
+ * so an exercise carries the lift it shows, and the stack, not a pair of fields beside the route, says where Back goes.
  */
-sealed interface Route {
-    val id: String
-
-    data object Today : Route { override val id = "today" }
-    data object Plan : Route { override val id = "plan" }
-    data object Body : Route { override val id = "body" }
-    data object Progress : Route { override val id = "progress" }
-    data object Coach : Route { override val id = "coach" }
-    data object History : Route { override val id = "history" }
-    data object Settings : Route { override val id = "settings" }
-    data object Plates : Route { override val id = "plates" }
-    data object PlanPicker : Route { override val id = "plan-picker" }
-    data object AllExercises : Route { override val id = "allex" }
-    data object Exercise : Route { override val id = "exercise" }
-    data object CheckIn : Route { override val id = "check-in" }
-    data object WarmUp : Route { override val id = "warm-up" }
-    data object Workout : Route { override val id = "workout" }
-    data object Rest : Route { override val id = "rest" }
-    data object Run : Route { override val id = "run" }
-    data object SessionComplete : Route { override val id = "session-complete" }
+@Serializable
+sealed interface Route : NavKey {
+    @Serializable data object Today : Route
+    @Serializable data object Plan : Route
+    @Serializable data object Body : Route
+    @Serializable data object Progress : Route
+    @Serializable data object Coach : Route
+    @Serializable data object History : Route
+    @Serializable data object Settings : Route
+    @Serializable data object Plates : Route
+    @Serializable data object PlanPicker : Route
+    @Serializable data object AllExercises : Route
+    @Serializable data class Exercise(val ref: ExerciseRef) : Route
+    @Serializable data object CheckIn : Route
+    @Serializable data object WarmUp : Route
+    @Serializable data object Workout : Route
+    @Serializable data object Rest : Route
+    @Serializable data object Run : Route
+    @Serializable data object SessionComplete : Route
 
     companion object {
         val tabs: List<Route> = listOf(Today, Plan, Body, Progress, Coach)
-        private val all: List<Route> = tabs + History + Settings + Plates + PlanPicker + CheckIn + WarmUp + Workout + Rest + Run + SessionComplete + AllExercises + Exercise
-
-        fun fromId(id: String): Route = all.firstOrNull { it.id == id } ?: Today
     }
 }
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, Route.Exercise -> true
+        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise -> true
         else -> false
     }
 
@@ -61,51 +60,43 @@ val Route.onWash: Boolean
 /** The tab to highlight: a pushed screen counts as Today, as History and Settings do on the web. */
 val Route.tab: Route get() = if (isPushed) Route.Today else this
 
+/** The back stack when the app opens, and the root every other stack sits on: Today is always its first entry. */
+val RootStack: List<Route> = listOf(Route.Today)
+
 /**
- * Where the user is, the tab a pushed screen returns to, and, for All exercises and for a Warm-up opened from the workout,
- * the flow screen it was opened from (Warm-up, Workout or Rest), which is where its Back goes.
+ * The shell's back stack as plain lists, so the rules are testable without Compose. A tab is [Today] or [Today, tab]; everything else is
+ * pushed over what is showing, and Back drops the last entry.
  */
-data class Nav(val route: Route = Route.Today, val origin: Route = Route.Today, val parent: Route? = null) {
-    fun selectTab(tab: Route) = Nav(tab, Route.Today)
+fun selectTab(tab: Route): List<Route> = if (tab == Route.Today) RootStack else listOf(Route.Today, tab)
 
-    /**
-     * Pushes [screen] over this one. All exercises remembers the screen it was opened over, and so does the Warm-up the workout
-     * links to, so Back returns to the workout; every other screen starts afresh.
-     */
-    fun push(screen: Route): Nav =
-        // The Warm-up the workout linked to goes back to it when it starts the workout, rather than stacking a second one.
-        if (screen == Route.Workout && route == Route.WarmUp && parent == Route.Workout) Nav(Route.Workout, origin)
-        else Nav(
-            screen,
-            if (route.isPushed) origin else route,
-            parent = if (screen == Route.AllExercises || (screen == Route.Exercise && route.isFocus) || (screen == Route.WarmUp && route == Route.Workout)) route else null,
-        )
-
-    /**
-     * The state after Back, or null at the root (Today), where Back leaves the app. Rest goes back to the workout under
-     * it, and All exercises back to the screen it was opened from.
-     */
-    fun back(): Nav? = when {
-        route == Route.Rest -> Nav(Route.Workout, origin)
-        (route == Route.AllExercises || route == Route.Exercise || route == Route.WarmUp) && parent != null -> Nav(parent, origin)
-        route.isPushed -> Nav(origin, Route.Today)
-        route != Route.Today -> Nav(Route.Today, Route.Today)
-        else -> null
-    }
-
-    companion object {
-        val Saver: Saver<Nav, List<String>> = Saver(
-            save = { listOf(it.route.id, it.origin.id, it.parent?.id.orEmpty()) },
-            restore = { Nav(Route.fromId(it[0]), Route.fromId(it[1]), it.getOrNull(2)?.takeIf { id -> id.isNotEmpty() }?.let(Route::fromId)) },
-        )
+/**
+ * Pushes [screen]. One already on the stack is returned to rather than stacked twice (Warm-up from the workout, Start back to it; All exercises
+ * or Rest jumping to the workout; Plates, Edit plates and Settings), and the workout, started from the warm-up or the grid that was opened
+ * before it, replaces them so Back from it goes home and not to a warm-up already done.
+ */
+fun List<Route>.push(screen: Route): List<Route> {
+    val at = indexOf(screen)
+    return when {
+        at >= 0 -> take(at + 1)
+        screen == Route.Workout -> dropLastWhile { it == Route.WarmUp || it == Route.AllExercises } + screen
+        else -> this + screen
     }
 }
+
+/** The stack after Back, or null at the root (Today), where Back leaves the app. */
+fun List<Route>.back(): List<Route>? = if (size > 1) dropLast(1) else null
+
+/**
+ * The stack when a workout is finished: the lifting flow is done with, so the summary replaces it and Back goes to where the workout was
+ * started from. Leaving the workout under the summary would reopen a fresh draft when Back brought it up again.
+ */
+fun List<Route>.finish(): List<Route> = dropLastWhile { it.isFocus || it is Route.Exercise } + Route.SessionComplete
 
 /**
  * Where a Today button leads. The stage stubs are pushed over Today, so Back (or a stub's Mark done) comes home to
  * it; Plan and Body are tabs, and Settings is pushed over whatever tab is showing.
  */
-fun Nav.go(to: Destination): Nav = when (to) {
+fun List<Route>.go(to: Destination): List<Route> = when (to) {
     Destination.CheckIn -> push(Route.CheckIn)
     Destination.WarmUp -> push(Route.WarmUp)
     Destination.Workout -> push(Route.Workout)
@@ -117,5 +108,24 @@ fun Nav.go(to: Destination): Nav = when (to) {
     Destination.Skip -> this          // opens the skip sheet over Today: the shell handles it, nothing navigates
 }
 
-/** Whether the tab bar is dropped: in the lifting flow, and on an exercise's screen opened from it. */
-val Nav.hidesBar: Boolean get() = route.isFocus || (route == Route.Exercise && parent?.isFocus == true)
+/** The screen showing. */
+val List<Route>.top: Route get() = last()
+
+/** Whether the entry at [index] has no tab bar: the lifting flow, and an exercise's screen opened from it. */
+fun List<Route>.hidesBarAt(index: Int): Boolean = this[index].isFocus || (this[index] is Route.Exercise && getOrNull(index - 1)?.isFocus == true)
+
+/** Whether the tab bar is dropped on the screen showing. */
+val List<Route>.hidesBar: Boolean get() = hidesBarAt(lastIndex)
+
+/**
+ * Makes the stack [next]. The entries both share at the bottom stay as they are, so they keep their identity (and their saved state), the stack is
+ * never empty on the way, and the display sees one change.
+ */
+fun NavBackStack<NavKey>.replaceWith(next: List<Route>) {
+    Snapshot.withMutableSnapshot {
+        var keep = 0
+        while (keep < size && keep < next.size && this[keep] == next[keep]) keep++
+        while (size > keep) removeAt(lastIndex)
+        addAll(next.drop(keep))
+    }
+}

@@ -90,6 +90,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.ui:ui")
+    // The shell's back stack and its display (predictive back, per-entry saved state). Needs compileSdk 36+ and minSdk 23+.
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
     // Today's looping film (DECISIONS S48): a muted ExoPlayer on a SurfaceView, shown through ContentFrame. 1.11.1 is the newest stable.
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-ui-compose:1.11.1")

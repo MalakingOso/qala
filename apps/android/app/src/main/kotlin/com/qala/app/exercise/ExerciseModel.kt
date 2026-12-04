@@ -6,8 +6,10 @@ import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.LastSet
 import com.qala.data.program.liftKey
+import kotlinx.serialization.Serializable
 
 /** Which lift the exercise screen shows: a library id on [equipment], null for the exercise's usual one. */
+@Serializable
 data class ExerciseRef(val id: String, val equipment: String? = null)
 
 /** One session's work sets on a lift, in the lifter's unit. [date] is the local day. */
@@ -45,9 +47,3 @@ fun videoSearchUrl(name: String, equipmentName: String?): String {
     val query = listOfNotNull(name, equipmentName, "exercise form").joinToString(" ")
     return "https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8")
 }
-
-/** Keeps an [ExerciseRef] across a rotation. */
-val ExerciseRefSaver = androidx.compose.runtime.saveable.listSaver<ExerciseRef, String>(
-    save = { listOf(it.id, it.equipment.orEmpty()) },
-    restore = { ExerciseRef(it[0], it[1].ifEmpty { null }) },
-)
