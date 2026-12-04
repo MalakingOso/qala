@@ -71,9 +71,7 @@ import com.qala.data.plan.PlanWeekData
 import com.qala.design.ChoiceChip
 import com.qala.design.DayTabItem
 import com.qala.design.GlassButton
-import com.qala.design.Group
 import com.qala.design.GroupLabel
-import com.qala.design.GroupRow
 import com.qala.design.IconTile
 import com.qala.design.LinkButton
 import com.qala.design.PrimaryButton
@@ -237,14 +235,6 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
         if (showWeek) {
             DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise)
             model.addDate?.let { date -> AddToDayButtons(date == snapshot.date, data.dayCount, onSheet = { addSheet = it }, onGo = onGo) }
-            Group(model.summary.title) {
-                GroupRow(last = true) {
-                    Column {
-                        QalaText(model.summary.holds, style = QalaType.bodyStrong, color = c.fg)
-                        QalaText(model.summary.went, Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
-                    }
-                }
-            }
         }
     }
     model.addDate?.let { date -> AddToDaySheets(addSheet, date, snapshot.date, data.dayCount, data.unit, onClose = { addSheet = AddSheet.None }, onGo = onGo) }

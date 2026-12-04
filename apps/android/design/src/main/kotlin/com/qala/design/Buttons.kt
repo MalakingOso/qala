@@ -2,14 +2,18 @@ package com.qala.design
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -73,6 +77,41 @@ fun PrimaryButton(
         CompositionLocalProvider(LocalContentColor provides c.onAccent) {
             if (icon != null) QalaIcon(icon, null, size = if (large) 22.dp else 20.dp)
             QalaText(text, style = if (large) QalaType.buttonLarge else QalaType.button, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The add action: ink fill with an ember dot carrying an ink plus, then the [icon] and [text]. It stands out on the cream sheet without
+ * spending the screen's one ember fill. Ink is the foreground colour, so it turns light on the dark theme.
+ */
+@Composable
+fun InkButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Qala.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        modifier = modifier
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+            .pressed(pressed)
+            .beamerSurface(
+                fill = c.fg,
+                border = Color.Transparent,
+                radius = QalaTokens.radius,
+                shadow = if (pressed) null else QalaShadow(2.dp, 4.dp, Color(0xFF4A4A4A), 0.dp, Color.Transparent),
+                borderWidth = 0.dp,
+            )
+            .defaultMinSize(minHeight = 60.dp)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides c.bg) {
+            Box(Modifier.size(26.dp).background(Wash.Ember, CircleShape), contentAlignment = Alignment.Center) {
+                QalaIcon(QalaIcons.Plus, null, size = 16.dp, tint = Wash.EmberInk)
+            }
+            QalaIcon(icon, null, size = 20.dp)
+            QalaText(text, style = QalaType.button, maxLines = 1)
         }
     }
 }

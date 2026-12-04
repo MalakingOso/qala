@@ -175,9 +175,6 @@ class DayCard(
     val footnote: String? = null,
 )
 
-/** The week in two lines: what it holds and how it went. */
-class WeekSummary(val title: String, val holds: String, val went: String)
-
 class PlanModel(
     val data: PlanWeekData,
     val nav: PlanNav,
@@ -207,8 +204,6 @@ class PlanModel(
     val tabs: List<DayTab> = data.days.mapIndexed { i, d -> tab(d, selected = i == selectedDay) }
 
     val card: DayCard = card(data.days[selectedDay])
-
-    val summary: WeekSummary = summary()
 
     // ---- tabs ----
 
@@ -433,29 +428,6 @@ class PlanModel(
         exerciseId = e.exerciseId,
         equipment = e.equipment,
     )
-
-    // ---- the week ----
-
-    private fun summary(): WeekSummary {
-        val days = data.days
-        val lifts = days.count { it.day.kind == DayKind.LIFT }
-        val runs = days.count { it.run?.off == false }
-        val states = days.map { it to state(it) }
-        // A skipped day only counts when it would have trained: a vacation over a whole week is not seven shifts.
-        val off = states.filter { (d, s) -> s == TabState.Skipped && (d.training || d.run != null) }
-        val shifted = off.count { (d, _) -> d.status?.shifts == true }
-        val parts = listOfNotNull(
-            states.count { it.second == TabState.Done }.takeIf { it > 0 }?.let { "$it done" },
-            (off.size - shifted).takeIf { it > 0 }?.let { "$it skipped" },
-            shifted.takeIf { it > 0 }?.let { "$it shifted" },
-            states.count { it.second == TabState.NotLogged }.takeIf { it > 0 }?.let { "$it not logged" },
-        )
-        return WeekSummary(
-            title = week.label,
-            holds = "${plural(lifts, "lift")} · ${plural(runs, "run")}",
-            went = parts.joinToString(" · ").ifEmpty { "Nothing logged yet" },
-        )
-    }
 }
 
 /** "This week", "Next week", "Last week", "In 3 weeks", "3 weeks ago". */

@@ -32,14 +32,15 @@ import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
 import com.qala.data.model.WeightUnit
 import com.qala.data.repo.NewRun
+import com.qala.design.InkButton
 import com.qala.design.LocalBarClearance
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
+import com.qala.design.QalaIcons
 import com.qala.design.QalaSheet
 import com.qala.design.QalaText
 import com.qala.design.QalaTextField
 import com.qala.design.QalaType
-import com.qala.design.SecondaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,9 +62,9 @@ enum class AddSheet { None, Workout, Run }
  */
 @Composable
 fun AddToDayButtons(isToday: Boolean, dayCount: Int, onSheet: (AddSheet) -> Unit, onGo: (Destination) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (dayCount > 0) SecondaryButton("+ Workout", { onSheet(AddSheet.Workout) }, Modifier.weight(1f))
-        SecondaryButton("+ Run", { if (isToday) onGo(Destination.Run) else onSheet(AddSheet.Run) }, Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (dayCount > 0) InkButton("Workout", QalaIcons.Dumbbell, { onSheet(AddSheet.Workout) }, Modifier.weight(1f))
+        InkButton("Run", QalaIcons.SportShoe, { if (isToday) onGo(Destination.Run) else onSheet(AddSheet.Run) }, Modifier.weight(1f))
     }
 }
 
