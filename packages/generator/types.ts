@@ -313,9 +313,10 @@ export interface BlockDef {
   reasonCodes: string[];
 }
 
-// Typed run plan entries. Shape mirrors the runPlans doc schema in docs/PLAN.md 7;
+// Typed run plan entries. Shape mirrors the runPlans doc schema in docs/PLAN.md 7 & 16c;
 // runs are never liftoscript (docs/PLAN.md 3, Run plan representation).
 export type RunWorkoutType =
+  | "walkRun"
   | "easy"
   | "long"
   | "tempo"
@@ -324,11 +325,19 @@ export type RunWorkoutType =
   | "recovery"
   | "race";
 
+export type StepIntensity =
+  | "conversational"
+  | "easy"
+  | "steady"
+  | "threshold"
+  | "interval";
+
 export interface RunStep {
-  kind: "warmup" | "work" | "recover" | "cooldown";
+  kind: "warmup" | "work" | "walk" | "recover" | "cooldown";
   distanceM?: number;
   seconds?: number;
   paceZone?: string;
+  intensity?: StepIntensity;
   repeat?: number;
 }
 
@@ -338,7 +347,12 @@ export interface RunWorkout {
   targetMin: number;
   targetKm: number;
   hard: boolean;
+  fueling?: string;
 }
+
+export type WeekAdvanceRule =
+  | { when: "completed"; requiredRuns: number }
+  | { when: "continuousRun"; seconds: number; requiredRuns: number };
 
 export interface RunPlanDay {
   dayOfWeek: number; // 0 Sunday .. 6 Saturday
@@ -349,6 +363,7 @@ export interface RunPlanWeek {
   week: number;
   downWeek: boolean;
   taperWeek: boolean;
+  advance?: WeekAdvanceRule;
   days: RunPlanDay[];
 }
 

@@ -185,8 +185,11 @@ class PlanModel(
 ) {
     private val today = data.today
 
-    /** The program and its rotation. The web's block name and "week 3 of 6" have no source here: a program is a rotation of days, not a block of weeks. */
-    val eyebrow: String = data.programName?.let { "$it · ${data.dayCount}-day rotation" } ?: "No program yet"
+    /** The program and its rotation, plus any active structured run plan and its week. */
+    val eyebrow: String = listOfNotNull(
+        data.programName?.let { "$it · ${data.dayCount}-day rotation" },
+        data.runPlanName?.let { name -> listOfNotNull(name, data.runPlanWeekLabel).joinToString(" · ") },
+    ).joinToString("  /  ").ifEmpty { "No program yet" }
 
     val week: WeekBar = WeekBar(
         label = weekLabel(data.offset),
@@ -368,13 +371,34 @@ class PlanModel(
 
     private fun runCard(d: PlanDay, state: TabState, isToday: Boolean): DayCard {
         val run = d.run!!
+        val p = run.plan
+        val size = if (p.isWalkRun && p.targetSec != null) {
+            "${(p.targetSec!! / 60).coerceAtLeast(1)} min"
+        } else {
+            val dist = "${distanceIn(data.unit, p.distanceM)} ${distanceUnit(data.unit)}"
+            val mins = p.targetSec?.takeIf { it > 0 }?.let { " (~${it / 60} min)" }.orEmpty()
+            "$dist$mins"
+        }
+        val effort = if (p.isWalkRun) "conversational" else effortText(p.zone).lowercase()
+        val weekBadge = p.planWeek?.let { w ->
+            val tot = p.totalWeeks?.let { " of $it" }.orEmpty()
+            listOfNotNull("Week $w$tot", p.weekNote).joinToString(" · ")
+        }
+        val lines = listOfNotNull(
+            p.summary,
+            p.fueling,
+            p.hybridNote,
+        )
         return DayCard(
             eyebrow = eyebrow(d, state),
-            title = run.plan.label,
-            subtitle = "${distanceIn(data.unit, run.plan.distanceM)} ${distanceUnit(data.unit)} · ${effortText(run.plan.zone).lowercase()}",
+            title = p.label,
+            subtitle = "$size · $effort",
+            detail = weekBadge,
+            lines = lines,
             cta = runOnlyCta(d, isToday),
             secondary = if (run.logged) SeeWhatYouDid else null,
             hero = isToday,
+            footnote = p.paceCaveat,
         )
     }
 
@@ -413,8 +437,11 @@ class PlanModel(
     private fun runRow(run: RunPlanDay, logged: Boolean) = RunRow(
         title = run.label,
         line = listOfNotNull(
-            "${distanceIn(data.unit, run.distanceM)} ${distanceUnit(data.unit)}",
-            effortText(run.zone).lowercase(),
+            if (run.isWalkRun && run.targetSec != null) "${(run.targetSec!! / 60).coerceAtLeast(1)} min"
+            else "${distanceIn(data.unit, run.distanceM)} ${distanceUnit(data.unit)}",
+            if (run.isWalkRun) "conversational" else effortText(run.zone).lowercase(),
+            run.summary,
+            run.hybridNote,
             if (logged) "done" else null,
         ).joinToString(" · "),
     )

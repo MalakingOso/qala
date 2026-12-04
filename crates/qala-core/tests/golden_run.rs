@@ -492,6 +492,7 @@ fn workout_in(v: &Value) -> RunWorkout {
             kind: match text(s, "kind") {
                 "warmup" => WorkoutStepKind::Warmup,
                 "work" => WorkoutStepKind::Work,
+                "walk" => WorkoutStepKind::Walk,
                 "recover" => WorkoutStepKind::Recover,
                 "cooldown" => WorkoutStepKind::Cooldown,
                 other => panic!("unknown step kind {other}"),
@@ -503,6 +504,7 @@ fn workout_in(v: &Value) -> RunWorkout {
             pace_hi_mps: opt_num(s, "paceHiMps"),
             hr_zone: opt_num(s, "hrZone"),
             repeat: opt_num(s, "repeat"),
+            intensity: None,
         })
         .collect();
     RunWorkout { steps }

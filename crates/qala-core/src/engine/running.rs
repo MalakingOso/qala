@@ -10,9 +10,10 @@
 // `!(x > 0.0)` in the run-load helpers is the NaN-aware form the TS uses; see `run/mod.rs`.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use super::state::{BestEffort, GradeSegment, SrpeRtssPair};
+use super::state::{BestEffort, GradeSegment, RunLog, SrpeRtssPair};
 use crate::js::js_max;
-use crate::time::{parse_iso, TimeError};
+use crate::time::{parse_iso, TimeError, MS_PER_DAY};
+use serde::{Deserialize, Serialize};
 
 /// Minetti 2002 energy-cost polynomial, `grade` as a fraction.
 pub fn minetti_cost(grade: f64) -> f64 {
@@ -276,6 +277,145 @@ pub fn srpe_load_ratio(pairs: &[SrpeRtssPair]) -> f64 {
         }
     }
     SRPE_PER_100_RTSS_PRIOR
+}
+
+// ---- Running growth flags with explicit no-baseline behaviour (PLAN 16c #1, RESEARCH 6) ----
+
+/// Threshold for the single-run distance jump heuristic (1.10x longest run in 30 d, Frandsen 2025).
+pub const LONG_RUN_SPIKE_RATIO: f64 = 1.10;
+
+/// Threshold for the two-week volume jump heuristic (> 30% over prior 14 d, Nielsen 2014).
+pub const TWO_WEEK_VOLUME_JUMP_PCT: f64 = 0.30;
+
+/// Outcome of one running-load heuristic rule. Cold starters with no history always get
+/// `NoBaseline`, never a false violation against zero.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RunningFlagStatus {
+    NoBaseline {
+        reason: String,
+    },
+    Ok {
+        value: f64,
+        threshold: f64,
+    },
+    Flagged {
+        value: f64,
+        threshold: f64,
+        prior_injury_weighted: bool,
+        heuristic_note: String,
+    },
+}
+
+/// Both running-load heuristics evaluated together. `is_heuristic` is always true so UI copy
+/// never presents these rules as clinical findings (Frandsen 2025).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningFlags {
+    pub long_run_spike: RunningFlagStatus,
+    pub two_week_volume_jump: RunningFlagStatus,
+    pub is_heuristic: bool,
+}
+
+/// Evaluates the 1.10x single-run spike and 30% two-week volume jump rules against `runs` as of
+/// `now_iso` for a planned or completed `candidate_distance_m`.
+pub fn evaluate_running_flags(
+    runs: &[RunLog],
+    candidate_distance_m: f64,
+    now_iso: &str,
+    prior_running_injury: bool,
+) -> Result<RunningFlags, TimeError> {
+    let now_ms = parse_iso(now_iso)?;
+    let cutoff_30d = now_ms - 30 * MS_PER_DAY;
+    let cutoff_14d = now_ms - 14 * MS_PER_DAY;
+    let cutoff_28d = now_ms - 28 * MS_PER_DAY;
+
+    let mut max_30d: f64 = 0.0;
+    let mut recent_14d: f64 = 0.0;
+    let mut prior_14d: f64 = 0.0;
+
+    for r in runs {
+        if !(r.distance_m > 0.0) {
+            continue;
+        }
+        let Ok(ms) = parse_iso(&r.date) else {
+            continue;
+        };
+        if ms > now_ms {
+            continue;
+        }
+        if ms >= cutoff_30d && r.distance_m > max_30d {
+            max_30d = r.distance_m;
+        }
+        if ms >= cutoff_14d {
+            recent_14d += r.distance_m;
+        } else if ms >= cutoff_28d {
+            prior_14d += r.distance_m;
+        }
+    }
+
+    let long_run_spike = if !(max_30d > 0.0) || !(candidate_distance_m > 0.0) {
+        RunningFlagStatus::NoBaseline {
+            reason: "No 30-day running distance baseline yet.".to_string(),
+        }
+    } else {
+        let ratio = candidate_distance_m / max_30d;
+        if ratio > LONG_RUN_SPIKE_RATIO {
+            let note = if prior_running_injury {
+                "Heuristic check (weighted for prior running injury): this run is more than 10% longer than your longest run in the last 30 days."
+            } else {
+                "Heuristic check: this run is more than 10% longer than your longest run in the last 30 days."
+            };
+            RunningFlagStatus::Flagged {
+                value: ratio,
+                threshold: LONG_RUN_SPIKE_RATIO,
+                prior_injury_weighted: prior_running_injury,
+                heuristic_note: note.to_string(),
+            }
+        } else {
+            RunningFlagStatus::Ok {
+                value: ratio,
+                threshold: LONG_RUN_SPIKE_RATIO,
+            }
+        }
+    };
+
+    let two_week_volume_jump = if !(prior_14d > 0.0) {
+        RunningFlagStatus::NoBaseline {
+            reason: "Needs two prior weeks of running volume for a baseline.".to_string(),
+        }
+    } else {
+        let add = if candidate_distance_m > 0.0 {
+            candidate_distance_m
+        } else {
+            0.0
+        };
+        let pct_change = (recent_14d + add - prior_14d) / prior_14d;
+        if pct_change > TWO_WEEK_VOLUME_JUMP_PCT {
+            let note = if prior_running_injury {
+                "Heuristic check (weighted for prior running injury): two-week distance is up more than 30% over the prior two weeks."
+            } else {
+                "Heuristic check: two-week distance is up more than 30% over the prior two weeks."
+            };
+            RunningFlagStatus::Flagged {
+                value: pct_change,
+                threshold: TWO_WEEK_VOLUME_JUMP_PCT,
+                prior_injury_weighted: prior_running_injury,
+                heuristic_note: note.to_string(),
+            }
+        } else {
+            RunningFlagStatus::Ok {
+                value: pct_change,
+                threshold: TWO_WEEK_VOLUME_JUMP_PCT,
+            }
+        }
+    };
+
+    Ok(RunningFlags {
+        long_run_spike,
+        two_week_volume_jump,
+        is_heuristic: true,
+    })
 }
 
 #[cfg(test)]

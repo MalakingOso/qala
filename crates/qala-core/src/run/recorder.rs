@@ -173,6 +173,8 @@ pub struct Recorder {
     guided_events: Vec<GuidedEvent>,
     /// The causal moving clock at the last accepted point.
     last_clock: f64,
+    /// When set, the recorder is advancing on an indoor/treadmill timer with no GPS fixes.
+    indoor_elapsed: Option<f64>,
     finished: bool,
 }
 
@@ -198,6 +200,7 @@ impl Recorder {
             splits: cfg.splits,
             guided_events: Vec::new(),
             last_clock: 0.0,
+            indoor_elapsed: None,
             finished: false,
         })
     }
@@ -248,16 +251,53 @@ impl Recorder {
         Ok(())
     }
 
+    /// Advances an indoor/treadmill run on a monotonic timer (`elapsed_sec` moving seconds,
+    /// excluding manual pauses) with no GPS fixes. Runs the guided step machine and periodic time
+    /// cues so indoor walk-run and race workouts behave identically to outdoor ones.
+    pub fn tick(&mut self, elapsed_sec: f64) -> Result<PushResult, RunError> {
+        if self.finished {
+            return Err(RunError::Finished);
+        }
+        if !elapsed_sec.is_finite() || elapsed_sec < 0.0 {
+            return Err(RunError::InvalidOption(
+                "elapsed_sec must be finite and non-negative".into(),
+            ));
+        }
+        let mut events = Vec::new();
+        self.last_clock = self.last_clock.max(elapsed_sec);
+        self.indoor_elapsed = Some(self.last_clock);
+        if let Some(guided) = self.guided.as_mut() {
+            for e in guided.update(None, 0.0, self.last_clock) {
+                self.guided_events.push(e);
+                events.push(RunEvent::Guided(e));
+            }
+        }
+        for c in self.cues.update(0.0, self.last_clock) {
+            events.push(RunEvent::Cue(c));
+        }
+        Ok(PushResult {
+            events,
+            live: self.live(),
+        })
+    }
+
     /// Ends the current guided step by hand (a step with no distance or time, or a skip). Uses
     /// the last point's distance and the causal clock, never wall time. Before the first accepted
-    /// fix, with no workout, or after the workout is complete, it does nothing.
+    /// fix (or first indoor tick), with no workout, or after the workout is complete, it does
+    /// nothing.
     pub fn advance(&mut self) -> Result<PushResult, RunError> {
         if self.finished {
             return Err(RunError::Finished);
         }
         let mut events = Vec::new();
-        if let (Some(guided), Some(last)) = (self.guided.as_mut(), self.filter.points().last()) {
-            for e in guided.advance(last.dist_m, self.last_clock) {
+        let dist_m = self
+            .filter
+            .points()
+            .last()
+            .map(|p| p.dist_m)
+            .or_else(|| self.indoor_elapsed.map(|_| 0.0));
+        if let (Some(guided), Some(d)) = (self.guided.as_mut(), dist_m) {
+            for e in guided.advance(d, self.last_clock) {
                 self.guided_events.push(e);
                 events.push(RunEvent::Guided(e));
             }
@@ -268,10 +308,29 @@ impl Recorder {
         })
     }
 
-    /// The live numbers as of the last accepted fix.
+    /// The live numbers as of the last accepted fix (or last indoor tick).
     pub fn live(&self) -> Live {
         let points = self.filter.points();
         let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            if let Some(t) = self.indoor_elapsed {
+                let step = self.guided.as_ref().and_then(|g| {
+                    let step = *g.current_step()?;
+                    let remaining = g.remaining(0.0, t)?;
+                    Some(LiveStep { step, remaining })
+                });
+                return Live {
+                    points: 0,
+                    dist_m: 0.0,
+                    moving_sec: t,
+                    elapsed_sec: t,
+                    current: None,
+                    cue: None,
+                    avg: None,
+                    paused: false,
+                    step,
+                    workout_complete: self.guided.as_ref().is_some_and(GuidedRun::complete),
+                };
+            }
             return Live {
                 points: 0,
                 dist_m: 0.0,
@@ -308,6 +367,22 @@ impl Recorder {
     /// the same result; pushing after it is an error.
     pub fn finish(&mut self) -> Result<ProcessedRun, RunError> {
         self.finished = true;
+        if self.filter.points().is_empty() {
+            if let Some(t) = self.indoor_elapsed {
+                return Ok(ProcessedRun {
+                    distance_m: 0.0,
+                    moving_sec: t,
+                    elapsed_sec: t,
+                    avg_speed_mps: 0.0,
+                    current_speed_mps: None,
+                    cue_speed_mps: None,
+                    splits: Vec::new(),
+                    paused: Vec::new(),
+                    points: Vec::new(),
+                    guided_events: self.guided_events.clone(),
+                });
+            }
+        }
         Ok(summarize(
             self.filter.points().to_vec(),
             self.guided_events.clone(),
@@ -376,7 +451,7 @@ mod tests {
     fn periodic_cues_do_not_change_process_run() {
         let step = |kind, seconds| WorkoutStep {
             kind, distance_m: None, seconds, target_mps: None,
-            pace_lo_mps: None, pace_hi_mps: None, hr_zone: None, repeat: None,
+            pace_lo_mps: None, pace_hi_mps: None, hr_zone: None, repeat: None, intensity: None,
         };
         let workout = RunWorkout { steps: vec![step(WorkoutStepKind::Warmup, Some(20.0)), step(WorkoutStepKind::Cooldown, None)] };
         let cfg = RecorderConfig {
@@ -392,5 +467,47 @@ mod tests {
             rec.push_fix(f).unwrap().events.iter().filter(|e| matches!(e, RunEvent::Cue(_))).count()
         }).sum();
         assert_eq!(cues, 5);
+    }
+
+    #[test]
+    fn indoor_tick_drives_walk_run_without_gps_fixes() {
+        use crate::run::StepIntensity;
+        let step = |kind, seconds| WorkoutStep {
+            kind,
+            distance_m: None,
+            seconds: Some(seconds),
+            target_mps: None,
+            pace_lo_mps: None,
+            pace_hi_mps: None,
+            hr_zone: None,
+            repeat: None,
+            intensity: Some(StepIntensity::Conversational),
+        };
+        let workout = RunWorkout {
+            steps: vec![
+                step(WorkoutStepKind::Warmup, 10.0),
+                step(WorkoutStepKind::Work, 10.0),
+                step(WorkoutStepKind::Walk, 10.0),
+            ],
+        };
+        let mut rec = Recorder::new(&RecorderConfig {
+            workout: Some(workout),
+            ..Default::default()
+        })
+        .unwrap();
+        let r0 = rec.tick(0.0).unwrap();
+        assert_eq!(r0.live.step.unwrap().step.step.kind, WorkoutStepKind::Warmup);
+        let r1 = rec.tick(10.0).unwrap();
+        assert_eq!(r1.live.step.unwrap().step.step.kind, WorkoutStepKind::Work);
+        let r2 = rec.tick(20.0).unwrap();
+        assert_eq!(r2.live.step.unwrap().step.step.kind, WorkoutStepKind::Walk);
+        let r3 = rec.tick(30.0).unwrap();
+        assert!(r3.live.workout_complete);
+        let done = rec.finish().unwrap();
+        assert_eq!(done.moving_sec, 30.0);
+        assert_eq!(done.elapsed_sec, 30.0);
+        assert_eq!(done.distance_m, 0.0);
+        assert!(done.points.is_empty());
+        assert!(done.guided_events.iter().any(|e| matches!(e, GuidedEvent::WorkoutComplete)));
     }
 }

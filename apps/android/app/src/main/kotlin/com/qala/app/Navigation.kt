@@ -23,6 +23,7 @@ sealed interface Route : NavKey {
     @Serializable data object Settings : Route
     @Serializable data object Plates : Route
     @Serializable data object PlanPicker : Route
+    @Serializable data object RunPlanPicker : Route
     @Serializable data object AllExercises : Route
     @Serializable data class Exercise(val ref: ExerciseRef) : Route
     @Serializable data object CheckIn : Route
@@ -39,7 +40,7 @@ sealed interface Route : NavKey {
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise -> true
+        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise -> true
         else -> false
     }
 
@@ -102,6 +103,7 @@ fun List<Route>.go(to: Destination): List<Route> = when (to) {
     Destination.Workout -> push(Route.Workout)
     Destination.Run -> push(Route.Run)
     Destination.Plan -> selectTab(Route.Plan)
+    Destination.RunPlanPicker -> push(Route.RunPlanPicker)
     Destination.Body -> selectTab(Route.Body)
     Destination.Settings -> push(Route.Settings)
     Destination.History -> push(Route.History)

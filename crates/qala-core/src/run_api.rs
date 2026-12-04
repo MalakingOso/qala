@@ -26,13 +26,21 @@
 //! non-finite fix, this boundary rejects it (docs/rust-core.md 3).
 
 use crate::api::{parse_request, respond, ApiError, ApiResult};
+use crate::availability::{Availability, DaySkip};
+use crate::engine::running::evaluate_running_flags;
+use crate::engine::state::RunLog;
 use crate::run::autopause::AutoPauseOptions;
 use crate::run::cues::CueConfig;
 use crate::run::filter::FilterOptions;
 use crate::run::guided::GuidedOptions;
+use crate::run::plan::{
+    evaluate_run_plan as eval_plan, generate_run_plan as gen_plan, GenerateRunPlanRequest,
+    RunPlanLogEntry, RunPlanOutcome, StructuredRunPlan,
+};
 use crate::run::splits::{valid_split_m, SplitOptions};
 use crate::run::{process_run as run_batch, Fix, Recorder, RecorderConfig, RunError, RunWorkout};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -230,6 +238,90 @@ pub fn recorder_advance(rec: &mut Recorder) -> ApiResult {
 /// Close the run: the batch `ProcessedRun` over everything pushed. Pushing afterwards is an error.
 pub fn recorder_finish(rec: &mut Recorder) -> ApiResult {
     respond(&rec.finish().map_err(run_err)?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TickReq {
+    elapsed_sec: f64,
+}
+
+/// Advance an indoor/treadmill recorder by elapsed moving seconds (`{v, elapsedSec}`) -> `{events, live}`.
+pub fn recorder_tick(rec: &mut Recorder, request: &str) -> ApiResult {
+    let r: TickReq = parse_request(request)?;
+    finite("elapsedSec", Some(r.elapsed_sec))?;
+    respond(&rec.tick(r.elapsed_sec).map_err(run_err)?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GenerateRunPlanEnvelope {
+    request: GenerateRunPlanRequest,
+}
+
+/// `{v, request}` -> `GenerateRunPlanResult` (`Generated` or `Refused`).
+pub fn generate_run_plan(request: &str) -> ApiResult {
+    let r: GenerateRunPlanEnvelope = parse_request(request)?;
+    let out = gen_plan(&r.request).map_err(|e| ApiError::Evaluation(e.to_string()))?;
+    respond(&out)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EvaluateRunPlanReq {
+    plan: StructuredRunPlan,
+    #[serde(default)]
+    runs: Vec<RunPlanLogEntry>,
+    #[serde(default)]
+    skips: Vec<DaySkip>,
+    #[serde(default)]
+    availability: Availability,
+    #[serde(default)]
+    outcomes: BTreeMap<String, RunPlanOutcome>,
+    today: String,
+    #[serde(default)]
+    week_offset: i32,
+}
+
+/// `{v, plan, runs?, skips?, availability?, outcomes?, today, weekOffset?}` -> `RunPlanStatus`.
+pub fn evaluate_run_plan(request: &str) -> ApiResult {
+    let r: EvaluateRunPlanReq = parse_request(request)?;
+    let out = eval_plan(
+        &r.plan,
+        &r.runs,
+        &r.skips,
+        &r.availability,
+        &r.outcomes,
+        &r.today,
+        r.week_offset,
+    )
+    .map_err(|e| ApiError::Evaluation(e.to_string()))?;
+    respond(&out)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunningFlagsReq {
+    #[serde(default)]
+    runs: Vec<RunLog>,
+    candidate_distance_m: f64,
+    now_iso: String,
+    #[serde(default)]
+    prior_running_injury: bool,
+}
+
+/// `{v, runs?, candidateDistanceM, nowIso, priorRunningInjury?}` -> `RunningFlags`.
+pub fn running_flags(request: &str) -> ApiResult {
+    let r: RunningFlagsReq = parse_request(request)?;
+    finite("candidateDistanceM", Some(r.candidate_distance_m))?;
+    let out = evaluate_running_flags(
+        &r.runs,
+        r.candidate_distance_m,
+        &r.now_iso,
+        r.prior_running_injury,
+    )
+    .map_err(|e| ApiError::Evaluation(e.to_string()))?;
+    respond(&out)
 }
 
 #[cfg(test)]

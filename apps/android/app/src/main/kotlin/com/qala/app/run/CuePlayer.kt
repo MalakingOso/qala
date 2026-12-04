@@ -9,6 +9,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunExpandedStep
+import com.qala.data.core.RunStepIntensity
 import com.qala.data.core.RunStepKind
 import com.qala.data.model.WeightUnit
 import java.util.Locale
@@ -43,14 +44,17 @@ private fun marker(distM: Double, movingSec: Double, avgPaceSecPerM: Double?, un
 }
 
 private fun stepStart(step: RunExpandedStep, unit: WeightUnit): String {
+    val conversational = step.intensity == RunStepIntensity.Conversational
     val kind = when (step.kind) {
         RunStepKind.Warmup -> "Warm-up"
-        RunStepKind.Work -> "Work"
+        RunStepKind.Work -> if (conversational) "Run" else "Work"
+        RunStepKind.Walk -> "Walk"
         RunStepKind.Recover -> "Recover"
         RunStepKind.Cooldown -> "Cool-down"
     }
     val amount = step.seconds?.let { spokenDuration(it) } ?: step.distanceM?.let { spokenDistanceAmount(it, unit) }
-    val target = step.targetMps?.takeIf { it > 0 }?.let { ", target pace ${spokenDuration(unitM(unit) / it)} per ${unitWord(unit)}" }.orEmpty()
+    val target = step.targetMps?.takeIf { it > 0 }?.let { ", target pace ${spokenDuration(unitM(unit) / it)} per ${unitWord(unit)}" }
+        ?: if (conversational && step.kind == RunStepKind.Work) ", conversational pace" else ""
     return "$kind${amount?.let { ", $it" }.orEmpty()}$target."
 }
 

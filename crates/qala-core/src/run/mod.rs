@@ -21,6 +21,7 @@ pub mod filter;
 pub mod geo;
 pub mod guided;
 pub mod pace;
+pub mod plan;
 pub mod recorder;
 pub mod splits;
 mod trig;
@@ -175,8 +176,20 @@ pub struct Split {
 pub enum WorkoutStepKind {
     Warmup,
     Work,
+    Walk,
     Recover,
     Cooldown,
+}
+
+/// Perceived / target intensity tag for a step (PLAN 16c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepIntensity {
+    Conversational,
+    Easy,
+    Steady,
+    Threshold,
+    Interval,
 }
 
 /// One step of a typed run workout (`RunWorkout.steps`).
@@ -233,6 +246,9 @@ pub struct WorkoutStep {
         serialize_with = "ser_opt_num"
     )]
     pub repeat: Option<f64>,
+    /// Optional intensity tag (e.g. `conversational` for walk-run sessions with no pace target).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intensity: Option<StepIntensity>,
 }
 
 /// Typed run workout. The `type` and `name` fields of the TS object are carried by callers; the

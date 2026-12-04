@@ -2,6 +2,8 @@ package com.qala.data.repo
 
 import com.qala.data.QalaJson
 import com.qala.data.core.PlateEntry
+import com.qala.data.core.RunPlanOutcome
+import com.qala.data.core.StructuredRunPlan
 import com.qala.data.db.QalaDatabase
 import com.qala.data.db.SettingsEntity
 import com.qala.data.model.CueEvery
@@ -17,6 +19,7 @@ import com.qala.data.model.ThemeMode
 import com.qala.data.model.TitleFont
 import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.toRunPlanDay
 import com.qala.data.sync.RecordType
 import com.qala.data.sync.RecordWriter
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -98,6 +102,26 @@ class SettingsRepository(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
+    /** The structured multi-week run plan (Track 1 walk-run or Track 2 10K/Marathon), null when none is active. */
+    val activeRunPlan: Flow<StructuredRunPlan?> = groups
+        .map { g ->
+            val raw = g[SettingsGroups.RUN_PLAN]?.get("active")
+            if (raw == null || raw is JsonNull) null
+            else try { QalaJson.decodeFromJsonElement(StructuredRunPlan.serializer(), raw) } catch (_: IllegalArgumentException) { null }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+
+    /** Recorded pass/repeat/pain-exit outcomes keyed by run id. */
+    val runPlanOutcomes: Flow<Map<String, RunPlanOutcome>> = groups
+        .map { g ->
+            val raw = g[SettingsGroups.RUN_PLAN]?.get("outcomes")
+            if (raw == null || raw is JsonNull) emptyMap()
+            else try { QalaJson.decodeFromJsonElement(MapSerializer(String.serializer(), RunPlanOutcome.serializer()), raw) } catch (_: IllegalArgumentException) { emptyMap() }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+
     /** Bars, plates, equipment, warm-up and rest settings; every leaf never written takes its default. */
     val gym: Flow<GymSettings> = groups
         .map { g -> GymSettings.from(g) }
@@ -133,6 +157,59 @@ class SettingsRepository(
     suspend fun setRunPlan(plan: RunPlan) {
         require(plan.days.all { it.dayOfWeek in 0..6 && it.distanceM >= 0 }) { "a run plan day needs a weekday 0..6 and a distance" }
         leaf(SettingsGroups.RUN_PLAN, "days", QalaJson.encodeToJsonElement(ListSerializer(RunPlanDay.serializer()), plan.days))
+    }
+
+    /** Activates a structured multi-week run plan, clearing prior outcomes and updating week 1's `days`. */
+    suspend fun setActiveRunPlan(plan: StructuredRunPlan) = writes.withLock {
+        withContext(env.work) {
+            val week1 = plan.weeks.firstOrNull()?.days.orEmpty().map {
+                it.toRunPlanDay(planWeek = 1, totalWeeks = plan.weeks.size)
+            }
+            writer.put(
+                RecordType.SETTINGS,
+                SettingsGroups.id(SettingsGroups.RUN_PLAN),
+                mapOf(
+                    "active" to QalaJson.encodeToJsonElement(StructuredRunPlan.serializer(), plan),
+                    "outcomes" to JsonObject(emptyMap()),
+                    "days" to QalaJson.encodeToJsonElement(ListSerializer(RunPlanDay.serializer()), week1),
+                ),
+            )
+        }
+    }
+
+    /** Clears the active structured run plan and its days. */
+    suspend fun clearActiveRunPlan() = writes.withLock {
+        withContext(env.work) {
+            writer.put(
+                RecordType.SETTINGS,
+                SettingsGroups.id(SettingsGroups.RUN_PLAN),
+                mapOf(
+                    "active" to JsonNull,
+                    "outcomes" to JsonObject(emptyMap()),
+                    "days" to QalaJson.encodeToJsonElement(ListSerializer(RunPlanDay.serializer()), emptyList()),
+                ),
+            )
+        }
+    }
+
+    /** Records a user or automatic week-advancement outcome for one logged run. */
+    suspend fun recordRunPlanOutcome(runId: String, outcome: RunPlanOutcome) = writes.withLock {
+        withContext(env.work) {
+            val row = db.settingsDao().row(SettingsGroups.id(SettingsGroups.RUN_PLAN))
+            val existing = row?.let { leaves(it)["outcomes"] }
+                ?.takeUnless { it is JsonNull }
+                ?.let {
+                    try { QalaJson.decodeFromJsonElement(MapSerializer(String.serializer(), RunPlanOutcome.serializer()), it) }
+                    catch (_: IllegalArgumentException) { emptyMap() }
+                }
+                .orEmpty()
+            val updated = existing + (runId to outcome)
+            writer.put(
+                RecordType.SETTINGS,
+                SettingsGroups.id(SettingsGroups.RUN_PLAN),
+                mapOf("outcomes" to QalaJson.encodeToJsonElement(MapSerializer(String.serializer(), RunPlanOutcome.serializer()), updated)),
+            )
+        }
     }
 
     suspend fun setExerciseData(exerciseData: JsonObject) = leaf(SettingsGroups.LSPP, "exerciseData", exerciseData)

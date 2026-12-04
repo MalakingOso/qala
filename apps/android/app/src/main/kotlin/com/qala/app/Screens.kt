@@ -84,9 +84,10 @@ fun Screen(
         Route.SessionComplete -> SessionCompleteScreen(scroll, onBack)
         Route.Coach -> CoachTab(snapshot, scroll)
         Route.History -> HistoryScreen(scroll, onBack)
-        Route.Settings -> SettingsScreen(scroll, today, ui, settingsFocus, onSettingsFocused, onBack, onPlates)
+        Route.Settings -> SettingsScreen(scroll, today, ui, settingsFocus, onSettingsFocused, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) })
         Route.Plates -> PlatesScreen(scroll, onBack, onEditPlates)
-        Route.PlanPicker -> PlanPickerScreen(scroll, onBack)
+        Route.PlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = false)
+        Route.RunPlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = true)
         Route.CheckIn -> CheckInRoute(today, scroll, onBack)
         Route.WarmUp -> OnSoftWash {
             WarmupScreen(

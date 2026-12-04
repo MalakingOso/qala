@@ -103,6 +103,7 @@ fun SettingsScreen(
     onFocused: () -> Unit,
     onBack: () -> Unit,
     onPlates: () -> Unit,
+    onRunPlan: () -> Unit = {},
 ) {
     val c = Qala.colors
     val container = LocalAppContainer.current
@@ -499,7 +500,20 @@ fun SettingsScreen(
         }
         SettingsSection.Running -> {
         val running = gym.running
+        val activeRunPlan by container.settings.activeRunPlan.collectAsState(initial = null)
         Group("Running") {
+            GroupRow(
+                Modifier
+                    .clickable(role = Role.Button, onClickLabel = "Choose run plan") { onRunPlan() }
+                    .semantics { contentDescription = "Run plan, ${activeRunPlan?.name ?: "None"}" },
+                vertical = 10.dp,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    QalaText("Run plan", style = QalaType.body)
+                    QalaText(activeRunPlan?.name ?: "None", style = QalaType.hint, color = c.fgMuted)
+                }
+                QalaIcon(QalaIcons.ChevronRight, null, size = 20.dp, tint = c.fgMuted)
+            }
             ToggleRow(
                 label = "Audio cues",
                 hint = "Speaks distance, time and pace",

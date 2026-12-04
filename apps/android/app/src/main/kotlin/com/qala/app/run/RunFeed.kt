@@ -47,6 +47,21 @@ class RunFeed(opts: RunOpts?, private val startedAtMs: Long) : AutoCloseable {
         return result
     }
 
+    /** Advances an indoor/treadmill run on the local clock without a GPS fix. */
+    fun tick(tMs: Long, gap: Boolean): RunPushResult? {
+        val prev = prevTMs
+        if (gap && prev != null) cutMs += (tMs - prev - STEP_MS).coerceAtLeast(0)
+        val t = ((tMs - startedAtMs - cutMs) / 1000.0).coerceAtLeast(0.0)
+        val result = try {
+            recorder.tick(t)
+        } catch (e: Exception) {
+            return null
+        }
+        prevTMs = tMs
+        live = result.live
+        return result
+    }
+
     /** Ends the current guided step by hand. */
     fun advance(): RunPushResult? = try {
         recorder.advance().also { live = it.live }

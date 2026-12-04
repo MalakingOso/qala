@@ -6,22 +6,27 @@ import com.qala.data.core.ProcessedRun
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunLive
 import com.qala.data.core.RunOpts
+import com.qala.data.core.RunPlanOutcome
 import com.qala.data.db.MetaEntity
 import com.qala.data.db.MetaKeys
 import com.qala.data.db.QalaDatabase
 import com.qala.data.db.RunFixEntity
 import com.qala.data.repo.NewRun
 import com.qala.data.repo.RunRepository
+import com.qala.data.repo.SettingsRepository
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -41,6 +46,10 @@ data class ActiveRun(
     val opts: RunOpts? = null,
     val paused: Boolean = false,
     val finishedAtMs: Long? = null,
+    val indoor: Boolean = false,
+    val isPlanRun: Boolean = false,
+    val isWalkRun: Boolean = false,
+    val painExit: Boolean = false,
 )
 
 sealed interface RunState {
@@ -65,9 +74,10 @@ sealed interface RunState {
 class RunRecording(
     private val db: QalaDatabase,
     private val runs: RunRepository,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val settings: SettingsRepository? = null,
 ) {
     private val _state = MutableStateFlow<RunState>(RunState.Idle)
     val state: StateFlow<RunState> = _state
@@ -78,14 +88,23 @@ class RunRecording(
     val events: SharedFlow<RunEvent> = _events
 
     private sealed interface Cmd {
-        class Start(val title: String, val opts: RunOpts?, val done: CompletableDeferred<Unit>) : Cmd
+        class Start(
+            val title: String,
+            val opts: RunOpts?,
+            val indoor: Boolean,
+            val isPlanRun: Boolean,
+            val isWalkRun: Boolean,
+            val done: CompletableDeferred<Unit>,
+        ) : Cmd
         class Attach(val done: CompletableDeferred<Unit>) : Cmd
         class Fix(val fix: RawFix) : Cmd
+        class Tick(val tMs: Long) : Cmd
         data object Advance : Cmd
         data object Pause : Cmd
         data object Resume : Cmd
         data object Finish : Cmd
-        class Save(val srpe: Double?, val done: CompletableDeferred<Unit>) : Cmd
+        data object FinishPain : Cmd
+        class Save(val srpe: Double?, val overrideDistanceM: Double?, val outcome: RunPlanOutcome?, val done: CompletableDeferred<Unit>) : Cmd
         class Discard(val done: CompletableDeferred<Unit>) : Cmd
     }
 
@@ -94,6 +113,7 @@ class RunRecording(
     // The actor's own state. Only the actor coroutine touches it.
     private var active: ActiveRun? = null
     private var feed: RunFeed? = null
+    private var ticker: Job? = null
     private var lastTMs = Long.MIN_VALUE
     private var gapNext = false
     private var finished: RunState.Finished? = null
@@ -123,7 +143,13 @@ class RunRecording(
     // ---- what the screens and the service call ----
 
     /** Begins a run. The record of it is stored before this returns, so a service that starts next finds it. */
-    suspend fun start(title: String, opts: RunOpts?) = CompletableDeferred<Unit>().also { commands.trySend(Cmd.Start(title, opts, it)) }.await()
+    suspend fun start(
+        title: String,
+        opts: RunOpts?,
+        indoor: Boolean = false,
+        isPlanRun: Boolean = false,
+        isWalkRun: Boolean = false,
+    ) = CompletableDeferred<Unit>().also { commands.trySend(Cmd.Start(title, opts, indoor, isPlanRun, isWalkRun, it)) }.await()
 
     /** Picks up a stored run (a recovery after a kill, or a first look at launch); a no-op when the process already has it. */
     suspend fun attach() = CompletableDeferred<Unit>().also { commands.trySend(Cmd.Attach(it)) }.await()
@@ -133,10 +159,13 @@ class RunRecording(
     fun pause() { commands.trySend(Cmd.Pause) }
     fun resume() { commands.trySend(Cmd.Resume) }
     fun finish() { commands.trySend(Cmd.Finish) }
+    /** Ends the run immediately for joint/muscle pain (Relph 2023 adherence requirement). */
+    fun finishWithPain() { commands.trySend(Cmd.FinishPain) }
     fun heartRate(bpm: Int) { hr = bpm to now() }
 
     /** Saves the finished run as a session and closes the record. [srpe] is the effort picked, null when none was. */
-    suspend fun save(srpe: Double?) = CompletableDeferred<Unit>().also { commands.trySend(Cmd.Save(srpe, it)) }.await()
+    suspend fun save(srpe: Double?, overrideDistanceM: Double? = null, outcome: RunPlanOutcome? = null) =
+        CompletableDeferred<Unit>().also { commands.trySend(Cmd.Save(srpe, overrideDistanceM, outcome, it)) }.await()
 
     /** Throws the run away: its fixes and its record. */
     suspend fun discard() = CompletableDeferred<Unit>().also { commands.trySend(Cmd.Discard(it)) }.await()
@@ -149,7 +178,7 @@ class RunRecording(
     private suspend fun handle(cmd: Cmd) {
         when (cmd) {
             is Cmd.Start -> {
-                val a = ActiveRun(newId(), now(), cmd.title, cmd.opts)
+                val a = ActiveRun(newId(), now(), cmd.title, cmd.opts, indoor = cmd.indoor, isPlanRun = cmd.isPlanRun, isWalkRun = cmd.isWalkRun)
                 store(a)
                 begin(a)
                 cmd.done.complete(Unit)
@@ -159,31 +188,38 @@ class RunRecording(
                 cmd.done.complete(Unit)
             }
             is Cmd.Fix -> onFix(cmd.fix)
+            is Cmd.Tick -> onTick(cmd.tMs)
             Cmd.Advance -> {
                 val a = active ?: return
                 if (a.paused || finished != null) return
-                db.runFixDao().advanceLast(a.id)
+                if (!a.indoor) db.runFixDao().advanceLast(a.id)
                 val r = feed?.advance() ?: return
                 r.events.forEach { _events.tryEmit(it) }
                 _state.value = RunState.Active(a, r.live, freshHr())
             }
             Cmd.Pause -> setPaused(true)
             Cmd.Resume -> setPaused(false)
-            Cmd.Finish -> finishNow()
+            Cmd.Finish -> finishNow(pain = false)
+            Cmd.FinishPain -> finishNow(pain = true)
             is Cmd.Save -> {
                 val f = finished ?: error("no finished run to save")
                 val run = f.result
+                val dist = cmd.overrideDistanceM ?: run.distanceM
                 runs.saveRun(
                     NewRun(
                         id = f.run.id,
                         startedAtMs = f.run.startedAtMs,
-                        distanceM = run.distanceM,
+                        distanceM = dist,
                         movingSec = run.movingSec,
                         elapsedSec = f.elapsedSec,
                         srpe = cmd.srpe,
                         minutes = f.elapsedSec / 60.0,
+                        notes = if (f.run.painExit) "Stopped early for pain." else null,
                     ),
                 )
+                if (f.run.isPlanRun && cmd.outcome != null) {
+                    settings?.recordRunPlanOutcome(f.run.id, cmd.outcome)
+                }
                 clear()
                 cmd.done.complete(Unit)
             }
@@ -197,6 +233,7 @@ class RunRecording(
     }
 
     private fun begin(a: ActiveRun) {
+        stopTicker()
         feed?.close()
         feed = RunFeed(a.opts, a.startedAtMs)
         active = a
@@ -204,6 +241,33 @@ class RunRecording(
         lastTMs = Long.MIN_VALUE
         gapNext = false
         _state.value = RunState.Active(a, null, null)
+        if (a.indoor && !a.paused) startTicker()
+    }
+
+    private fun startTicker() {
+        stopTicker()
+        ticker = scope.launch(Dispatchers.Default) {
+            while (isActive) {
+                commands.trySend(Cmd.Tick(now()))
+                delay(1_000L)
+            }
+        }
+    }
+
+    private fun stopTicker() {
+        ticker?.cancel()
+        ticker = null
+    }
+
+    private fun onTick(tMs: Long) {
+        val a = active ?: return
+        val feed = feed ?: return
+        if (!a.indoor || a.paused || finished != null) return
+        val gap = gapNext
+        gapNext = false
+        val r = feed.tick(tMs, gap) ?: return
+        r.events.forEach { _events.tryEmit(it) }
+        _state.value = RunState.Active(a, r.live, freshHr(tMs))
     }
 
     private suspend fun onFix(f: RawFix) {
@@ -228,14 +292,20 @@ class RunRecording(
         val next = a.copy(paused = paused)
         store(next)
         active = next
-        if (!paused) gapNext = true                              // the first fix after a pause is a gap
+        if (paused) {
+            stopTicker()
+        } else {
+            gapNext = true                              // the first fix/tick after a pause is a gap
+            if (next.indoor) startTicker()
+        }
         _state.value = RunState.Active(next, feed?.live, freshHr())
     }
 
-    private suspend fun finishNow() {
+    private suspend fun finishNow(pain: Boolean = false) {
         val a = active ?: return
         val f = feed ?: return
-        val done = a.copy(finishedAtMs = now())
+        stopTicker()
+        val done = a.copy(finishedAtMs = now(), painExit = a.painExit || pain)
         store(done)
         val result = f.finish()
         val elapsed = f.elapsedSec(result)
@@ -273,10 +343,12 @@ class RunRecording(
             finishNow()
         } else {
             _state.value = RunState.Active(a, f.live, null)
+            if (a.indoor && !a.paused) startTicker()
         }
     }
 
     private suspend fun clear() {
+        stopTicker()
         feed?.close()
         feed = null
         active = null

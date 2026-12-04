@@ -1,15 +1,20 @@
 package com.qala.data.plan
 
 import com.qala.data.IsoTime
+import com.qala.data.core.PaceSourceDto
 import com.qala.data.core.QalaCore
+import com.qala.data.core.RunPlanLogEntry
 import com.qala.data.core.dayName
+import com.qala.data.core.evaluateRunPlan
 import com.qala.data.core.injuredOn
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftSetEntity
 import com.qala.data.engine.EngineInput
+import com.qala.data.model.RunPlan
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.WeightUnit
 import com.qala.data.model.toModel
+import com.qala.data.model.toRunPlanDay
 import com.qala.data.program.DayOverview
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.ExerciseOverview
@@ -99,6 +104,10 @@ data class PlanWeekData(
     val dayCount: Int,
     val unit: WeightUnit,
     val days: List<PlanDay>,
+    /** Active structured run plan name, week badge and repeat note when one is active. */
+    val runPlanName: String? = null,
+    val runPlanWeekLabel: String? = null,
+    val runPlanNote: String? = null,
 )
 
 /** The weeks the arrows reach, as offsets from this week: [minOffset] is zero or negative, [maxOffset] zero or more. */
@@ -117,7 +126,8 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                 input.runs.map { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) }
             ).minOrNull()
         val back = first?.let { ChronoUnit.WEEKS.between(LocalDate.parse(IsoTime.weekStart(it)), LocalDate.parse(thisWeek)).toInt() } ?: 0
-        return PlanBounds(-back.coerceIn(0, MaxWeeksBack), MaxWeeksAhead)
+        val ahead = maxOf(MaxWeeksAhead, (input.activeRunPlan?.weeks?.size ?: 0).coerceAtMost(20))
+        return PlanBounds(-back.coerceIn(0, MaxWeeksBack), ahead)
     }
 
     /** The week [offset] weeks from the one containing now. */
@@ -129,7 +139,39 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val evaluated: EvaluatedProgram? = input.program?.let { programs.evaluate(it.text, it.name, input.settings.unit, input.exerciseData) }
         val dayCount = evaluated?.dayCount ?: 0
         val schedule = Schedule(input.settings.trainingWeekdays.toSet(), dayCount, input.liftSessions.map { it.session }, rules, input.programStart(zone))
-        val week = schedule.weekOn(weekStart, today, input.runPlan, input.runs)
+
+        val runPlanStatus = input.activeRunPlan?.let { active ->
+            val logEntries = input.runs.map { r ->
+                RunPlanLogEntry(
+                    id = r.id,
+                    date = IsoTime.localDateKey(r.startedAtMs, r.offsetMin),
+                    distanceM = r.distanceM,
+                    movingSec = r.movingSec ?: r.elapsedSec,
+                    stub = r.stub,
+                )
+            }
+            QalaCore.evaluateRunPlan(active, logEntries, skips, input.availability, input.runPlanOutcomes, today, offset)
+        }
+        val effectiveRunPlan = if (input.activeRunPlan != null && runPlanStatus != null) {
+            val caveat = when (val ps = input.activeRunPlan.paceSource) {
+                is PaceSourceDto.RecentRace -> ps.caveat
+                is PaceSourceDto.ComfortablePace -> ps.caveat
+                else -> null
+            }
+            RunPlan(
+                runPlanStatus.resolvedDays.map { d ->
+                    d.toRunPlanDay(
+                        planWeek = runPlanStatus.viewedWeek,
+                        totalWeeks = runPlanStatus.totalWeeks,
+                        weekNote = runPlanStatus.viewedWeekNote,
+                        paceCaveat = caveat,
+                    )
+                },
+            )
+        } else {
+            input.runPlan
+        }
+        val week = schedule.weekOn(weekStart, today, effectiveRunPlan, input.runs)
 
         val overviews = HashMap<Int, DayOverview?>()
         fun overview(day: Int, sets: Boolean): DayOverview? =
@@ -150,7 +192,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             } else {
                 null
             }
-            val runDay = input.runPlan.on(day.weekday)
+            val runDay = effectiveRunPlan.on(day.weekday)
             val ranOn = runDay != null && day.reason == null && input.runs.any { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == date }
             PlanDay(
                 day = day,
@@ -162,6 +204,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                 injured = if (day.kind == DayKind.LIFT && day.reason == null) QalaCore.injuredOn(date, input.availability, skips) else emptyList(),
             )
         }
+        val runWeekLabel = runPlanStatus?.viewedWeek?.let { w -> "Week $w of ${runPlanStatus.totalWeeks}" }
         return PlanWeekData(
             today = today,
             offset = offset,
@@ -170,6 +213,9 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             dayCount = dayCount,
             unit = input.settings.unit,
             days = days,
+            runPlanName = input.activeRunPlan?.name,
+            runPlanWeekLabel = runWeekLabel,
+            runPlanNote = runPlanStatus?.viewedWeekNote,
         )
     }
 
