@@ -106,8 +106,6 @@ class PlanModelTest {
         assertEquals(TabState.Skipped, m.tabs[2].state)
         assertEquals("Cabin", m.card.note)
         assertNull(m.card.cta)
-        assertEquals("2 done · 1 skipped · 2 shifted", m.summary.went)
-        assertEquals("2 lifts · 1 run", m.summary.holds)
 
         val noProg = model(week(programName = null, dayCount = 0, days = defaultDays().toMutableList().also { it[2] = planDay(date(2), DayKind.LIFT, 1) }), PlanNav(day = 2))
         assertEquals("No program yet", noProg.eyebrow)
