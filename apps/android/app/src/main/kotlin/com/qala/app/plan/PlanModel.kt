@@ -114,7 +114,7 @@ private val SeeWhatYouDid = PlanCta("Review", Destination.History, CtaIcon.None,
 
 /**
  * What Today would do next on today's lift day: the stage the day is on and the live button Today's hero offers for it
- * ("Check in", "Start warm-up", "Start workout", "Start run"). Plan's button on today is this one, so the two never
+ * ("Start" for the check-in, "Start warm-up", "Start workout", "Start run"). Plan's button on today is this one, so the two never
  * disagree about the order: the lift is only offered once check-in and warm-up are done or skipped.
  */
 class TodayNext(val stage: StageId, val cta: Cta)

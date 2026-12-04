@@ -77,7 +77,7 @@ class HistoryFlowTest {
 
         // Back leaves the pushed screen for Today.
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Check in").assertExists()
+        rule.onNodeWithText("Start").assertExists()
     }
 
     @Test

@@ -25,9 +25,11 @@ class MainActivity : ComponentActivity() {
         container.start(seed = intent.getBooleanExtra(EXTRA_SEED, true))
         // Debug builds only: `--es qala.coach demo|offline|degraded|unauthorized` answers the Coach tab without a server.
         if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_COACH)?.let(::demoCoachClient)?.let { container.coach.client = it }
-        takeRoute(intent)
+        // A recreate (rotation, process death) keeps the launch intent but restores its own back stack, so the intent's
+        // route and run start are taken on the first create only; otherwise a rotation would put Workout back on top.
+        if (savedInstanceState == null) takeRoute(intent)
         // Debug builds only: `--ez qala.startRun true` starts a run without the Start screen, for the emulator's GPS playback.
-        if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_START_RUN, false)) {
+        if (savedInstanceState == null && BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_START_RUN, false)) {
             container.scope.launch {
                 container.runRecording.start("Test run", runOpts(container.settings.gym.first().running, container.settings.settings.first().unit))
                 RunRecordingService.start(applicationContext)

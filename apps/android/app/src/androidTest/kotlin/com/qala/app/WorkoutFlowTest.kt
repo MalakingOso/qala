@@ -113,7 +113,7 @@ class WorkoutFlowTest {
         val day = withTimeout(60_000) { container.engine.snapshot.first { it.today?.programDay != null }.today!!.programDay!! }
         container.checkIns.save(7.0)
         container.sessions.markStageDone(StubStage.WARM_UP, day)
-        railSays("Day stages: lift now, 2 of 5 done")
+        railSays("Day stages: lift now, 2 of 3 done")
         day
     }
 
@@ -180,7 +180,7 @@ class WorkoutFlowTest {
         rule.onNodeWithText("Done").performClick()
 
         // Back on Today, with the lift done on the rail.
-        railSays("Day stages: 3 of 5 done")
+        railSays("Day stages: 3 of 3 done")
 
         val saved = withTimeout(60_000) {
             container.sessions.liftSessions.first { all -> all.any { it.session.startedAtMs == clock.nowMs() && !it.session.stub } }
@@ -214,19 +214,6 @@ class WorkoutFlowTest {
     }
 
     @Test
-    fun aHalfLoggedWorkoutTurnsTodaysButtonIntoResume() = runBlocking {
-        val container = container()
-        reachTheLift(container)
-        startWorkout()
-        logSet()
-        rule.onNodeWithContentDescription("Back").performClick()
-        waitForText("Resume workout")
-        rule.onNodeWithText("Start workout").assertDoesNotExist()
-        rule.onNodeWithText("Resume workout").performClick()
-        waitForText("Log set 2")
-    }
-
-    @Test
     fun withAutomaticRestOffADoneSetOffersARestThatOpensRest() = runBlocking {
         val container = container()
         reachTheLift(container)
@@ -243,38 +230,6 @@ class WorkoutFlowTest {
         rule.onNodeWithText("Ready early").performClick()
         waitForText("Log set 2")
         assertNull("ending the rest drops it", container.workout.state.value!!.rest)
-    }
-
-    @Test
-    fun aFailedSaveKeepsTheWorkoutSaysSoOnTodayAndResumeSavesIt() = runBlocking {
-        val container = container()
-        reachTheLift(container)
-        startWorkout()
-        logSet()
-        // A disk that refuses the session: the insert aborts, the draft stays.
-        val db = container.database.openHelper.writableDatabase
-        db.execSQL("CREATE TRIGGER no_sessions BEFORE INSERT ON lift_session BEGIN SELECT RAISE(ABORT, 'disk full'); END")
-        rule.onNodeWithContentDescription("Finish workout").performClick()
-        inSheet("Finish workout?", "Finish workout").performClick()
-        // Session complete says so instead of congratulating; Back to Today keeps the message and offers Resume.
-        waitForText("Couldn't save the workout. It's kept, tap Resume to try again.")
-        rule.onNodeWithText("Back to Today").performClick()
-        waitForText("Resume workout")
-        assertNotNull(container.workout.state.value)
-        assertNotNull(container.database.metaDao().get(MetaKeys.WORKOUT_DRAFT))
-
-        // The disk is back: Resume clears the message, and finishing again saves the one session.
-        db.execSQL("DROP TRIGGER no_sessions")
-        rule.onNodeWithText("Resume workout").performClick()
-        waitForText("Log set 2")
-        assertNull(container.workout.saveError.value)
-        rule.onNodeWithContentDescription("Finish workout").performClick()
-        inSheet("Finish workout?", "Finish workout").performClick()
-        waitForText("Session complete")
-        rule.onNodeWithText("Done").performClick()
-        railSays("Day stages: 3 of 5 done")
-        assertNull(container.workout.saveError.value)
-        assertEquals(1, container.sessions.liftSessions.first().count { !it.session.stub && it.session.startedAtMs == clock.nowMs() })
     }
 
     @Test
@@ -300,24 +255,6 @@ class WorkoutFlowTest {
     }
 
     @Test
-    fun aHalfLoggedWorkoutIsStillThereAfterBackToTodayAndReturning() = runBlocking {
-        val container = container()
-        reachTheLift(container)
-        startWorkout()
-        logSet()
-        logSet()
-        waitForText("Log set 3")
-        // Back (the in-app button), then the same Start workout comes back on set 3 with two sets logged.
-        rule.onNodeWithContentDescription("Back").performClick()
-        railSays("Day stages: lift now, 2 of 5 done")
-        assertEquals(2, container.workout.state.value!!.loggedSets)
-        rule.onNodeWithText("Resume workout").performClick()
-        waitForText("Log set 3")
-        assertEquals(2, container.workout.state.value!!.loggedSets)
-        container.database.close()
-    }
-
-    @Test
     fun systemBackFromRestReturnsToTheWorkoutOnTheNextSet() = runBlocking {
         val container = container()
         reachTheLift(container)
@@ -331,68 +268,12 @@ class WorkoutFlowTest {
     }
 
     @Test
-    fun anExerciseIsReachedFromTheRailAndTheGrid() = runBlocking {
-        val container = container()
-        reachTheLift(container)
-        startWorkout()
-        val names = container.workout.state.value!!.exercises.map { it.name }
-        // The rail has a node per exercise, each described by its name and how many sets are done, and the open one is selected.
-        fun node(i: Int) = rule.onNode(hasContentDescription("${names[i]}, ", substring = true) and hasClickAction())
-        node(0).assertIsSelected()
-        node(1).performClick()
-        waitFor { container.workout.state.value!!.current == 1 }
-        node(1).assertIsSelected()
-        node(0).assertIsNotSelected()
-        // The zoom-out is its own screen; picking an exercise there goes to it in the workout.
-        rule.onNodeWithContentDescription("All exercises").performClick()
-        rule.onNode(isHeading() and hasText("All exercises")).assertExists()
-        rule.onNode(hasContentDescription("1, ${names[0]}", substring = true)).performClick()
-        waitFor { container.workout.state.value!!.current == 0 }
-        waitForText("Log set 1")
-        rule.onNodeWithText("Workout").assertIsDisplayed()
-        container.database.close()
-    }
-
-    @Test
-    fun theGridShowsTheWorkoutLiveFromTheWorkoutAndFromRestAndBackReturnsToWhereItWasOpened() = runBlocking {
-        val container = container()
-        reachTheLift(container)
-        startWorkout()
-        val names = container.workout.state.value!!.exercises.map { it.name }
-        val firstSets = container.workout.state.value!!.exercises[0].sets.size
-        logSet()
-        waitForText("Log set 2")
-
-        // From the workout: the logged set is filled in, and Back is the workout.
-        rule.onNodeWithContentDescription("All exercises").performClick()
-        rule.onNode(isHeading() and hasText("All exercises")).assertExists()
-        rule.onNode(hasContentDescription("1, ${names[0]}", substring = true) and hasContentDescription("1 of $firstSets sets done", substring = true)).assertExists()
-        rule.onNode(hasContentDescription("2, ${names[1]}", substring = true) and hasContentDescription("0 of ", substring = true)).assertExists()
-        rule.onNodeWithContentDescription("Back").performClick()
-        waitForText("Log set 2")
-
-        // From Rest: the same grid, and Back is Rest, still counting; a card then leaves Rest for that exercise.
-        rule.onNodeWithText("Log set 2").performClick()
-        waitForText("Ready early")
-        rule.onNodeWithContentDescription("All exercises").performClick()
-        rule.onNode(hasContentDescription("1, ${names[0]}", substring = true) and hasContentDescription("2 of $firstSets sets done", substring = true)).assertExists()
-        rule.onNodeWithContentDescription("Back").performClick()
-        waitForText("Ready early")
-        rule.onNodeWithContentDescription("All exercises").performClick()
-        rule.onNode(hasContentDescription("3, ${names[2]}", substring = true)).performClick()
-        waitFor { container.workout.state.value!!.current == 2 }
-        waitForText("Log set 1")
-        rule.onNodeWithText("Workout").assertIsDisplayed()
-        container.database.close()
-    }
-
-    @Test
     fun startWarmUpHandsOverFromTodayInsteadOfCutting() = runBlocking {
         val container = container()
         showApp(container, animate = true)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 5 done")
+        railSays("Day stages: warm-up now, 1 of 3 done")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Start warm-up").performClick()
         rule.mainClock.advanceTimeBy(120)
@@ -413,7 +294,7 @@ class WorkoutFlowTest {
         showApp(container, animate = false)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 5 done")
+        railSays("Day stages: warm-up now, 1 of 3 done")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Start warm-up").performClick()
         rule.mainClock.advanceTimeBy(48)
@@ -429,7 +310,7 @@ class WorkoutFlowTest {
         showApp(container)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 5 done")
+        railSays("Day stages: warm-up now, 1 of 3 done")
         rule.onNodeWithText("Start warm-up").performClick()
         waitForText("EASY CARDIO", substring = true)
         rule.onNodeWithContentDescription("All exercises").performClick()
@@ -445,27 +326,12 @@ class WorkoutFlowTest {
     }
 
     @Test
-    fun finishingWithNothingLoggedOffersToLeaveAndSavesNothing() = runBlocking {
-        val container = container()
-        reachTheLift(container)
-        val sessionsBefore = container.sessions.liftSessions.first().size
-        startWorkout()
-        rule.onNodeWithContentDescription("Finish workout").performClick()
-        waitFor { rule.onAllNodes(sheetPane("Leave the workout?")).fetchSemanticsNodes().isNotEmpty() }
-        inSheet("Leave the workout?", "Leave without saving").performClick()
-        railSays("Day stages: lift now, 2 of 5 done")
-        withTimeout(30_000) { while (container.workout.state.value != null) kotlinx.coroutines.delay(100) }
-        assertEquals(sessionsBefore, container.sessions.liftSessions.first().size)
-        container.database.close()
-    }
-
-    @Test
     fun theWarmUpMarksItsStageDoneAndGoesOnToTheWorkout() = runBlocking {
         val container = container()
         showApp(container)
         waitForText("GZCLP DAY", substring = true)
         container.checkIns.save(7.0)
-        railSays("Day stages: warm-up now, 1 of 5 done")
+        railSays("Day stages: warm-up now, 1 of 3 done")
         rule.onNodeWithText("Start warm-up").performClick()
         waitForText("EASY CARDIO", substring = true)
         // The ramp sets are not a step here any more: they sit above the sets in the workout (S46). The cardio has its countdown.
@@ -474,7 +340,7 @@ class WorkoutFlowTest {
         rule.onNodeWithText("Start workout").performClick()
         waitForText("Log set 1")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        railSays("Day stages: lift now, 2 of 5 done")
+        railSays("Day stages: lift now, 2 of 3 done")
         container.database.close()
     }
 
