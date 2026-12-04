@@ -642,6 +642,9 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
                     }
                 }
             }
+            if (!state.run.indoor && run.points.size >= 2) {
+                RunMap(run.points, run.splits, unit, Modifier.fillMaxWidth())
+            }
             if (run.points.size >= 2) {
                 ChartCard(
                     title = "Pace, heart rate and elevation",
