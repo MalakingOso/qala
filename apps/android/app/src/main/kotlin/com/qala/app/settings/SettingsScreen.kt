@@ -541,6 +541,7 @@ fun SettingsScreen(
                 onToggle = { on -> edit(gym.copy(running = running.copy(autopause = on))) { setAutopause(on) } },
             )
             StrapRow(container)
+            com.qala.app.run.MapRegionRow(container)
         }
 
         }
