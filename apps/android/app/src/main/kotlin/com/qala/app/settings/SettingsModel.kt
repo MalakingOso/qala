@@ -6,10 +6,18 @@ import com.qala.app.skip.reasonTitle
 import com.qala.app.today.muscleName
 import com.qala.app.today.shortDate
 import com.qala.data.core.PlatePairs
+import com.qala.data.model.AppearanceSettings
+import com.qala.data.model.CueEvery
 import com.qala.data.model.EquipmentItem
+import com.qala.data.model.GymSettings
 import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.PlateSettings
+import com.qala.data.model.RestAlert
+import com.qala.data.model.RestSettings
+import com.qala.data.model.RunningSettings
 import com.qala.data.model.SkipReason
+import com.qala.data.model.ThemeMode
+import com.qala.data.model.TitleFont
 import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.today.DayStatus
@@ -183,3 +191,96 @@ fun stepWarmupMinutes(current: Int, direction: Int): Int {
 fun canStepWarmupMinutes(current: Int, direction: Int): Boolean = stepWarmupMinutes(current, direction) != current
 
 fun minutesText(minutes: Int): String = "$minutes min"
+
+// ---- hub ----
+
+/** The three buckets the Settings hub groups its sections under, in hub order. */
+enum class SettingsCategory(val title: String) {
+    Training("Training"),
+    Gym("Gym & gear"),
+    RunningApp("Running & app"),
+}
+
+/**
+ * One drill-down page of Settings. The hub lists each section once, under its [category], with a one-line
+ * summary of the stored value; the section's own page then holds the rows that used to run down one long
+ * scroll. Titles match the group titles the single-page screen used, so a lifter looking for "Your plates"
+ * or "Rest timer" finds the same words.
+ */
+enum class SettingsSection(val title: String, val category: SettingsCategory) {
+    Status("Training status", SettingsCategory.Training),
+    Days("Training days", SettingsCategory.Training),
+    Warmup("Warm-up", SettingsCategory.Training),
+    Rest("Rest timer", SettingsCategory.Training),
+    Units("Units", SettingsCategory.Gym),
+    Bars("Bars and plates", SettingsCategory.Gym),
+    Plates("Your plates", SettingsCategory.Gym),
+    Equipment("Equipment you own", SettingsCategory.Gym),
+    Running("Running", SettingsCategory.RunningApp),
+    Appearance("Appearance", SettingsCategory.RunningApp),
+}
+
+/** The hub's categories in order, each with its sections in order. Every section appears exactly once. */
+val SettingsHub: List<Pair<SettingsCategory, List<SettingsSection>>> =
+    SettingsCategory.entries.map { category -> category to SettingsSection.entries.filter { it.category == category } }
+
+/** The section the calculator's Edit plates opens: the plate inventory. */
+val SettingsFocus.section: SettingsSection
+    get() = when (this) {
+        SettingsFocus.Plates -> SettingsSection.Plates
+    }
+
+fun statusSummary(line: StatusLine?): String = line?.let { "${it.text.removeSuffix(".")} · ${it.hint}" } ?: "Getting today ready"
+
+fun unitsSummary(unit: WeightUnit): String = "${UnitLabels[UnitChoices.indexOf(unit)]} · ${distanceAndPace(unit)}"
+
+fun barsSummary(plates: PlateSettings): String = "${barText(plates.defaultBar)} bar · EZ ${barText(plates.ezBar)}"
+
+fun platesSummary(plates: PlateSettings): String {
+    val sizes = plates.plates.size
+    return if (plates.uses55) "$sizes sizes · 55 lb on" else "$sizes sizes"
+}
+
+fun equipmentSummary(equipment: OwnedEquipment): String {
+    val owned = EquipmentRows.count { equipment.owns(it.item) }
+    return "$owned of ${EquipmentRows.size} owned"
+}
+
+fun warmupSummary(warmup: WarmupSettings): String =
+    if (!warmup.enabled) "Off" else if (warmup.softTissue) "${minutesText(warmup.minutes)} · soft tissue" else minutesText(warmup.minutes)
+
+fun restSummary(rest: RestSettings): String {
+    val alert = AlertLabels[RestAlert.entries.indexOf(rest.alert).coerceAtLeast(0)]
+    return if (rest.auto) "Automatic · $alert" else "Manual · $alert"
+}
+
+fun runningSummary(running: RunningSettings, unit: WeightUnit): String =
+    if (!running.cues) {
+        if (running.autopause) "Cues off · auto-pause on" else "Cues off"
+    } else {
+        val every = cueLabels(unit)[CueEvery.entries.indexOf(running.cueEvery).coerceAtLeast(0)]
+        if (running.autopause) "Every $every · auto-pause on" else "Every $every"
+    }
+
+fun appearanceSummary(appearance: AppearanceSettings): String =
+    "${ThemeLabels[ThemeMode.entries.indexOf(appearance.theme).coerceAtLeast(0)]} · ${TitleFontLabels[TitleFont.entries.indexOf(appearance.titleFont).coerceAtLeast(0)]}"
+
+/** The hub row's one-line summary for [section], from the values the hub is showing (pending edits included). */
+fun sectionSummary(
+    section: SettingsSection,
+    status: StatusLine?,
+    days: List<Int>,
+    unit: WeightUnit,
+    gym: GymSettings,
+): String = when (section) {
+    SettingsSection.Status -> statusSummary(status)
+    SettingsSection.Days -> weekdaySummary(days)
+    SettingsSection.Warmup -> warmupSummary(gym.warmup)
+    SettingsSection.Rest -> restSummary(gym.rest)
+    SettingsSection.Units -> unitsSummary(unit)
+    SettingsSection.Bars -> barsSummary(gym.plates)
+    SettingsSection.Plates -> platesSummary(gym.plates)
+    SettingsSection.Equipment -> equipmentSummary(gym.equipment)
+    SettingsSection.Running -> runningSummary(gym.running, unit)
+    SettingsSection.Appearance -> appearanceSummary(gym.appearance)
+}

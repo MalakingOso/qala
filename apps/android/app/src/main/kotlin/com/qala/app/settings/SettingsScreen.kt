@@ -1,6 +1,8 @@
 package com.qala.app.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,21 +10,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,17 +76,23 @@ enum class SettingsFocus {
 private val GroupGap = 14.dp
 
 /**
- * Settings (DESIGN 7.13), in the web's order: Training status, then Training days (the weekday picker), Units, Bars and
- * plates (with the inventory under it as Your plates), Equipment you own, Warm-up and Rest timer. Every row is stored
- * (SettingsRepository: the core's training group for the unit and the days, the lifting groups for the rest) and the
- * lifting flow, the plate calculator and the warm-up read the stored values.
+ * Settings (DESIGN 7.13) as a hub and drill-down pages, not one long scroll. The hub lists ten sections under
+ * Training, Gym & gear and Running & app ([SettingsHub]), one row each with the stored value as its summary, and
+ * fits on one screen. Tapping a row opens that section alone on its own sheet page; Back (the head's Back, the
+ * system Back) returns to the hub, and Back from the hub leaves Settings. The sections keep the web's titles and
+ * order inside their category: Training status, Training days, Warm-up and Rest timer; Units, Bars and plates,
+ * Your plates and Equipment you own; Running and Appearance.
  *
- * Appearance (theme and title font) closes the screen. Left out on purpose: Check-ins (the daily sleep and stress check-in does not exist on Android), Running
- * (run recording is not built) and Coach (its screen shows the status).
+ * Every row is stored (SettingsRepository: the core's training group for the unit and the days, the lifting
+ * groups for the rest) and the lifting flow, the plate calculator and the warm-up read the stored values. Left
+ * out on purpose: Check-ins (the daily sleep and stress check-in does not exist on Android) and Coach (its
+ * screen shows the status).
  *
- * The groups sit on the cream sheet under a wash head (S51), so they follow the theme. Each tap shows its result at once and hands over to the stored value when it catches up, so two quick taps on a stepper
- * do not undo each other, and the writes go in tap order. Today's skip sheet opens over this screen from Change, and Set
- * active ends the status the way Today's Undo does.
+ * The hub and each page sit on the cream sheet under a wash head (S51), so they follow the theme. Each tap shows
+ * its result at once and hands over to the stored value when it catches up, so two quick taps on a stepper do
+ * not undo each other, and the writes go in tap order. Today's skip sheet opens over the Training status page
+ * from Change, and Set active ends the status the way Today's Undo does. The calculator's Edit plates opens
+ * the Your plates page directly ([SettingsFocus.Plates]).
  */
 @Composable
 fun SettingsScreen(
@@ -132,19 +140,52 @@ fun SettingsScreen(
         }
     }
 
-    val platesRequester = remember { BringIntoViewRequester() }
+    // The hub is home; a section name here means its page is showing. Kept across rotation by name.
+    var sectionName by rememberSaveable { mutableStateOf(focus?.section?.name) }
+    val section = sectionName?.let { runCatching { SettingsSection.valueOf(it) }.getOrNull() }
+    fun open(next: SettingsSection?) {
+        sectionName = next?.name
+    }
+    BackHandler(enabled = section != null) { open(null) }
     LaunchedEffect(focus) {
-        if (focus == SettingsFocus.Plates) {
-            withFrameNanos { }
-            withFrameNanos { }
-            platesRequester.bringIntoView()
+        if (focus != null) {
+            open(focus.section)
             onFocused()
         }
     }
+    val detailScroll = remember(section) { ScrollState(0) }
+    val status = model?.let { statusLine(it.dayStatus) }
 
-    SheetPage(scroll, head = { ScreenHead("Settings", onBack = onBack) }) {
-        // ---- training status ----
-        val status = model?.let { statusLine(it.dayStatus) }
+    if (section == null) {
+        SheetPage(scroll, head = { ScreenHead("Settings", onBack = onBack) }) {
+            SettingsHub.forEachIndexed { categoryIndex, (category, sections) ->
+                Group(category.title, if (categoryIndex == 0) Modifier else Modifier.padding(top = GroupGap)) {
+                    sections.forEachIndexed { i, item ->
+                        val summary = sectionSummary(item, status, days, unit, gym)
+                        GroupRow(
+                            Modifier
+                                .clickable(role = Role.Button) { open(item) }
+                                .semantics { contentDescription = "${item.title}, $summary" },
+                            last = i == sections.lastIndex,
+                            vertical = 10.dp,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                QalaText(item.title, style = QalaType.body)
+                                QalaText(summary, style = QalaType.hint, color = c.fgMuted, maxLines = 1)
+                            }
+                            QalaIcon(QalaIcons.ChevronRight, null, size = 20.dp, tint = c.fgMuted)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val currentSection = section
+    SheetPage(detailScroll, head = { ScreenHead(currentSection.title, onBack = { open(null) }) }) {
+        when (currentSection) {
+        SettingsSection.Status -> {
         Group(
             "Training status",
             action = {
@@ -184,8 +225,9 @@ fun SettingsScreen(
             }
         }
 
-        // ---- training days ----
-        Group("Training days", Modifier.padding(top = GroupGap)) {
+        }
+        SettingsSection.Days -> {
+        Group("Training days") {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {
                 QalaText(WeekdayExplanation, Modifier.padding(bottom = 12.dp), QalaType.body.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.fgSecondary)
                 DayStrip(
@@ -217,8 +259,9 @@ fun SettingsScreen(
             }
         }
 
-        // ---- units ----
-        Group("Units", Modifier.padding(top = GroupGap)) {
+        }
+        SettingsSection.Units -> {
+        Group("Units") {
             GroupRow(vertical = 8.dp) {
                 QalaText("Weight", Modifier.weight(1f), QalaType.body)
                 ScalePicker(
@@ -242,11 +285,11 @@ fun SettingsScreen(
             }
         }
 
-        // ---- bars and plates ----
+        }
+        SettingsSection.Bars -> {
         val plates = gym.plates
         Group(
             "Bars and plates",
-            Modifier.padding(top = GroupGap),
             action = {
                 LinkButton("Calculator", onClick = onPlates, Modifier.semantics { contentDescription = "Open plate calculator" })
             },
@@ -288,8 +331,10 @@ fun SettingsScreen(
             if (kgNote != null) GroupRow(last = true) { QalaText(kgNote, style = QalaType.hint, color = c.fgMuted) }
         }
 
-        // ---- your plates ----
-        Group("Your plates", Modifier.padding(top = GroupGap).bringIntoViewRequester(platesRequester)) {
+        }
+        SettingsSection.Plates -> {
+        val plates = gym.plates
+        Group("Your plates") {
             val on55 = plates.uses55
             GroupRow(vertical = 6.dp) {
                 PlateFace(PlateSettings.OptionalPlate, plates.plates, height = PlateChipDp)
@@ -341,8 +386,9 @@ fun SettingsScreen(
             }
         }
 
-        // ---- equipment ----
-        Group("Equipment you own", Modifier.padding(top = GroupGap)) {
+        }
+        SettingsSection.Equipment -> {
+        Group("Equipment you own") {
             EquipmentRows.forEachIndexed { i, row ->
                 ToggleRow(
                     label = row.label,
@@ -354,10 +400,11 @@ fun SettingsScreen(
             }
         }
 
-        // ---- warm-up ----
+        }
+        SettingsSection.Warmup -> {
         val warmup = gym.warmup
         val rows = warmupRows(warmup, gym.equipment)
-        Group("Warm-up", Modifier.padding(top = GroupGap)) {
+        Group("Warm-up") {
             ToggleRow(
                 label = "Build a warm-up",
                 on = warmup.enabled,
@@ -392,8 +439,9 @@ fun SettingsScreen(
             }
         }
 
-        // ---- rest timer ----
-        Group("Rest timer", Modifier.padding(top = GroupGap)) {
+        }
+        SettingsSection.Rest -> {
+        Group("Rest timer") {
             ToggleRow(
                 label = "Automatic rest",
                 hint = "Logging a set opens Rest",
@@ -448,9 +496,10 @@ fun SettingsScreen(
             }
         }
 
-        // ---- running ----
+        }
+        SettingsSection.Running -> {
         val running = gym.running
-        Group("Running", Modifier.padding(top = GroupGap)) {
+        Group("Running") {
             ToggleRow(
                 label = "Audio cues",
                 hint = "Speaks distance, time and pace",
@@ -480,9 +529,10 @@ fun SettingsScreen(
             StrapRow(container)
         }
 
-        // ---- appearance ----
+        }
+        SettingsSection.Appearance -> {
         val look = gym.appearance
-        Group("Appearance", Modifier.padding(top = GroupGap)) {
+        Group("Appearance") {
             GroupRow(vertical = 8.dp) {
                 QalaText("Theme", Modifier.weight(1f), QalaType.body)
                 ScalePicker(
@@ -512,6 +562,8 @@ fun SettingsScreen(
                 )
             }
             GroupRow(last = true) { QalaText(TitleSample, style = QalaType.stageTitle) }
+        }
+        }
         }
     }
 }

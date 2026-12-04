@@ -6,6 +6,12 @@ import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.SettingsRecord
 import com.qala.data.model.SkipReason
+import com.qala.data.model.AppearanceSettings
+import com.qala.data.model.GymSettings
+import com.qala.data.model.RestSettings
+import com.qala.data.model.RunningSettings
+import com.qala.data.model.ThemeMode
+import com.qala.data.model.TitleFont
 import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.today.DayStatus
@@ -72,5 +78,49 @@ class SettingsModelTest {
 
         assertEquals(listOf(20, 10, 5, 30, 15, 5, 30), listOf(stepWarmupMinutes(15, 1), stepWarmupMinutes(15, -1), stepWarmupMinutes(5, -1), stepWarmupMinutes(30, 1), stepWarmupMinutes(12, 1), stepWarmupMinutes(3, 1), stepWarmupMinutes(60, -1)))
         assertFalse(canStepWarmupMinutes(5, -1) || canStepWarmupMinutes(30, 1))
+    }
+
+    @Test
+    fun hubCoversEverySectionOnceInThreeCategories() {
+        assertEquals(listOf("Training", "Gym & gear", "Running & app"), SettingsHub.map { it.first.title })
+        val flat = SettingsHub.flatMap { it.second }
+        assertEquals(SettingsSection.entries.toSet(), flat.toSet())
+        assertEquals(SettingsSection.entries.size, flat.size)
+        assertEquals(
+            listOf(SettingsSection.Status, SettingsSection.Days, SettingsSection.Warmup, SettingsSection.Rest),
+            SettingsHub.first { it.first == SettingsCategory.Training }.second,
+        )
+        assertEquals(
+            listOf(SettingsSection.Units, SettingsSection.Bars, SettingsSection.Plates, SettingsSection.Equipment),
+            SettingsHub.first { it.first == SettingsCategory.Gym }.second,
+        )
+        assertEquals(
+            listOf(SettingsSection.Running, SettingsSection.Appearance),
+            SettingsHub.first { it.first == SettingsCategory.RunningApp }.second,
+        )
+        assertEquals(SettingsSection.Plates, SettingsFocus.Plates.section)
+    }
+
+    @Test
+    fun hubSummariesReflectStoredValues() {
+        val gym = GymSettings()
+        val days = SettingsRecord.DefaultTrainingWeekdays
+        assertEquals("Active · training as usual", sectionSummary(SettingsSection.Status, statusLine(null), days, WeightUnit.Lb, gym))
+        assertEquals("Getting today ready", sectionSummary(SettingsSection.Status, null, days, WeightUnit.Lb, gym))
+        assertEquals(weekdaySummary(days), sectionSummary(SettingsSection.Days, null, days, WeightUnit.Lb, gym))
+        assertEquals("lb · mi · min/mi", sectionSummary(SettingsSection.Units, null, days, WeightUnit.Lb, gym))
+        assertEquals("kg · km · min/km", sectionSummary(SettingsSection.Units, null, days, WeightUnit.Kg, gym))
+        assertEquals("45 lb bar · EZ 25 lb", sectionSummary(SettingsSection.Bars, null, days, WeightUnit.Lb, gym))
+        assertEquals("7 sizes", sectionSummary(SettingsSection.Plates, null, days, WeightUnit.Lb, gym))
+        assertEquals("8 sizes · 55 lb on", sectionSummary(SettingsSection.Plates, null, days, WeightUnit.Lb, gym.copy(plates = PlateSettings().with55(1.0))))
+        assertEquals("3 of 5 owned", sectionSummary(SettingsSection.Equipment, null, days, WeightUnit.Lb, gym))
+        assertEquals("15 min · soft tissue", sectionSummary(SettingsSection.Warmup, null, days, WeightUnit.Lb, gym))
+        assertEquals("Off", warmupSummary(WarmupSettings(enabled = false)))
+        assertEquals("Automatic · Vibrate", sectionSummary(SettingsSection.Rest, null, days, WeightUnit.Lb, gym))
+        assertEquals("Manual · Vibrate", restSummary(RestSettings(auto = false)))
+        assertEquals("Every 0.5 mi · auto-pause on", sectionSummary(SettingsSection.Running, null, days, WeightUnit.Lb, gym))
+        assertEquals("Cues off", runningSummary(RunningSettings(cues = false, autopause = false), WeightUnit.Lb))
+        assertEquals("Light · Qala Test", sectionSummary(SettingsSection.Appearance, null, days, WeightUnit.Lb, gym))
+        assertEquals("System · Faustina", appearanceSummary(AppearanceSettings(ThemeMode.System, TitleFont.Faustina)))
     }
 }
