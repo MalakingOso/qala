@@ -25,7 +25,7 @@ Plans: `docs/android-native.md` (the app). Only open and planned work is listed 
 | Recover and Wind down stages | taken out 2026-12-03; owner's call | The day now ends on its last real stage. Open: is a stage the right shape, or should the after-lift and evening summaries be cards; what content would they carry. Bringing them back is two `StageId` entries plus a skip flag. | the owner |
 | Navigation library choice | at the first real back stacks | android-native 3. | none (D20 decided) |
 | Record sync client (A3) | not started, out of the finish push (owner, 2026-11-13) | The outbox, clock sidecar and HLC wrapper exist; no HTTP client, and the server has no `/api/sync`. The phone stays offline-first on Room until built. | none |
-| Charts, map, stats screens (A5) | charts built 2026-11-13, map not built | Canvas charts (S51), table views and TalkBack sentences (D16), Progress/Body/Session complete, lift time split saved on the session (S42). Not built: the MapLibre map and the offline map area row (S43). | the map |
+| Charts, map, stats screens (A5) | charts built 2026-11-13, map built 2026-12-04 | Canvas charts (S51), table views and TalkBack sentences (D16), Progress/Body/Session complete, lift time split saved on the session (S42). Map: RunMap on the Summary, the Live screen (Numbers/Map switch) and a run detail screen off History rows, plus the offline map area row (S62). | none |
 
 ## Rust core and LS++
 
@@ -54,8 +54,8 @@ Plans: `docs/android-native.md` 10, `docs/rust-core.md` 4 and 5, `docs/plan-acco
 | How the Coach model is reached from the VPS | decided 2026-11-13 (D23, S34), not built | Models stay on callisto; the VPS reaches them over an outbound reverse tunnel; Elixir gateway later. | none |
 | MCP server for LLM choice | planned, not started | A Model Context Protocol server over the training data in the repo, beside the Coach route; auth via `requireUser`. | none |
 | Connect your own AI (Muse, OpenAI, Claude and others) | idea, 2026-12-03, not designed | Inbound MCP (above) is the recommended fit; outbound Coach via an OpenAI-compatible base URL, model name and key as a setting through the `LLM_GATEWAY_URL` seam; replies through the same validated Coach envelope. Open: auth for a remote MCP client, key storage, data leaving the box, keeping the Coach optional. | accounts (S22) for anything remote |
-| Glyph and sprite routes for the map style, or bundle them in the app | not started | android-native 7, 10. | none |
-| Serve the region `.pmtiles` for download | route supports Range | android-native 10. | A5 |
+| Glyph and sprite routes for the map style, or bundle them in the app | bundled 2026-12-04 | `assets/map` holds the style, the Noto Sans 0-255 PBFs and the v4 light sprites (S62); no server routes. | none |
+| Serve the region `.pmtiles` for download | serving `tiles/annarbor.pmtiles` | The route supports Range and the app downloads with resume (S62). | A5 |
 
 ## Web and desktop
 
