@@ -23,6 +23,8 @@ enum class HistoryKind { Lift, Run }
 /** One past session in a week group. */
 data class HistoryRow(
     val kind: HistoryKind,
+    /** The session's id: a run row opens its detail screen. */
+    val id: String,
     /** "Mon", "Tue": the session's local weekday. */
     val day: String,
     val title: String,
@@ -73,9 +75,9 @@ private fun liftRow(s: LiftSessionWithEntries, dayNames: Map<Int, String>, unit:
         val day = session.programDayIndex?.let { dayNames[it] }
         return when (session.stage) {
             LiftStage.WARMUP -> HistoryRow(
-                HistoryKind.Lift, dayLabel(date), day?.let { "$it warm-up" } ?: "Warm-up", "Marked done · nothing logged", session.startedAtMs,
+                HistoryKind.Lift, session.id, dayLabel(date), day?.let { "$it warm-up" } ?: "Warm-up", "Marked done · nothing logged", session.startedAtMs,
             )
-            else -> HistoryRow(HistoryKind.Lift, dayLabel(date), day ?: "Workout", "Marked done · no sets logged", session.startedAtMs)
+            else -> HistoryRow(HistoryKind.Lift, session.id, dayLabel(date), day ?: "Workout", "Marked done · no sets logged", session.startedAtMs)
         }
     }
     var volume = 0.0
@@ -93,18 +95,18 @@ private fun liftRow(s: LiftSessionWithEntries, dayNames: Map<Int, String>, unit:
     val parts = mutableListOf(volumeText(volume, unit))
     session.minutes?.let { parts.add("${round(it).toInt()} min") }
     val title = session.programDayIndex?.let { dayNames[it] } ?: "Lift"
-    return HistoryRow(HistoryKind.Lift, dayLabel(date), title, parts.joinToString(" · "), session.startedAtMs)
+    return HistoryRow(HistoryKind.Lift, session.id, dayLabel(date), title, parts.joinToString(" · "), session.startedAtMs)
 }
 
 private fun runRow(r: RunSessionEntity, unit: WeightUnit): HistoryRow {
     val date = localDate(r.startedAtMs, r.offsetMin)
     if (r.stub) {
-        return HistoryRow(HistoryKind.Run, dayLabel(date), "Run", "Marked done · no distance logged", r.startedAtMs)
+        return HistoryRow(HistoryKind.Run, r.id, dayLabel(date), "Run", "Marked done · no distance logged", r.startedAtMs)
     }
     val distance = "${distanceIn(unit, r.distanceM)} ${distanceUnit(unit)}"
     val seconds = r.movingSec ?: r.elapsedSec
     val detail = if (seconds > 0) "$distance · ${durationText(seconds)}" else distance
-    return HistoryRow(HistoryKind.Run, dayLabel(date), "Run", detail, r.startedAtMs)
+    return HistoryRow(HistoryKind.Run, r.id, dayLabel(date), "Run", detail, r.startedAtMs)
 }
 
 private fun weekLabel(weekStart: LocalDate): String {

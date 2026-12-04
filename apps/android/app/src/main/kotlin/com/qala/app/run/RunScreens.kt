@@ -588,12 +588,12 @@ private fun LiveHead(title: String, paused: Boolean, indoor: Boolean = false) {
 
 /** A small upper-case label on the wash. */
 @Composable
-private fun WashLabel(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Unspecified) =
+internal fun WashLabel(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Unspecified) =
     QalaText(text.uppercase(), modifier, Wash.Kicker, Wash.Text2, textAlign, maxLines = 1)
 
 /** A label over a figure, straight on the wash. */
 @Composable
-private fun WashFigure(label: String, value: String, size: Int, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Start) {
+internal fun WashFigure(label: String, value: String, size: Int, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Start) {
     Column(modifier) {
         WashLabel(label, Modifier.fillMaxWidth(), textAlign)
         FitFigure(value, size, Modifier.padding(top = 4.dp), textAlign)
@@ -680,7 +680,7 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
                 ) { RunSeries(run.points, unit) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Splits(run, unit)
+                RunSplits(run, unit)
                 if (state.run.indoor) {
                     WashCard {
                         QalaText("Treadmill distance (optional)", style = QalaType.cardTitle, color = c.fg)
@@ -765,7 +765,7 @@ private fun seriesTable(points: List<com.qala.data.core.RunPoint>, unit: WeightU
 
 /** The splits as a card on the wash: the split, its distance, its pace and its average heart rate, in columns. */
 @Composable
-private fun Splits(run: ProcessedRun, unit: WeightUnit) {
+internal fun RunSplits(run: ProcessedRun, unit: WeightUnit) {
     if (run.splits.isEmpty()) return
     val c = Qala.colors
     WashCard {
