@@ -65,6 +65,7 @@ import com.qala.app.today.effortText
 import com.qala.data.core.ProcessedRun
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunLive
+import com.qala.data.core.RunPoint
 import com.qala.data.core.RunLiveStep
 import com.qala.data.core.RunPlanOutcome
 import com.qala.data.core.RunStepIntensity
@@ -370,6 +371,13 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
     val step = live?.step
     val steps = state.run.opts?.workout?.steps.orEmpty()
     val nextStep = step?.let { steps.getOrNull(it.step.index + 1) }
+    var showMap by rememberSaveable { mutableStateOf(false) }
+    // The Live map follows the accepted fixes. Points only carry position: the line and the
+    // start/finish dots need nothing else, and there are no splits yet.
+    val track by container.runRecording.track.collectAsState()
+    val trackPoints = remember(track) {
+        track.map { RunPoint(t = 0.0, lat = it.lat, lon = it.lon, speedMps = 0.0, distM = 0.0, acc = 0.0) }
+    }
 
     // Keep screen awake & speak cues locally when indoor without the foreground service.
     DisposableEffect(indoor) {
@@ -466,18 +474,35 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
                         QalaText("All intervals finished. Tap Finish run whenever you're ready.", Modifier.padding(top = 4.dp), QalaType.body, c.fg)
                     }
                 }
-                Column(
-                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = liveDescription(live, unit) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    FitFigure(heroValue, 128, textAlign = TextAlign.Center)
-                    WashLabel(heroLabel, Modifier.padding(top = 10.dp), TextAlign.Center)
+                if (!indoor) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ChoiceChip("Numbers", !showMap, { showMap = false }, Modifier.weight(1f))
+                        ChoiceChip("Map", showMap, { showMap = true }, Modifier.weight(1f))
+                    }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Wash.Line))
-                Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                    figures.chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            row.forEach { (label, value) -> WashFigure(label, value, 42, Modifier.weight(1f), TextAlign.Center) }
+                if (showMap && !indoor) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        WashFigure("Distance", "${distanceText(live?.distM ?: 0.0, unit)} ${distanceUnit(unit)}", 42, Modifier.weight(1f), TextAlign.Center)
+                        WashFigure("Time", elapsedText(live?.elapsedSec ?: 0.0), 42, Modifier.weight(1f), TextAlign.Center)
+                    }
+                    RunMap(trackPoints, emptyList(), unit, Modifier.fillMaxWidth(), followLast = true)
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = liveDescription(live, unit) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        FitFigure(heroValue, 128, textAlign = TextAlign.Center)
+                        WashLabel(heroLabel, Modifier.padding(top = 10.dp), TextAlign.Center)
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Wash.Line))
+                    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                        figures.chunked(2).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                row.forEach { (label, value) -> WashFigure(label, value, 42, Modifier.weight(1f), TextAlign.Center) }
+                            }
                         }
                     }
                 }

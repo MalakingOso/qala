@@ -33,6 +33,9 @@ import kotlinx.serialization.Serializable
 /** One raw position from the fix source, on the run's clock (see [LocationFixSource]). */
 data class RawFix(val tMs: Long, val lat: Double, val lon: Double, val acc: Double, val ele: Double? = null)
 
+/** One accepted position of the run in progress, for the Live map. Times and accuracy stay in the fix table. */
+data class LatLon(val lat: Double, val lon: Double)
+
 /**
  * The run in progress, as the meta key [MetaKeys.RUN_ACTIVE] holds it. It is not a `run_session` row, which feeds the engine
  * and the schedule: an open run must never count as a logged one. [finishedAtMs] is set when Finish is pressed, so a process
@@ -86,6 +89,14 @@ class RunRecording(
 
     /** The guided and periodic cues the live run produces. A replay after a kill produces none: they were spoken already. */
     val events: SharedFlow<RunEvent> = _events
+
+    private val _track = MutableStateFlow<List<LatLon>>(emptyList())
+
+    /**
+     * The accepted fixes as points, for the Live map only. It renders while the screen is visible
+     * and costs the recording nothing: the service never reads it.
+     */
+    val track: StateFlow<List<LatLon>> = _track
 
     private sealed interface Cmd {
         class Start(
@@ -283,6 +294,7 @@ class RunRecording(
         gapNext = false
         val r = feed.push(f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), f.ele, gap) ?: return
         r.events.forEach { _events.tryEmit(it) }
+        _track.value = _track.value + LatLon(f.lat, f.lon)
         _state.value = RunState.Active(a, r.live, hr)
     }
 
@@ -329,14 +341,18 @@ class RunRecording(
         }
         val f = RunFeed(a.opts, a.startedAtMs)
         var last = Long.MIN_VALUE
+        val recovered = mutableListOf<LatLon>()
         for (row in db.runFixDao().fixes(a.id)) {
-            f.push(row.tMs, row.lat, row.lon, row.acc, row.hr, row.ele, row.gap == 1)
+            if (f.push(row.tMs, row.lat, row.lon, row.acc, row.hr, row.ele, row.gap == 1) != null) {
+                recovered.add(LatLon(row.lat, row.lon))
+            }
             repeat(row.advances) { f.advance() }
             last = row.tMs
         }
         feed = f
         active = a
         lastTMs = last
+        _track.value = recovered
         gapNext = true                                            // whatever comes next follows a stretch with no recording
         Log.i(TAG, "recovered run ${a.id}: ${f.live?.points ?: 0} points, ${f.live?.distM ?: 0.0} m, cut ${f.cutMs} ms, finished=${a.finishedAtMs != null}")
         if (a.finishedAtMs != null) {
@@ -354,6 +370,7 @@ class RunRecording(
         active = null
         finished = null
         hr = null
+        _track.value = emptyList()
         db.metaDao().remove(MetaKeys.RUN_ACTIVE)
         _state.value = RunState.Idle
     }
