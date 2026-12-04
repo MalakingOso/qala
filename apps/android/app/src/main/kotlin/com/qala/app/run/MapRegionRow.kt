@@ -46,6 +46,8 @@ private sealed interface Region {
 fun MapRegionRow(container: AppContainer) {
     val context = LocalContext.current
     val dest = remember { MapSetup.regionFile(context) }
+    // A download lands in a .part file and is renamed when complete, so a cut one is never mistaken for a map.
+    val part = remember { File(dest.parentFile, dest.name + ".part") }
     var region by remember { mutableStateOf<Region>(Region.Missing) }
     var confirmRemove by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -60,20 +62,21 @@ fun MapRegionRow(container: AppContainer) {
     fun download() {
         confirmRemove = false
         container.scope.launch {
-            val ok = fetchRegion("${BuildConfig.COACH_BASE_URL}/tiles/${MapSetup.REGION_FILE}", dest) { done, total ->
+            val ok = fetchRegion("${BuildConfig.COACH_BASE_URL}/tiles/${MapSetup.REGION_FILE}", part, dest) { done, total ->
                 region = Region.Fetching(done, total)
             }
             if (ok) {
                 container.database.metaDao().put(MetaEntity(MetaKeys.MAP_REGION_PATH, dest.absolutePath))
                 region = Region.Present(dest.length())
             } else {
-                region = Region.Failed(dest.length())
+                region = Region.Failed(part.length())
             }
         }
     }
     fun remove() {
         container.scope.launch {
             dest.delete()
+            part.delete()
             container.database.metaDao().remove(MetaKeys.MAP_REGION_PATH)
             confirmRemove = false
             region = Region.Missing
@@ -120,14 +123,14 @@ private fun sizeText(bytes: Long): String =
     else "%d KB".format(java.util.Locale.US, bytes / 1_000)
 
 /**
- * Fetches [url] into [dest], resuming a partial file with Range. Returns true on a complete file.
+ * Fetches [url] into [part], resuming it with Range, and renames it to [dest] once complete. Returns true on a complete file.
  * [onProgress] gets bytes written so far and the total when the server states one.
  */
-private suspend fun fetchRegion(url: String, dest: File, onProgress: (Long, Long?) -> Unit): Boolean =
+private suspend fun fetchRegion(url: String, part: File, dest: File, onProgress: (Long, Long?) -> Unit): Boolean =
     withContext(Dispatchers.IO) {
         try {
-            dest.parentFile?.mkdirs()
-            val existing = if (dest.exists()) dest.length() else 0L
+            part.parentFile?.mkdirs()
+            val existing = if (part.exists()) part.length() else 0L
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
@@ -136,10 +139,10 @@ private suspend fun fetchRegion(url: String, dest: File, onProgress: (Long, Long
             conn.connect()
             val append = conn.responseCode == HttpURLConnection.HTTP_PARTIAL
             if (conn.responseCode != HttpURLConnection.HTTP_OK && !append) return@withContext false
-            if (!append) dest.delete()
+            if (!append) part.delete()
             val total = conn.headerFields["Content-Range"]?.firstOrNull()?.substringAfterLast('/')?.toLongOrNull()
                 ?: conn.contentLengthLong.takeIf { it > 0 }?.let { it + if (append) existing else 0 }
-            RandomAccessFile(dest, "rw").use { out ->
+            RandomAccessFile(part, "rw").use { out ->
                 if (append) out.seek(existing)
                 val buf = ByteArray(64 * 1024)
                 var done = if (append) existing else 0L
@@ -153,8 +156,9 @@ private suspend fun fetchRegion(url: String, dest: File, onProgress: (Long, Long
                     }
                 }
             }
-            if (total != null && dest.length() < total) return@withContext false
-            true
+            if (total != null && part.length() < total) return@withContext false
+            dest.delete()
+            part.renameTo(dest)
         } catch (e: Exception) {
             false
         }
