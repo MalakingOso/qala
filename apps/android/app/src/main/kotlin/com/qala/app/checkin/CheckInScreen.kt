@@ -77,7 +77,7 @@ fun CheckInScreen(
     WashPage(
         scroll,
         WashScrim.Soft,
-        head = { ScreenHead("How are you walking in?", eyebrow = plan.eyebrow, onBack = onBack) },
+        head = { ScreenHead("Check-in", eyebrow = plan.eyebrow, onBack = onBack) },
         pinned = {
             PinnedBar {
                 PrimaryButton(

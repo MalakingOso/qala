@@ -218,9 +218,9 @@ fun heroFor(snapshot: EngineSnapshot, plan: TodayPlan, viewing: Int, nowIndex: I
             )
             StageState.SKIPPED -> skipped(stage.id, HeroLayout.CheckIn, kicker)
             else -> Hero(
-                stage.id, HeroLayout.CheckIn, kicker, "How are you walking in?",
+                stage.id, HeroLayout.CheckIn, kicker, "Check-in",
                 lines = listOf(checkInLine(plan)),
-                cta = Cta("Check in", Destination.CheckIn, CtaIcon.CircleCheck),
+                cta = Cta("Start", Destination.CheckIn, CtaIcon.CircleCheck),
                 ctaEnabled = live,
             )
         })
@@ -274,6 +274,14 @@ fun heroFor(snapshot: EngineSnapshot, plan: TodayPlan, viewing: Int, nowIndex: I
 }
 
 private fun kicker(stage: DayStage, isNow: Boolean): String {
+    if (stage.id == StageId.CHECK_IN) {
+        return when {
+            stage.state == StageState.DONE -> "Done"
+            stage.state == StageState.SKIPPED -> "Skipped"
+            isNow -> "Now"
+            else -> "Preview"
+        }
+    }
     val name = stage.id.label.lowercase()
     return when {
         stage.state == StageState.DONE -> "Done · $name"
@@ -427,33 +435,28 @@ fun readinessCard(snapshot: EngineSnapshot): InfoCard {
     val average = r.average28d?.let { scorePoints(it) }
     val ready = readyDatesSentence(r, snapshot.date)
     return InfoCard(
-        kicker = if (r.checkedInToday) "Readiness · $points of 100" else "Readiness · estimate $points of 100",
-        title = if (average == null) "No average yet" else againstAverage(points, average),
+        kicker = if (r.checkedInToday) "Readiness" else "Readiness · estimate",
+        title = "$points / 100",
         lines = listOfNotNull(
-            average?.let { "Your 28-day average is $it." },
-            if (r.checkedInToday) null else "This is an estimate from training. Check in to firm it up.",
+            average?.let { "28-day avg $it" },
             ready,
         ),
     )
 }
 
 /**
- * Which muscles are not ready yet, in plain words: "Quads ready Wednesday, everything else is ready now." Muscles that
+ * Which muscles are not ready yet, in plain words: "Quads ready Wednesday." Muscles that
  * come back the same day share a clause, and one still loaded after the cap says so.
+ * Returns null when everything is ready.
  */
-fun readyDatesSentence(readiness: ReadinessSummary, today: String): String {
-    if (readiness.readyDates.isEmpty()) return "Everything is ready now."
+fun readyDatesSentence(readiness: ReadinessSummary, today: String): String? {
+    if (readiness.readyDates.isEmpty()) return null
     val clauses = readiness.readyDates.groupBy { it.date to it.capped }.map { (key, group) ->
         val names = joinWords(group.map { muscleName(it.muscle) })
         val (date, capped) = key
         if (capped) "$names still loaded after three weeks" else "$names ready ${dayWord(today, date)}"
     }
-    // One clause reads as a sentence with its tail; several are set off with semicolons, since a clause can hold a list.
-    return if (clauses.size == 1) {
-        clauses[0].capitalized() + ", everything else is ready now."
-    } else {
-        clauses.joinToString("; ").capitalized() + ". Everything else is ready now."
-    }
+    return clauses.joinToString("; ").capitalized() + "."
 }
 
 // ---- next run ----

@@ -274,12 +274,14 @@ private fun TodayContent(
                 .padding(bottom = bottomInset + 16.dp),
         ) {
             model.status?.let { card -> SheetCard { StatusContent(card, model, ui) } }
-            SheetCard { InfoContent(model.readiness, onGo) }
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SheetCard(Modifier.weight(1f).fillMaxHeight()) { InfoContent(model.nextRun, onGo) }
-                SheetCard(Modifier.weight(1f).fillMaxHeight()) { WeekContent(model.week, onGo) }
+                ReadinessTile(model.readiness, onGo, Modifier.weight(1.15f).fillMaxHeight())
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SheetCard(Modifier.fillMaxWidth()) { InfoContent(model.weight, onGo) }
+                    SheetCard(Modifier.fillMaxWidth()) { InfoContent(model.nextRun, onGo) }
+                }
             }
-            SheetCard { InfoContent(model.weight, onGo) }
+            SheetCard(Modifier.padding(top = 8.dp)) { WeekContent(model.week, onGo) }
         }
     }
     Layer(Slot.DayLabel) { GroupLabel("The day") }
@@ -469,6 +471,35 @@ private fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState)
                 PrimaryButton("I am better", onClick = { container.feelingBetterAsked = true; end() }, modifier = Modifier.weight(1f))
                 SecondaryButton("Still sick", onClick = { container.feelingBetterAsked = true }, modifier = Modifier.weight(1f))
             }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessTile(card: InfoCard, onGo: (Destination) -> Unit, modifier: Modifier = Modifier) {
+    val c = Qala.colors
+    val border = QalaTokens.borderWidth
+    val parts = card.title.split(" / ")
+    Column(
+        modifier
+            .beamerSurface(c.fg, c.fg, QalaTokens.radiusLg, c.shadowCard)
+            .padding(border + 16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column {
+            QalaText(card.kicker.uppercase(), style = QalaType.groupLabel, color = c.bgSurface.copy(alpha = 0.7f), maxLines = 1)
+            if (parts.size == 2) {
+                Row(Modifier.padding(top = 8.dp).semantics { heading() }, verticalAlignment = Alignment.Bottom) {
+                    QalaText(parts[0], style = QalaType.figure.copy(fontSize = 48.sp, lineHeight = 48.sp), color = c.bgSurface, maxLines = 1)
+                    QalaText(" / ${parts[1]}", Modifier.padding(bottom = 6.dp), QalaType.figureUnit, c.bgSurface.copy(alpha = 0.65f), maxLines = 1)
+                }
+            } else {
+                QalaText(card.title, Modifier.padding(top = 8.dp).semantics { heading() }, QalaType.cardTitle, c.bgSurface)
+            }
+        }
+        Column(Modifier.padding(top = 12.dp)) {
+            card.lines.forEach { QalaText(it, Modifier.padding(top = 4.dp), BodyStyle, c.bgSurface.copy(alpha = 0.8f)) }
+            card.action?.let { LinkButton(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 4.dp)) }
         }
     }
 }

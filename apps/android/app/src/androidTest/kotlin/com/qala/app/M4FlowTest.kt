@@ -184,7 +184,7 @@ class M4FlowTest {
         openSkipSheet()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         waitFor { rule.onAllNodes(sheetPane("Skip today")).fetchSemanticsNodes().isEmpty() }
-        rule.onNodeWithText("How are you walking in?").assertExists()      // still on Today
+        rule.onNodeWithText("Check-in").assertExists()      // still on Today
         assertFalse("the activity did not finish", rule.activity.isFinishing)
     }
 

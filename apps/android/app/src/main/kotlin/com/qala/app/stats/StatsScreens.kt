@@ -329,14 +329,14 @@ private fun ReadinessCard(score: Int?, average: Int?, checkedIn: Boolean, curve:
     }
 }
 
-/** "How are you walking in?" with the way to the check-in, for a day that has none yet. */
+/** "Check-in" with the way to the check-in, for a day that has none yet. */
 @Composable
 private fun CheckInCard(hasScore: Boolean, onCheckIn: () -> Unit) {
     GlassCard(
         body = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    QalaText("How are you walking in?", style = QalaType.cardTitle, color = glassInk())
+                    QalaText("Check-in", style = QalaType.cardTitle, color = glassInk())
                     QalaText(
                         if (hasScore) "An estimate from your training. Check in to firm it up." else "Your first check-in sets it. The 28-day average builds as you check in.",
                         Modifier.padding(top = 2.dp), MetaStyle, glassMuted(),

@@ -60,8 +60,8 @@ class SkipModelTest {
 
     @Test
     fun whatHappensAndSpanLineCopy() {
-        assertTrue("shifts out" in whatHappens(SkipReason.Vacation, null, SkipSpan.Seven, shifts = true))
-        assertTrue("stays where it is" in whatHappens(SkipReason.Break, null, SkipSpan.Day, shifts = false))
+        assertTrue("pushes back" in whatHappens(SkipReason.Vacation, null, SkipSpan.Seven, shifts = true))
+        assertEquals("Today's workout is skipped.", whatHappens(SkipReason.Break, null, SkipSpan.Day, shifts = false))
         assertTrue("front delts" in whatHappens(SkipReason.Injured, "frontdelts", SkipSpan.Day, shifts = false))
         assertEquals("Today only", spanLine(status(SkipReason.Sick, StatusSpan.OneDay), today))
         assertEquals("Since Monday, until you say so", spanLine(status(SkipReason.Sick, StatusSpan.Range("2026-10-05", null)), today))

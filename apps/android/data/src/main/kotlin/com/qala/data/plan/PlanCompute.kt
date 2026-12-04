@@ -185,7 +185,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
     }
 
     private fun loggedLift(session: LiftSessionWithEntries, programDay: Int, evaluated: EvaluatedProgram?, names: DayOverview?): PlanLift {
-        val byId = names?.exercises?.associate { it.exerciseId to it.name }.orEmpty()
+        val byId = names?.exercises?.associateBy { it.exerciseId }.orEmpty()
         val exercises = session.entries.sortedBy { it.entry.position }.mapNotNull { e ->
             val done = e.sets.filter { it.completed }.sortedBy { it.position }
             val work = done.filter { !it.warmup }.map(::loggedSet)
@@ -193,7 +193,14 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             if (work.isEmpty() && warm.isEmpty()) {
                 null
             } else {
-                ExerciseOverview(e.entry.exerciseId, byId[e.entry.exerciseId] ?: humanize(e.entry.exerciseId), work, warm)
+                val info = byId[e.entry.exerciseId]
+                ExerciseOverview(
+                    e.entry.exerciseId,
+                    info?.name ?: humanize(e.entry.exerciseId),
+                    work,
+                    warm,
+                    equipment = info?.equipment ?: "",
+                )
             }
         }
         return PlanLift(

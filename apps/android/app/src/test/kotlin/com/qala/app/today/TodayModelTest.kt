@@ -95,7 +95,8 @@ class TodayModelTest {
     @Test
     fun readinessWeekWeightAndNextRunCardsAndEmptyStates() {
         val rCard = readinessCard(fullSnapshot(readiness = readiness(ready = listOf(ReadyDate("quads", "2026-10-09", false)))))
-        assertEquals("Readiness · 72 of 100", rCard.kicker)
+        assertEquals("Readiness", rCard.kicker)
+        assertEquals("72 / 100", rCard.title)
         assertTrue(rCard.lines.any { "Quads ready Friday" in it })
         assertTrue(readinessCard(fullSnapshot(readiness = readiness(checkedIn = false))).kicker.contains("estimate"))
         assertEquals("In line with your average", againstAverage(72, 74))

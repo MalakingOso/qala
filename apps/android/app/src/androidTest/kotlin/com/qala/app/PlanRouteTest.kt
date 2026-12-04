@@ -192,12 +192,12 @@ class PlanRouteTest {
         // The workout finished from Plan comes back to Plan, where the day is done: its tab, its card and its buttons say so.
         waitForText("This week")
         waitFor { rule.onAllNodes(hasContentDescription("done", substring = true) and hasContentDescription("Friday", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        waitForText("See what you did")
+        waitForText("Review")
         rule.onNodeWithText("Start workout").assertDoesNotExist()
         waitForText("FRIDAY, ", substring = true)
 
-        // See what you did leads to History, and Back returns to Plan.
-        rule.onNodeWithText("See what you did").performClick()
+        // Review leads to History, and Back returns to Plan.
+        rule.onNodeWithText("Review").performClick()
         waitFor { rule.onAllNodes(hasContentDescription("Days of the week")).fetchSemanticsNodes().isEmpty() }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("This week")

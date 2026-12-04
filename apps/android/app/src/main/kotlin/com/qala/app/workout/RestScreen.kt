@@ -192,11 +192,17 @@ private fun PerSide(perSide: List<Double>, inventory: List<PlateEntry>) {
 @Composable
 private fun AutoregCard(note: AutoregNote, unit: WeightUnit, modifier: Modifier) {
     val c = Qala.colors
-    val why = if (note.why == AutoregWhy.CapOverflow) "the rest would have run past its limit" else "that was the second grind in a row"
     val words = when (note.action) {
-        AutoregAction.DropRemaining -> "Dropped ${setsLeft(note.sets)} left of this lift, since $why."
-        AutoregAction.Lower -> "Lowered ${setsLeft(note.sets)} left of this lift by ${note.percent}%" +
-            (note.weight?.let { ", the next to ${formatWeight(it)} ${unitLabel(unit)}" } ?: "") + ", since $why."
+        AutoregAction.DropRemaining -> "Dropped ${setsLeft(note.sets)} left — still a grind after lowering the weight."
+        AutoregAction.Lower -> {
+            val why = if (note.why == AutoregWhy.CapOverflow) {
+                "recovering for the next set would need more than your max rest"
+            } else {
+                "two grinds in a row"
+            }
+            "Lowered ${setsLeft(note.sets)} left by ${note.percent}%" +
+                (note.weight?.let { " (next: ${formatWeight(it)} ${unitLabel(unit)})" } ?: "") + " — $why."
+        }
     }
     WashCard(modifier) {
         GroupLabel("Load adjusted")

@@ -130,6 +130,8 @@ Plans: `docs/android-native.md` 10, `docs/rust-core.md` 4 and 5, `docs/plan-acco
 | Body composition records (P7) | planned | PLAN 16f | none (D30 decided: no photos) |
 | Route library (R5), HR-zone coaching (R6) | planned, not built | PLAN 16a | V01 |
 | More bar renders, per-exercise bar (L13) | EZ bar done | PLAN 16b | none (D24 decided, build owed) |
+| Plan screen polish (+Workout / +Run buttons & "This week") | planned | update the view of the +Workout and +Run buttons and "This week" on Plan | owner |
+| Settings screen organization | planned | rethink grouping and layout of the Settings screen | owner |
 
 ## Tooling
 

@@ -102,7 +102,7 @@ class DayTab(
 
 /**
  * A button on the day. [primary] is the ember one: only today's carries it, and only where there is something to start.
- * A done day offers "See what you did" as a quiet one.
+ * A done day offers "Review" as a quiet one.
  *
  * TODO: the web page also has "Do this today instead" on a later day (needs a program-day argument Route.Workout does
  * not carry yet) and "Skip this day" / "Undo skip" (the skip sheet is built around today). Neither is built here.
@@ -110,7 +110,7 @@ class DayTab(
 class PlanCta(val label: String, val to: Destination, val icon: CtaIcon, val primary: Boolean = true)
 
 /** On a done day: History, which opens as a screen of its own for now, not on that session (TODO once History takes an argument). */
-private val SeeWhatYouDid = PlanCta("See what you did", Destination.History, CtaIcon.None, primary = false)
+private val SeeWhatYouDid = PlanCta("Review", Destination.History, CtaIcon.None, primary = false)
 
 /**
  * What Today would do next on today's lift day: the stage the day is on and the live button Today's hero offers for it
@@ -162,7 +162,7 @@ class DayCard(
     val cta: PlanCta? = null,
     /** A line under the button: why it is not Start workout. */
     val ctaNote: String? = null,
-    /** The quiet button under it: "See what you did". */
+    /** The quiet button under it: "Review". */
     val secondary: PlanCta? = null,
     /** True on today: the card carries the shadow. */
     val hero: Boolean = false,

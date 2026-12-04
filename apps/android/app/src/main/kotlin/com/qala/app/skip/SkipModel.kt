@@ -111,32 +111,29 @@ fun confirmLabel(draft: SkipDraft, mode: SkipMode): String = when {
 
 fun dismissLabel(mode: SkipMode): String = if (mode == SkipMode.New) "Keep training" else "Cancel"
 
-/** "today", "for 3 days", "until you say so": how long, as a phrase after a verb. */
+/** "today", "for 3 days", "until you resume": how long, as a phrase after a verb. */
 private fun duration(span: SkipSpan): String = when (span) {
     SkipSpan.Day -> "today"
     SkipSpan.Three -> "for 3 days"
     SkipSpan.Seven -> "for 7 days"
-    SkipSpan.Open -> "until you say so"
+    SkipSpan.Open -> "until you resume"
 }
 
 /**
  * The live "what happens" line under the reasons: what the plan does for this reason, muscle and span. [shifts] is the
  * core's `shifts_plan` for the reason (vacation and sick push the plan out); an injury trains around the muscle instead.
- * Nothing in it counts against anyone.
  */
 fun whatHappens(reason: SkipReason, muscle: String?, span: SkipSpan, shifts: Boolean): String = when {
     reason == SkipReason.Injured -> {
         val which = muscle?.let { "Direct ${muscleName(it)} work" } ?: "Direct work for the muscle you pick"
-        "$which pauses ${duration(span)} and lifts that lean on it run at half volume. Everything else stays."
+        "$which is paused ${duration(span)}, and lifts using it drop to half volume."
     }
-    reason == SkipReason.Vacation && shifts -> "Away from training ${duration(span)}. Your plan shifts out by the days you are gone."
-    reason == SkipReason.Sick && shifts -> "Resting to get well ${duration(span)}. Your plan shifts out, so nothing is lost."
-    shifts -> "Training pauses ${duration(span)}. Your plan shifts out, so nothing is lost."
+    shifts -> "No workouts ${duration(span)}. Your plan pushes back so you don't miss any sessions."
     else -> when (span) {
-        SkipSpan.Day -> "Today rests. Your plan stays where it is."
-        SkipSpan.Three -> "The next 3 days rest. Your plan stays where it is."
-        SkipSpan.Seven -> "The next 7 days rest. Your plan stays where it is."
-        SkipSpan.Open -> "Days rest until you say so. Your plan stays where it is."
+        SkipSpan.Day -> "Today's workout is skipped."
+        SkipSpan.Three -> "Workouts are skipped for 3 days."
+        SkipSpan.Seven -> "Workouts are skipped for 7 days."
+        SkipSpan.Open -> "Workouts are skipped until you resume."
     }
 }
 
