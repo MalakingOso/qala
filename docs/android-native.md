@@ -42,7 +42,7 @@ KMP and Compose Multiplatform would keep iOS open (PLAN 3 says iOS waits for a f
 
 `app`, `design` and `data` exist (2026-10-13). There is no separate `core/` module: the UniFFI bindings and the Gradle task that builds the Rust library live in `data/` (moved there in M2). `run/` doesn't exist yet. Dependency injection: constructor injection through a hand-written `AppContainer` (built in `MainActivity`, exposed by a CompositionLocal). Navigation: no navigation library. A sealed `Route` held in `rememberSaveable` plus a `BackHandler` covers five tabs and the pushed screens (seven on main on 2026-10-13: History, Settings, Plates, CheckIn, WarmUp, Workout, Run, the last three still stubs). Navigation Compose versus Navigation 3 stays open until A4, where real back stacks and arguments appear. Both are still unverified for September 2026.
 
-Navigation (D20, 2026-11-13): keep the hand-written `Nav` (a route, an origin tab and one parent) until a screen needs a third level or deep links. Revisit Navigation Compose or Navigation 3 then.
+Navigation (D20, 2026-11-13, superseded 2026-12-04): the hand-written `Nav` ran out of room (the second Back lost the parent, arguments sat beside the route, a screen lost its state on leaving), so the shell now runs on Navigation 3 1.2.2: serializable `Route` keys on a back stack, `NavDisplay` with per-entry saved state and predictive back, and the stack rules as plain list functions in `Navigation.kt`.
 
 ## 4. Design system
 
