@@ -107,7 +107,7 @@ class AppContainer(
     val pendingRoute = MutableStateFlow<Route?>(null)
 
     /** The run in progress: the recorder, the stored fixes and the live numbers. Process-wide, like the workout, and the service is only glue to it. */
-    val runRecording = RunRecording(database, runs, scope, now = { env.clock.nowMs() })
+    val runRecording = RunRecording(database, runs, scope, now = { env.clock.nowMs() }, settings = settings)
 
     /** The heart-rate strap the lifter picked, or null; this install's, in the meta table. */
     suspend fun strapAddress(): String? =

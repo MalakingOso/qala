@@ -30,22 +30,27 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,10 +63,18 @@ import com.qala.app.charts.RunSeries
 import com.qala.app.today.distanceUnit
 import com.qala.app.today.effortText
 import com.qala.data.core.ProcessedRun
+import com.qala.data.core.RunEvent
 import com.qala.data.core.RunLive
+import com.qala.data.core.RunLiveStep
+import com.qala.data.core.RunPlanOutcome
+import com.qala.data.core.RunStepIntensity
+import com.qala.data.core.RunStepKind
+import com.qala.data.core.RunWorkoutStep
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.GymSettings
+import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
+import com.qala.design.ChoiceChip
 import com.qala.design.GroupLabel
 import com.qala.design.GroupRow
 import com.qala.design.LinkButton
@@ -74,6 +87,7 @@ import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaSwitch
 import com.qala.design.QalaText
+import com.qala.design.QalaTextField
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.ScalePicker
@@ -118,25 +132,42 @@ fun RunRoute(snapshot: EngineSnapshot, onBack: () -> Unit) {
 private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> Unit) {
     val context = LocalContext.current
     val container = LocalAppContainer.current
-    val scope = rememberCoroutineScope()
     val c = Qala.colors
     val unit = snapshot.unit
     // A planned run names the screen only when it is today's: a run started on another day is just a run.
     val next = snapshot.nextRun?.takeIf { it.date == snapshot.date }?.plan
-    val title = next?.let { "${it.label} · ${distanceIn(unit, it.distanceM)} ${distanceUnit(unit)}" } ?: "Run"
+    var freeRun by rememberSaveable { mutableStateOf(false) }
+    var indoor by rememberSaveable { mutableStateOf(false) }
+    val activePlan = if (freeRun) null else next
+    val title = activePlan?.let {
+        if (it.isWalkRun && it.targetSec != null) "${it.label} · ${(it.targetSec!! / 60).coerceAtLeast(1)} min"
+        else "${it.label} · ${distanceIn(unit, it.distanceM)} ${distanceUnit(unit)}"
+    } ?: "Run"
     var blocked by remember { mutableStateOf(false) }
     val gps = rememberGpsStatus()
 
     fun begin() {
         // The container's scope, not the screen's: starting the run swaps this screen for Live, and that must not cancel the service start.
+        val workout = activePlan?.workout
+        val opts = runOpts(gym.running, unit, workout = workout, indoor = indoor)
         container.scope.launch {
-            container.runRecording.start(title, runOpts(gym.running, unit))
-            RunRecordingService.start(context)
+            container.runRecording.start(
+                title = title,
+                opts = opts,
+                indoor = indoor,
+                isPlanRun = activePlan != null && snapshot.activeRunPlanName != null,
+                isWalkRun = activePlan?.isWalkRun == true,
+            )
+            // Indoor runs only start the location foreground service if location permission is already granted;
+            // otherwise LiveRun runs the 1 Hz timer + CuePlayer directly with keepScreenOn.
+            if (!indoor || granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
+                RunRecordingService.start(context)
+            }
         }
     }
 
-    // The asks go in order, one after the other: precise location (a refusal stops the run), notifications (a refusal is fine),
-    // then once, the exemption from battery optimisation.
+    // The asks go in order, one after the other: precise location (a refusal stops outdoor runs; indoor skips it),
+    // notifications (a refusal is fine), then once, the exemption from battery optimisation.
     val battery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { begin() }
     fun askBattery() {
         val prefs = context.getSharedPreferences("qala", Context.MODE_PRIVATE)
@@ -163,43 +194,112 @@ private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> U
             blocked = false
             askNotifications()
         } else {
-            blocked = true        // approximate-only is not enough to record a run
+            blocked = true        // approximate-only is not enough to record an outdoor run
         }
     }
     fun start() {
-        if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) askNotifications()
-        else location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        if (indoor) {
+            blocked = false
+            begin()
+        } else if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
+            askNotifications()
+        } else {
+            location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
     }
 
     WashPage(
         scroll = rememberScrollState(),
         scrim = WashScrim.Soft,
-        head = { ScreenHead(title, eyebrow = if (next != null) "Next run" else "Run", onBack = onBack) },
-        pinned = { PinnedBar { PrimaryButton("Start run", ::start, large = true, icon = QalaIcons.Play) } },
+        head = { ScreenHead(title, eyebrow = if (activePlan != null) "Next run" else "Run", onBack = onBack) },
+        pinned = { PinnedBar { PrimaryButton(if (indoor) "Start indoor run" else "Start run", ::start, large = true, icon = QalaIcons.Play) } },
     ) {
-        WashCard(contentPadding = 0.dp) {
-            GroupRow {
-                QalaIcon(QalaIcons.SignalHigh, null, size = 18.dp, tint = if (gps.good) c.progress else c.fgMuted)
-                QalaText(gps.text, Modifier.weight(1f).semantics { contentDescription = "GPS status, ${gps.text}" }, QalaType.log.copy(fontSize = 13.sp), if (gps.good) c.fg else c.fgMuted)
-            }
-            GroupRow(last = next == null && !blocked) {
-                QalaIcon(QalaIcons.Volume2, null, size = 18.dp, tint = c.fgMuted)
-                QalaText(if (gym.running.cues) cueLabel(gym, unit) else "Cues off", Modifier.weight(1f), QalaType.body, c.fg)
-                QalaSwitch(gym.running.cues, { on -> container.scope.launch { container.settings.setRunCues(on) } }, "Audio cues")
-            }
-            if (next != null) {
-                GroupRow(last = !blocked) {
-                    QalaIcon(QalaIcons.SportShoe, null, size = 18.dp, tint = c.fgMuted)
-                    QalaText(effortText(next.zone) + ".", Modifier.weight(1f), QalaType.hint, c.fgMuted)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            WashCard {
+                GroupLabel("Where are you running?")
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ChoiceChip("Outdoor (GPS)", !indoor, { indoor = false }, Modifier.weight(1f))
+                    ChoiceChip("Indoor (treadmill)", indoor, { indoor = true; blocked = false }, Modifier.weight(1f))
                 }
             }
-            if (blocked) {
-                QalaText(
-                    "Qala needs precise location to record a run. Allow precise location for Qala in the phone's settings, then start again.",
-                    Modifier.padding(16.dp),
-                    QalaType.hint,
-                    c.accent,
-                )
+            WashCard(contentPadding = 0.dp) {
+                GroupRow {
+                    QalaIcon(QalaIcons.SignalHigh, null, size = 18.dp, tint = if (indoor || gps.good) c.progress else c.fgMuted)
+                    QalaText(
+                        if (indoor) "Treadmill timer — no GPS needed" else gps.text,
+                        Modifier.weight(1f).semantics { contentDescription = if (indoor) "Treadmill timer, no GPS needed" else "GPS status, ${gps.text}" },
+                        QalaType.log.copy(fontSize = 13.sp),
+                        if (indoor || gps.good) c.fg else c.fgMuted,
+                    )
+                }
+                GroupRow(last = activePlan == null && !blocked) {
+                    QalaIcon(QalaIcons.Volume2, null, size = 18.dp, tint = c.fgMuted)
+                    QalaText(
+                        if (!gym.running.cues) "Cues off" else if (indoor) "Guided & 5 min cues" else cueLabel(gym, unit),
+                        Modifier.weight(1f),
+                        QalaType.body,
+                        c.fg,
+                    )
+                    QalaSwitch(gym.running.cues, { on -> container.scope.launch { container.settings.setRunCues(on) } }, "Audio cues")
+                }
+                if (activePlan != null) {
+                    GroupRow(last = !blocked) {
+                        QalaIcon(QalaIcons.SportShoe, null, size = 18.dp, tint = c.fgMuted)
+                        Column(Modifier.weight(1f)) {
+                            QalaText(
+                                if (activePlan.isWalkRun) "Conversational pace — talk-test effort." else effortText(activePlan.zone) + ".",
+                                style = QalaType.hint,
+                                color = c.fgMuted,
+                            )
+                            activePlan.summary?.let {
+                                QalaText(it, Modifier.padding(top = 4.dp), QalaType.body, c.fg)
+                            }
+                            activePlan.weekNote?.let {
+                                QalaText(it, Modifier.padding(top = 4.dp), QalaType.hint, c.accent)
+                            }
+                            activePlan.fueling?.let {
+                                QalaText(it, Modifier.padding(top = 4.dp), QalaType.hint, c.fgSecondary)
+                            }
+                            activePlan.hybridNote?.let {
+                                QalaText(it, Modifier.padding(top = 4.dp), QalaType.hint, c.fgSecondary)
+                            }
+                        }
+                    }
+                }
+                if (blocked) {
+                    QalaText(
+                        "Qala needs precise location to record an outdoor run. Allow precise location in settings, or switch to Indoor (treadmill).",
+                        Modifier.padding(16.dp),
+                        QalaType.hint,
+                        c.accent,
+                    )
+                }
+            }
+            if (next != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LinkButton(
+                        if (freeRun) "Use today's planned run" else "Free run instead",
+                        onClick = { freeRun = !freeRun },
+                        color = Wash.Text,
+                    )
+                    LinkButton(
+                        "Couldn't make it today",
+                        onClick = {
+                            container.scope.launch {
+                                container.availability.skip(snapshot.date, SkipReason.Scheduling, note = "Couldn't make it")
+                                onBack()
+                            }
+                        },
+                        color = Wash.Text2,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(StartButton))          // the pinned bar is this tall over the last row
@@ -261,15 +361,68 @@ private val LiveHeadReserve = 12.dp + 84.dp + 16.dp
 @Composable
 private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
     val container = LocalAppContainer.current
+    val context = LocalContext.current
+    val view = LocalView.current
     val c = Qala.colors
     val live = state.live
     val paused = state.run.paused
-    val figures = listOfNotNull(
-        "Time" to elapsedText(live?.elapsedSec ?: 0.0),
-        "Pace" to paceText(live?.current?.paceSecPerM, unit),
-        "Avg" to paceText(live?.avg?.paceSecPerM, unit),
-        state.hr?.let { "HR" to it.toString() },
-    )
+    val indoor = state.run.indoor
+    val step = live?.step
+    val steps = state.run.opts?.workout?.steps.orEmpty()
+    val nextStep = step?.let { steps.getOrNull(it.step.index + 1) }
+
+    // Keep screen awake & speak cues locally when indoor without the foreground service.
+    DisposableEffect(indoor) {
+        if (indoor) view.keepScreenOn = true
+        onDispose { if (indoor) view.keepScreenOn = false }
+    }
+    val localCues = indoor && !granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+    if (localCues) {
+        val player = remember(context) { CuePlayer(context) }
+        DisposableEffect(player) { onDispose { player.shutdown() } }
+        LaunchedEffect(player, unit) {
+            container.runRecording.events.collect { event ->
+                cueText(event, unit)?.let(player::speak)
+            }
+        }
+    }
+
+    val figures = if (indoor) {
+        listOfNotNull(
+            "Elapsed" to elapsedText(live?.elapsedSec ?: 0.0),
+            step?.let { "Step" to "${it.step.index + 1} / ${steps.size.coerceAtLeast(1)}" },
+            state.hr?.let { "HR" to it.toString() },
+        )
+    } else if (state.run.isWalkRun) {
+        listOfNotNull(
+            "Elapsed" to elapsedText(live?.elapsedSec ?: 0.0),
+            "Distance" to "${distanceText(live?.distM ?: 0.0, unit)} ${distanceUnit(unit)}",
+            state.hr?.let { "HR" to it.toString() },
+        )
+    } else {
+        listOfNotNull(
+            "Time" to elapsedText(live?.elapsedSec ?: 0.0),
+            "Pace" to paceText(live?.current?.paceSecPerM, unit),
+            "Avg" to paceText(live?.avg?.paceSecPerM, unit),
+            state.hr?.let { "HR" to it.toString() },
+        )
+    }
+
+    val heroValue = when {
+        step != null && (indoor || state.run.isWalkRun) ->
+            step.remaining.sec?.let(::elapsedText)
+                ?: step.remaining.distM?.let { distanceText(it, unit) }
+                ?: elapsedText(live?.elapsedSec ?: 0.0)
+        indoor -> elapsedText(live?.elapsedSec ?: 0.0)
+        else -> distanceText(live?.distM ?: 0.0, unit)
+    }
+    val heroLabel = when {
+        step != null && (indoor || state.run.isWalkRun) ->
+            if (step.remaining.sec != null) "${stepLabel(step.step.kind, step.step.intensity)} remaining" else "${distanceUnit(unit)} left"
+        indoor -> "treadmill time"
+        else -> if (unit == WeightUnit.Kg) "kilometres" else "miles"
+    }
+
     // The figures sit centred between the head and the bar. The page scrolls, so its content has no height to centre in: the screen's own
     // is taken here, and the head, the bar and the bottom padding come off it.
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -277,7 +430,7 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
         WashPage(
             scroll = rememberScrollState(),
             scrim = WashScrim.Soft,
-            head = { LiveHead(state.run.title, paused) },
+            head = { LiveHead(state.run.title, paused, indoor) },
             pinned = {
                 PinnedBar {
                     // A square ember button, the DESIGN 7.14 pause. 72 dp so a thumb finds it with a hand that is moving.
@@ -298,21 +451,42 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
                 }
             },
         ) {
-            Column(Modifier.fillMaxWidth().heightIn(min = room), verticalArrangement = Arrangement.spacedBy(40.dp, Alignment.CenterVertically)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = room), verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically)) {
+                if (step != null) {
+                    GuidedStepBanner(
+                        step = step,
+                        totalSteps = steps.size.coerceAtLeast(1),
+                        next = nextStep,
+                        unit = unit,
+                        onAdvance = { container.runRecording.advance() },
+                    )
+                } else if (live?.workoutComplete == true) {
+                    WashCard {
+                        GroupLabel("Workout complete", color = Wash.Teal)
+                        QalaText("All intervals finished. Tap Finish run whenever you're ready.", Modifier.padding(top = 4.dp), QalaType.body, c.fg)
+                    }
+                }
                 Column(
                     Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = liveDescription(live, unit) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    FitFigure(distanceText(live?.distM ?: 0.0, unit), 140, textAlign = TextAlign.Center)
-                    WashLabel(if (unit == WeightUnit.Kg) "kilometres" else "miles", Modifier.padding(top = 10.dp), TextAlign.Center)
+                    FitFigure(heroValue, 128, textAlign = TextAlign.Center)
+                    WashLabel(heroLabel, Modifier.padding(top = 10.dp), TextAlign.Center)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Wash.Line))
-                Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     figures.chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            row.forEach { (label, value) -> WashFigure(label, value, 46, Modifier.weight(1f), TextAlign.Center) }
+                            row.forEach { (label, value) -> WashFigure(label, value, 42, Modifier.weight(1f), TextAlign.Center) }
                         }
                     }
+                }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    LinkButton(
+                        "Stop — something hurts",
+                        onClick = { container.runRecording.finishWithPain() },
+                        color = Wash.Text2,
+                    )
                 }
             }
             Spacer(Modifier.height(LiveControl))          // the pinned bar is this tall over the last row
@@ -320,16 +494,68 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
     }
 }
 
+@Composable
+private fun GuidedStepBanner(
+    step: RunLiveStep,
+    totalSteps: Int,
+    next: RunWorkoutStep?,
+    unit: WeightUnit,
+    onAdvance: () -> Unit,
+) {
+    val c = Qala.colors
+    val badgeColor = when (step.step.kind) {
+        RunStepKind.Walk -> Wash.Teal            // distinct calm teal for Walk — never recovery colour
+        RunStepKind.Work -> c.accent
+        RunStepKind.Recover -> Color(0xFF60A5FA)
+        RunStepKind.Warmup, RunStepKind.Cooldown -> c.fgMuted
+    }
+    val remainingText = step.remaining.sec?.let(::elapsedText)
+        ?: step.remaining.distM?.let { "${distanceText(it, unit)} ${distanceUnit(unit)}" }
+        ?: "Open"
+    WashCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.background(badgeColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    QalaText(stepLabel(step.step.kind, step.step.intensity).uppercase(), style = QalaType.groupLabel, color = badgeColor)
+                }
+                QalaText("Step ${step.step.index + 1} of $totalSteps", style = QalaType.hint, color = c.fgMuted)
+            }
+            QalaText(remainingText, style = QalaType.log, color = c.fg)
+        }
+        val nextText = next?.let {
+            val dur = it.seconds?.let(::elapsedText) ?: it.distanceM?.let { d -> "${distanceText(d, unit)} ${distanceUnit(unit)}" } ?: ""
+            "Next: ${stepLabel(it.kind, it.intensity)} $dur".trim()
+        } ?: "Final step"
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            QalaText(nextText, style = QalaType.hint, color = c.fgSecondary)
+            LinkButton("Next step", onClick = onAdvance)
+        }
+    }
+}
+
+private fun stepLabel(kind: RunStepKind, intensity: RunStepIntensity?): String = when (kind) {
+    RunStepKind.Warmup -> "Warm-up"
+    RunStepKind.Work -> if (intensity == RunStepIntensity.Conversational) "Run" else "Work"
+    RunStepKind.Walk -> "Walk"
+    RunStepKind.Recover -> "Recover"
+    RunStepKind.Cooldown -> "Cool-down"
+}
+
 /**
  * The Live head. [ScreenHead] has no room for the ember dot that says the run is happening, so this draws the kicker with it, and the
  * 30 sp title the board has, in the same faces. A paused run's dot goes quiet.
  */
 @Composable
-private fun LiveHead(title: String, paused: Boolean) {
+private fun LiveHead(title: String, paused: Boolean, indoor: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.padding(end = 8.dp).size(8.dp).background(if (paused) Wash.Line else Wash.ChartEmber, CircleShape))
-            QalaText((if (paused) "Paused" else "Recording").uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 1)
+            val tag = when {
+                paused -> "Paused"
+                indoor -> "Indoor · treadmill"
+                else -> "Recording"
+            }
+            QalaText(tag.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 1)
         }
         QalaText(title, Modifier.semantics { heading() }, Wash.Title, Wash.Text, maxLines = 2)
     }
@@ -382,12 +608,23 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
     val run = state.result
     var effort by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var treadmillText by rememberSaveable { mutableStateOf("") }
+    val completedGuided = run.guidedEvents.any { it is RunEvent.WorkoutComplete } || state.run.opts?.workout == null
+    var outcome by remember {
+        mutableStateOf(
+            when {
+                state.run.painExit -> RunPlanOutcome.PainExit
+                completedGuided -> RunPlanOutcome.Passed
+                else -> RunPlanOutcome.Repeat
+            },
+        )
+    }
     val hr = run.points.mapNotNull { it.hr }.takeIf { it.isNotEmpty() }?.average()
     val fastest = run.splits.filter { it.distM > 0 }.minOfOrNull { it.sec / it.distM * unitM(unit) }
     WashPage(
         scroll = rememberScrollState(),
         scrim = WashScrim.Board3,
-        head = { ScreenHead(state.run.title, eyebrow = "Run done") },
+        head = { ScreenHead(state.run.title, eyebrow = if (state.run.painExit) "Stopped early" else "Run done") },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
             val figures = listOf(
@@ -416,6 +653,39 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Splits(run, unit)
+                if (state.run.indoor) {
+                    WashCard {
+                        QalaText("Treadmill distance (optional)", style = QalaType.cardTitle, color = c.fg)
+                        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QalaTextField(
+                                value = treadmillText,
+                                onValueChange = { v -> treadmillText = v.replace(',', '.').filter { ch -> ch.isDigit() || ch == '.' } },
+                                placeholder = "0.0",
+                                label = "Treadmill distance in ${distanceUnit(unit)}",
+                                modifier = Modifier.width(120.dp),
+                                keyboardType = KeyboardType.Decimal,
+                            )
+                            QalaText(distanceUnit(unit), style = QalaType.hint, color = c.fgMuted)
+                        }
+                    }
+                }
+                if (state.run.isPlanRun) {
+                    WashCard {
+                        QalaText("Plan progress", style = QalaType.cardTitle, color = c.fg)
+                        val note = if (state.run.painExit) {
+                            "Good call stopping early. Rest up — this week waits for you."
+                        } else if (completedGuided) {
+                            "All steps finished. Count this run toward advancing, or repeat the week if it felt rough."
+                        } else {
+                            "Ended before the last step. Repeat this week, or mark it passed if you finished on your own."
+                        }
+                        QalaText(note, Modifier.padding(top = 6.dp), QalaType.hint, c.fgMuted)
+                        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChoiceChip("I got through it", outcome == RunPlanOutcome.Passed, { outcome = RunPlanOutcome.Passed }, Modifier.weight(1f))
+                            ChoiceChip("Repeat this week", outcome != RunPlanOutcome.Passed, { outcome = if (state.run.painExit) RunPlanOutcome.PainExit else RunPlanOutcome.Repeat }, Modifier.weight(1f))
+                        }
+                    }
+                }
                 WashCard {
                     QalaText("How hard was it?", style = QalaType.cardTitle, color = c.fg)
                     Box(Modifier.padding(top = 12.dp)) {
@@ -431,9 +701,10 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
                             "Save run",
                             {
                                 busy = true
+                                val manualM = if (state.run.indoor) treadmillText.toDoubleOrNull()?.takeIf { it > 0 }?.times(unitM(unit)) else null
                                 // The container's scope: saving swaps this screen out, which would cancel a coroutine of the screen's own before it went back.
                                 container.scope.launch {
-                                    container.runRecording.save(effort?.toDouble())
+                                    container.runRecording.save(effort?.toDouble(), overrideDistanceM = manualM, outcome = if (state.run.isPlanRun) outcome else null)
                                     onBack()
                                 }
                             },

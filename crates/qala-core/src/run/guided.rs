@@ -374,6 +374,7 @@ mod tests {
             pace_hi_mps: None,
             hr_zone: None,
             repeat: None,
+            intensity: None,
         }
     }
 

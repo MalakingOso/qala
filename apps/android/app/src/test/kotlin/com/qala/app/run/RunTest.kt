@@ -2,7 +2,10 @@ package com.qala.app.run
 
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunExpandedStep
+import com.qala.data.core.RunStepIntensity
 import com.qala.data.core.RunStepKind
+import com.qala.data.core.RunWorkoutSpec
+import com.qala.data.core.RunWorkoutStep
 import com.qala.data.model.CueEvery
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.WeightUnit
@@ -73,6 +76,49 @@ class RunTest {
         RunFeed(null, start).use { feed ->
             assertNull(feed.push(start + 1000, Double.NaN, 0.0, 4.0, null, null, gap = false))
             assertNotNull(feed.push(start + 2000, 47.6, -122.3321, 4.0, null, null, gap = false))
+        }
+    }
+
+    @Test
+    fun walkRunCuesWalkSafeAutoPauseAndIndoorTick() {
+        val walkStep = RunEvent.StepStart(
+            1,
+            RunExpandedStep(RunStepKind.Walk, seconds = 90.0, intensity = RunStepIntensity.Conversational, index = 1),
+        )
+        val runStep = RunEvent.StepStart(
+            2,
+            RunExpandedStep(RunStepKind.Work, seconds = 60.0, intensity = RunStepIntensity.Conversational, index = 2),
+        )
+        assertEquals("Walk, 1 minute 30 seconds.", cueText(walkStep, WeightUnit.Lb))
+        assertEquals("Run, 1 minute, conversational pace.", cueText(runStep, WeightUnit.Lb))
+
+        val workout = RunWorkoutSpec(
+            listOf(
+                RunWorkoutStep(RunStepKind.Warmup, seconds = 10.0, intensity = RunStepIntensity.Conversational),
+                RunWorkoutStep(RunStepKind.Work, seconds = 10.0, intensity = RunStepIntensity.Conversational),
+                RunWorkoutStep(RunStepKind.Walk, seconds = 10.0, intensity = RunStepIntensity.Conversational),
+            ),
+        )
+        val walkOpts = runOpts(RunningSettings(), WeightUnit.Lb, workout = workout, indoor = false)
+        assertEquals(0.35, walkOpts.autopause!!.lowMps!!, 1e-9)
+        assertEquals(0.70, walkOpts.autopause!!.highMps!!, 1e-9)
+
+        val indoorOpts = runOpts(RunningSettings(), WeightUnit.Lb, workout = workout, indoor = true)
+        assertEquals(0.0, indoorOpts.autopause!!.lowMps!!, 1e-9)
+        assertEquals(300.0, indoorOpts.cues!!.everySec!!, 1e-9)
+
+        val start = 1_800_000_000_000L
+        RunFeed(indoorOpts, start).use { feed ->
+            val t0 = feed.tick(start, gap = false)!!
+            assertEquals(RunStepKind.Warmup, t0.live.step?.step?.kind)
+            val t1 = feed.tick(start + 10_000L, gap = false)!!
+            assertEquals(RunStepKind.Work, t1.live.step?.step?.kind)
+            val t2 = feed.tick(start + 20_000L, gap = false)!!
+            assertEquals(RunStepKind.Walk, t2.live.step?.step?.kind)
+            val t3 = feed.tick(start + 30_000L, gap = false)!!
+            assertTrue(t3.live.workoutComplete)
+            val done = feed.finish()
+            assertEquals(30.0, done.movingSec, 1e-6)
         }
     }
 }

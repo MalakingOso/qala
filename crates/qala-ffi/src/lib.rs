@@ -219,11 +219,32 @@ impl RunRecorder {
         Ok(run_api::recorder_advance(&mut rec)?)
     }
 
+    /// Advance an indoor/treadmill run by `{v, elapsedSec}`; returns `{events, live}`.
+    pub fn tick(&self, request: String) -> Result<String, QalaError> {
+        let mut rec = self.inner.lock().map_err(|_| poisoned())?;
+        Ok(run_api::recorder_tick(&mut rec, &request)?)
+    }
+
     /// The batch `ProcessedRun` over everything pushed.
     pub fn finish(&self) -> Result<String, QalaError> {
         let mut rec = self.inner.lock().map_err(|_| poisoned())?;
         Ok(run_api::recorder_finish(&mut rec)?)
     }
+}
+
+#[uniffi::export]
+pub fn generate_run_plan(request: String) -> Result<String, QalaError> {
+    Ok(run_api::generate_run_plan(&request)?)
+}
+
+#[uniffi::export]
+pub fn evaluate_run_plan(request: String) -> Result<String, QalaError> {
+    Ok(run_api::evaluate_run_plan(&request)?)
+}
+
+#[uniffi::export]
+pub fn running_flags(request: String) -> Result<String, QalaError> {
+    Ok(run_api::running_flags(&request)?)
 }
 
 // LS++ evaluation API.

@@ -7,14 +7,23 @@ import com.qala.data.core.PlannedDay
 import com.qala.data.core.QalaCore
 import com.qala.data.core.ReadinessSummary
 import com.qala.data.core.ReadinessSummaryRequest
+import com.qala.data.core.RunLogDto
+import com.qala.data.core.RunPlanLogEntry
+import com.qala.data.core.RunPlanOutcome
+import com.qala.data.core.RunPlanStatus
+import com.qala.data.core.RunStepKind
+import com.qala.data.core.RunningFlags
+import com.qala.data.core.StructuredRunPlan
 import com.qala.data.core.WeekLoadRequest
 import com.qala.data.core.WeekLoadResult
 import com.qala.data.core.WeightTrend
 import com.qala.data.core.WeightTrendRequest
 import com.qala.data.core.buildEngineState
+import com.qala.data.core.evaluateRunPlan
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.injuredOn
 import com.qala.data.core.reasonOn
+import com.qala.data.core.runningFlags
 import com.qala.data.core.shiftsPlan
 import com.qala.data.core.readinessSummary
 import com.qala.data.core.sessionMuscles
@@ -34,6 +43,7 @@ import com.qala.data.model.SessionRecord
 import com.qala.data.model.SettingsRecord
 import com.qala.data.model.toModel
 import com.qala.data.model.toRecord
+import com.qala.data.model.toRunPlanDay
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.LiftHero
@@ -66,6 +76,10 @@ data class EngineInput(
     /** Bars, plates and the other gym settings: what prescriptions are rounded to, and whether the warm-up stage exists. */
     val gym: GymSettings = GymSettings(),
     val runPlan: RunPlan = RunPlan(),
+    /** Active structured multi-week run plan (Track 1 walk-run or Track 2 10K/Marathon). */
+    val activeRunPlan: StructuredRunPlan? = null,
+    /** Recorded pass/repeat/pain-exit outcomes keyed by run id. */
+    val runPlanOutcomes: Map<String, RunPlanOutcome> = emptyMap(),
     /** LS++ `exerciseData`: the 1RMs percentage weights resolve against. */
     val exerciseData: JsonObject = JsonObject(emptyMap()),
     /** The program in use, null before one is saved. */
@@ -119,6 +133,12 @@ data class EngineSnapshot(
     val lastTrained: Map<String, String> = emptyMap(),
     /** Whether any run is on the plan, so "no next run" can tell a paused plan from an empty one. */
     val hasRunPlan: Boolean = false,
+    /** Name of the active structured run plan, if any. */
+    val activeRunPlanName: String? = null,
+    /** Current week, repeat state, and resolved next run for the active structured run plan. */
+    val runPlanStatus: RunPlanStatus? = null,
+    /** Running distance-spike / two-week-volume heuristic checks (`NoBaseline` when no history). */
+    val runningFlags: RunningFlags? = null,
     /** The records this snapshot was built from, so the Plan screen can lay out any other week on the same footing as Today's. */
     val input: EngineInput? = null,
     /** Set when the build failed; the other fields are then empty. */
@@ -149,9 +169,41 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val dayRecords = DayRecords(input.liftSessions.map { it.session }, input.runs, input.checkIns)
 
         val start = input.programStart(zone)
-        val plan = StageDeriver.derive(TodayInput(today, weekdays, dayCount, dayRecords, rules, input.runPlan, input.gym.warmup.enabled, start))
+        val runPlanStatus = input.activeRunPlan?.let { active ->
+            val logEntries = input.runs.map { r ->
+                RunPlanLogEntry(
+                    id = r.id,
+                    date = IsoTime.localDateKey(r.startedAtMs, r.offsetMin),
+                    distanceM = r.distanceM,
+                    movingSec = r.movingSec ?: r.elapsedSec,
+                    stub = r.stub,
+                )
+            }
+            QalaCore.evaluateRunPlan(active, logEntries, daySkips, input.availability, input.runPlanOutcomes, today, 0)
+        }
+        val effectiveRunPlan = if (input.activeRunPlan != null && runPlanStatus != null) {
+            val caveat = when (val ps = input.activeRunPlan.paceSource) {
+                is com.qala.data.core.PaceSourceDto.RecentRace -> ps.caveat
+                is com.qala.data.core.PaceSourceDto.ComfortablePace -> ps.caveat
+                else -> null
+            }
+            RunPlan(
+                runPlanStatus.resolvedDays.map { d ->
+                    d.toRunPlanDay(
+                        planWeek = runPlanStatus.viewedWeek ?: runPlanStatus.currentWeek,
+                        totalWeeks = runPlanStatus.totalWeeks,
+                        weekNote = runPlanStatus.viewedWeekNote ?: runPlanStatus.repeatReason,
+                        paceCaveat = caveat,
+                    )
+                },
+            )
+        } else {
+            input.runPlan
+        }
+
+        val plan = StageDeriver.derive(TodayInput(today, weekdays, dayCount, dayRecords, rules, effectiveRunPlan, input.gym.warmup.enabled, start))
         val schedule = Schedule(weekdays, dayCount, dayRecords.liftSessions, rules, start)
-        val week = schedule.week(today, input.runPlan, input.runs)
+        val week = schedule.week(today, effectiveRunPlan, input.runs)
 
         val todaysExercises = if (evaluated != null && plan.programDay != null) programs.usedExercises(evaluated, plan.programDay) else emptyList()
         val sessionMuscles = QalaCore.sessionMuscles(todaysExercises.map { it.exerciseId })
@@ -165,12 +217,31 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
                     val exercises = if (evaluated != null && day.programDay != null && day.inProgram) programs.planned(evaluated, day.programDay) else emptyList()
                     if (exercises.isEmpty()) PlannedDay.Rest else PlannedDay.Lift(exercises)
                 }
-                DayKind.RUN -> PlannedDay.Run(day.run!!.distanceM, day.run.zone)
+                DayKind.RUN -> {
+                    val r = day.run!!
+                    // Walk-run days carry 0 m target distance; estimate an easy load bar from work seconds only.
+                    val loadDistM = if (r.isWalkRun && r.distanceM == 0.0) {
+                        val workSec = r.workout?.steps?.filter { it.kind == RunStepKind.Work }?.sumOf { it.seconds ?: 0.0 } ?: 0.0
+                        workSec * 2.2
+                    } else {
+                        r.distanceM
+                    }
+                    PlannedDay.Run(loadDistM, r.zone)
+                }
                 DayKind.REST -> PlannedDay.Rest
             }
         }
         val load = QalaCore.weekLoad(WeekLoadRequest(planned, records, input.settings, week.weekStart))
         val trend = QalaCore.weightTrend(WeightTrendRequest(input.weights.map { it.toRecord() }, today))
+
+        val nextRunResolved = runPlanStatus?.nextRun?.let { nr ->
+            NextRun(nr.date, nr.day.toRunPlanDay(nr.planWeek, nr.totalWeeks, nr.weekNote, nr.paceCaveat))
+        } ?: schedule.nextRun(today, effectiveRunPlan, input.runs)
+
+        val runLogs = input.runs.filter { !it.stub }.map { r ->
+            RunLogDto(IsoTime.format(r.startedAtMs, r.offsetMin), r.distanceM, r.movingSec ?: r.elapsedSec, r.descentM ?: 0.0, 0.5)
+        }
+        val flags = QalaCore.runningFlags(runLogs, nextRunResolved?.plan?.distanceM ?: 0.0, IsoTime.format(nowMs, offset))
 
         val reason = QalaCore.reasonOn(today, input.availability, daySkips)
         val injured = QalaCore.injuredOn(today, input.availability, daySkips)
@@ -189,14 +260,17 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
             weightTrend = trend,
             today = plan,
             week = week,
-            nextRun = schedule.nextRun(today, input.runPlan, input.runs),
+            nextRun = nextRunResolved,
             unit = input.settings.unit,
             latestWeight = input.weights.maxByOrNull { it.date }?.let { LatestWeight(it.date, it.kg) },
             status = status,
             injured = injured,
             sessionMuscles = sessionMuscles,
             lastTrained = lastTrained(input.liftSessions, today, trained),
-            hasRunPlan = input.runPlan.days.isNotEmpty(),
+            hasRunPlan = effectiveRunPlan.days.isNotEmpty() || input.activeRunPlan != null,
+            activeRunPlanName = input.activeRunPlan?.name,
+            runPlanStatus = runPlanStatus,
+            runningFlags = flags,
             input = input,
             liftHero = if (evaluated != null && input.program != null && plan.liftDay && plan.programDay != null) {
                 programs.liftHero(evaluated, plan.programDay, input.settings.mainLifts, input.program.name)?.let { it.roundedTo(input.gym.plates) }

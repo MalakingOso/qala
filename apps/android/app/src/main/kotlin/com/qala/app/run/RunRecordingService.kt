@@ -72,24 +72,27 @@ class RunRecordingService : Service() {
         val container = AppContainer.obtain(applicationContext)
         val recording = container.runRecording
         recording.attach()
-        if (recording.state.value !is RunState.Active) {
+        val activeState = recording.state.value as? RunState.Active
+        if (activeState == null) {
             stopSelf()
             return
         }
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qala:run").apply { acquire() }
-        val fixes = LocationFixSource(this)
-        source = fixes
-        try {
-            fixes.start { fix ->
-                Log.d(TAG, "fix ${fix.tMs} acc=${fix.acc}")
-                recording.fix(fix)
+        if (!activeState.run.indoor) {
+            val fixes = LocationFixSource(this)
+            source = fixes
+            try {
+                fixes.start { fix ->
+                    Log.d(TAG, "fix ${fix.tMs} acc=${fix.acc}")
+                    recording.fix(fix)
+                }
+                Log.i(TAG, "listening on ${fixes.provider}")
+            } catch (e: SecurityException) {
+                Log.w(TAG, "no location permission", e)
+                RunNotifications.postPaused(this)
+                stopSelf()
+                return
             }
-            Log.i(TAG, "listening on ${fixes.provider}")
-        } catch (e: SecurityException) {
-            Log.w(TAG, "no location permission", e)
-            RunNotifications.postPaused(this)
-            stopSelf()
-            return
         }
         val unit = container.settings.settings.first().unit
         val speaker = CuePlayer(this)

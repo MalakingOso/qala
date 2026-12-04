@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
  */
 
 /** Where a button on Today goes. The shell turns each into a route or a tab. */
-enum class Destination { CheckIn, WarmUp, Workout, Run, Plan, Body, Settings, History, Skip }
+enum class Destination { CheckIn, WarmUp, Workout, Run, Plan, RunPlanPicker, Body, Settings, History, Skip }
 
 /** A button's icon, named here so this file needs no Compose. */
 enum class CtaIcon { None, CircleCheck, Flame, Dumbbell, SportShoe }
@@ -362,20 +362,44 @@ private fun runHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, l
     val first = !live && plan.liftDay
     fun cta(label: String) = Cta(if (first) "Run first instead" else label, Destination.Run, CtaIcon.SportShoe)
     return when {
-        next != null && next.date == plan.date -> Hero(
-            StageId.RUN, HeroLayout.Run, kicker, next.plan.label,
-            figure = HeroFigure("Distance", distanceIn(unit, next.plan.distanceM), distanceUnit(unit)),
-            lines = listOf(effortText(next.plan.zone) + "."),
-            cta = cta("Start run"),
-            ctaEnabled = live || first,
-        )
+        next != null && next.date == plan.date -> {
+            val r = next.plan
+            val subtitle = r.planWeek?.let { w ->
+                val tot = r.totalWeeks?.let { " of $it" }.orEmpty()
+                listOfNotNull(snapshot.activeRunPlanName, "Week $w$tot").joinToString(" · ")
+            }
+            val figure = if (r.isWalkRun && r.targetSec != null) {
+                HeroFigure("Duration", "${(r.targetSec!! / 60).coerceAtLeast(1)}", "min")
+            } else {
+                HeroFigure("Distance", distanceIn(unit, r.distanceM), distanceUnit(unit))
+            }
+            val lines = listOfNotNull(
+                if (r.isWalkRun) r.summary ?: "Conversational pace — you should be able to speak in full sentences." else effortText(r.zone) + ".",
+                if (r.isWalkRun) "Conversational pace — talk-test effort, no pace target." else null,
+                r.weekNote,
+                r.fueling,
+                r.hybridNote,
+            )
+            Hero(
+                StageId.RUN, HeroLayout.Run, kicker, r.label,
+                subtitle = subtitle,
+                figure = figure,
+                lines = lines,
+                cta = cta("Start run"),
+                ctaEnabled = live || first,
+            )
+        }
 
-        next != null -> Hero(
-            StageId.RUN, HeroLayout.Run, kicker, "No run today",
-            lines = listOf("Your next run is ${dayWord(plan.date, next.date)}: ${next.plan.label.lowercase()}, ${distanceIn(unit, next.plan.distanceM)} ${distanceUnit(unit)}."),
-            cta = cta("Start a run"),
-            ctaEnabled = live || first,
-        )
+        next != null -> {
+            val r = next.plan
+            val size = if (r.isWalkRun && r.targetSec != null) "${(r.targetSec!! / 60).coerceAtLeast(1)} min" else "${distanceIn(unit, r.distanceM)} ${distanceUnit(unit)}"
+            Hero(
+                StageId.RUN, HeroLayout.Run, kicker, "No run today",
+                lines = listOf("Your next run is ${dayWord(plan.date, next.date)}: ${r.label.lowercase()}, $size."),
+                cta = cta("Start a run"),
+                ctaEnabled = live || first,
+            )
+        }
 
         else -> Hero(
             StageId.RUN, HeroLayout.Run, kicker, "No run planned",
@@ -470,16 +494,21 @@ fun nextRunCard(snapshot: EngineSnapshot): InfoCard {
     if (next == null) {
         return InfoCard(
             "Next run", "No run planned",
-            lines = listOf("Runs you plan show up here with distance and effort."),
-            action = Cta("Plan a run", Destination.Plan),
+            lines = listOf("Choose a walk-run or race plan, and your runs show up here."),
+            action = Cta("Plan a run", Destination.RunPlanPicker),
             empty = true,
         )
     }
     val unit = snapshot.unit
+    val r = next.plan
+    val size = if (r.isWalkRun && r.targetSec != null) "${(r.targetSec!! / 60).coerceAtLeast(1)} min" else "${distanceIn(unit, r.distanceM)} ${distanceUnit(unit)}"
     return InfoCard(
         kicker = "Next run · ${dayWord(snapshot.date, next.date)}",
-        title = "${next.plan.label} · ${distanceIn(unit, next.plan.distanceM)} ${distanceUnit(unit)}",
-        lines = listOf(effortText(next.plan.zone)),
+        title = "${r.label} · $size",
+        lines = listOfNotNull(
+            if (r.isWalkRun) r.summary ?: "Conversational pace" else effortText(r.zone),
+            r.weekNote,
+        ),
     )
 }
 

@@ -34,11 +34,13 @@ import com.qala.app.settings.weekdayCount
 import com.qala.app.settings.weekdayNames
 import com.qala.app.workout.formatWeight
 import com.qala.app.workout.unitLabel
+import com.qala.data.core.RunPlanTrack
 import com.qala.data.model.SettingsRecord
 import com.qala.data.program.BuiltinPlan
 import com.qala.data.program.Builtins
 import com.qala.data.program.StartResult
 import com.qala.data.program.StartingWeights
+import com.qala.design.ChoiceChip
 import com.qala.design.DayStrip
 import com.qala.design.Group
 import com.qala.design.GroupLabel
@@ -67,25 +69,73 @@ private val BodyStyle = QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp)
  * leave a plan half chosen. Back from the weights returns to the list.
  */
 @Composable
-fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit) {
+fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Boolean = false) {
     val container = LocalAppContainer.current
     val active by container.programs.active.collectAsState(initial = null)
+    val activeRun by container.settings.activeRunPlan.collectAsState(initial = null)
     val record by container.settings.settings.collectAsState(initial = null)
     val data by container.settings.exerciseData.collectAsState(initial = null)
+    val snapshot by container.engine.snapshot.collectAsState()
+    var runningTab by rememberSaveable { mutableStateOf(initialRunning) }
     var pickedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedRunTrackName by rememberSaveable { mutableStateOf<String?>(null) }
     val picked = Builtins.byId(pickedId)
-    BackHandler(enabled = picked != null) { pickedId = null }
+    val pickedTrack = pickedRunTrackName?.let { runCatching { RunPlanTrack.valueOf(it) }.getOrNull() }
+    val inDetail = picked != null || pickedTrack != null
+    BackHandler(enabled = inDetail) {
+        pickedId = null
+        pickedRunTrackName = null
+    }
 
-    SheetPage(scroll, head = { ScreenHead(picked?.name ?: "Choose a plan", onBack = { if (picked != null) pickedId = null else onBack() }) }) {
+    val title = when {
+        picked != null -> picked.name
+        pickedTrack != null -> runTrackTitle(pickedTrack)
+        else -> "Choose a plan"
+    }
+
+    SheetPage(
+        scroll,
+        head = {
+            ScreenHead(
+                title,
+                onBack = {
+                    if (inDetail) {
+                        pickedId = null
+                        pickedRunTrackName = null
+                    } else {
+                        onBack()
+                    }
+                },
+            )
+        },
+    ) {
         val settings = record
         val exerciseData = data
         when {
             settings == null || exerciseData == null -> Unit
-            picked == null -> {
-                QalaText("A plan starts at week 1. What you have logged stays in History.", Modifier.padding(bottom = 12.dp), QalaType.hint, Qala.colors.fgMuted)
-                for (plan in Builtins.all) PlanCard(plan, current = active?.id == plan.id, onClick = { pickedId = plan.id })
+            picked != null -> StartingWeightsStep(picked, current = active?.id == picked.id, settings, exerciseData, onStarted = onBack)
+            pickedTrack != null -> RunPlanConfigStep(pickedTrack, settings, snapshot, onStarted = onBack)
+            else -> {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ChoiceChip("Lifting", !runningTab, { runningTab = false }, Modifier.weight(1f))
+                    ChoiceChip("Running", runningTab, { runningTab = true }, Modifier.weight(1f))
+                }
+                if (!runningTab) {
+                    QalaText("A plan starts at week 1. What you have logged stays in History.", Modifier.padding(bottom = 12.dp), QalaType.hint, Qala.colors.fgMuted)
+                    for (plan in Builtins.all) PlanCard(plan, current = active?.id == plan.id, onClick = { pickedId = plan.id })
+                } else {
+                    RunPlanCatalogStep(
+                        active = activeRun,
+                        onPick = { pickedRunTrackName = it.name },
+                        onClear = {
+                            container.scope.launch { container.settings.clearActiveRunPlan() }
+                        },
+                    )
+                }
             }
-            else -> StartingWeightsStep(picked, current = active?.id == picked.id, settings, exerciseData, onStarted = onBack)
         }
     }
 }

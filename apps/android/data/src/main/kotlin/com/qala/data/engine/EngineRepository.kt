@@ -1,5 +1,7 @@
 package com.qala.data.engine
 
+import com.qala.data.core.RunPlanOutcome
+import com.qala.data.core.StructuredRunPlan
 import com.qala.data.db.BodyWeightEntity
 import com.qala.data.db.CheckInEntity
 import com.qala.data.db.DaySkipEntity
@@ -80,6 +82,8 @@ class EngineRepository(
         settings.settings,
         settings.gym,
         settings.runPlan,
+        settings.activeRunPlan,
+        settings.runPlanOutcomes,
         settings.exerciseData,
         programs.active,
         settings.activeProgram,
@@ -96,9 +100,11 @@ class EngineRepository(
             settings = v[6] as SettingsRecord,
             gym = v[7] as GymSettings,
             runPlan = v[8] as RunPlan,
-            exerciseData = v[9] as JsonObject,
-            program = v[10] as ProgramEntity?,
-            programSince = (v[11] as ActiveProgram).sinceMs,
+            activeRunPlan = v[9] as StructuredRunPlan?,
+            runPlanOutcomes = v[10] as Map<String, RunPlanOutcome>,
+            exerciseData = v[11] as JsonObject,
+            program = v[12] as ProgramEntity?,
+            programSince = (v[13] as ActiveProgram).sinceMs,
         )
     }
 

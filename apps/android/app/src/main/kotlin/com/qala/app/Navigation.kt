@@ -21,6 +21,7 @@ sealed interface Route {
     data object Settings : Route { override val id = "settings" }
     data object Plates : Route { override val id = "plates" }
     data object PlanPicker : Route { override val id = "plan-picker" }
+    data object RunPlanPicker : Route { override val id = "run-plan-picker" }
     data object AllExercises : Route { override val id = "allex" }
     data object Exercise : Route { override val id = "exercise" }
     data object CheckIn : Route { override val id = "check-in" }
@@ -32,7 +33,7 @@ sealed interface Route {
 
     companion object {
         val tabs: List<Route> = listOf(Today, Plan, Body, Progress, Coach)
-        private val all: List<Route> = tabs + History + Settings + Plates + PlanPicker + CheckIn + WarmUp + Workout + Rest + Run + SessionComplete + AllExercises + Exercise
+        private val all: List<Route> = tabs + History + Settings + Plates + PlanPicker + RunPlanPicker + CheckIn + WarmUp + Workout + Rest + Run + SessionComplete + AllExercises + Exercise
 
         fun fromId(id: String): Route = all.firstOrNull { it.id == id } ?: Today
     }
@@ -40,7 +41,7 @@ sealed interface Route {
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, Route.Exercise -> true
+        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, Route.Exercise -> true
         else -> false
     }
 
@@ -111,6 +112,7 @@ fun Nav.go(to: Destination): Nav = when (to) {
     Destination.Workout -> push(Route.Workout)
     Destination.Run -> push(Route.Run)
     Destination.Plan -> selectTab(Route.Plan)
+    Destination.RunPlanPicker -> push(Route.RunPlanPicker)
     Destination.Body -> selectTab(Route.Body)
     Destination.Settings -> push(Route.Settings)
     Destination.History -> push(Route.History)

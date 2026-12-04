@@ -176,7 +176,7 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
                 ScreenHead(
                     "Plan",
                     eyebrow = model.eyebrow,
-                    actions = { if (hasProgram) GlassButton(onChangePlan, Modifier.padding(top = 10.dp), label = "Change plan") },
+                    actions = { if (showWeek) GlassButton(onChangePlan, Modifier.padding(top = 10.dp), label = "Change plan") },
                 )
                 if (showWeek) {
                     Column(
@@ -227,9 +227,9 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
             }
         },
     ) {
-        if (!hasProgram) {
+        if (!hasProgram && !snapshot.hasRunPlan) {
             SheetCard {
-                QalaText("No plan yet. Choose one and each training day lists its lifts here.", style = QalaType.hint, color = c.fgMuted)
+                QalaText("No plan yet. Choose a lifting or running plan and each training day shows up here.", style = QalaType.hint, color = c.fgMuted)
                 Spacer(Modifier.height(16.dp))
                 PrimaryButton("Choose a plan", onClick = onChangePlan, large = true)
             }
