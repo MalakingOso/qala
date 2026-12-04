@@ -19,9 +19,9 @@ tasks.withType<Test>().configureEach {
 
 android {
     namespace = "com.qala.app"
-    // Compose 1.12.1 (BOM 2026.09.00) needs compileSdk 37.
+    // Compose 1.12.1 (BOM 2026.09.00) needs compileSdk 37; MapLibre Compose 0.21.0 needs 37.2 (its AAR metadata).
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 2 }
     }
     buildToolsVersion = "36.1.0"
 
@@ -93,6 +93,14 @@ dependencies {
     // The shell's back stack and its display (predictive back, per-entry saved state). Needs compileSdk 36+ and minSdk 23+.
     implementation("androidx.navigation3:navigation3-runtime:1.2.2")
     implementation("androidx.navigation3:navigation3-ui:1.2.2")
+    // Route maps (M1, pinned): MapLibre Compose on the new native-ffi line, Vulkan runtime on both targets.
+    implementation("org.maplibre.compose:maplibre-compose-android:0.21.0")
+    runtimeOnly("org.maplibre.compose:maplibre-compose-runtime-vulkan-android:0.21.0")
+    // MapLibre's lifecycle 2.11.0 resolves concurrent-futures at 1.1.0, which consistent
+    // resolution pins into the androidTest classpath where androidx.test:core 1.7.0 needs 1.2.0.
+    constraints {
+        implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    }
     // Today's looping film (DECISIONS S48): a muted ExoPlayer on a SurfaceView, shown through ContentFrame. 1.11.1 is the newest stable.
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-ui-compose:1.11.1")
