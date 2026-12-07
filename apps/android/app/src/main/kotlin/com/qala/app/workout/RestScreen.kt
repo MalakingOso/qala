@@ -47,6 +47,7 @@ import com.qala.design.QalaText
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
+import com.qala.design.Stepper
 import com.qala.design.Wash
 import com.qala.design.WashCard
 
@@ -138,6 +139,8 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(timer.fraction(now)).background(Wash.Ember, RoundedCornerShape(6.dp)))
                 }
 
+                // A warm-up rest has no weight to change here: its next set is the first work set, not the warm-up step after it.
+                val weightEditable = next?.weight != null && rest.ramp == null
                 if (next != null) {
                     // A superset says which round just ended: the rest after it is the plan's own timer.
                     from?.round?.let { (round, rounds) -> QalaText("Round $round of $rounds done", Modifier.padding(top = 16.dp), Wash.Kicker, Wash.Ember, maxLines = 1) }
@@ -145,7 +148,7 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                             GroupLabel(if (next.newExercise) "Next · ${next.exerciseName}" else "Next · set ${next.setNumber}", Modifier.weight(1f, fill = false))
                             QalaText(
-                                (if (next.weight != null) "${formatWeight(next.weight)} ${unitLabel(next.unit)} × " else "") + next.reps,
+                                (if (next.weight != null && !weightEditable) "${formatWeight(next.weight)} ${unitLabel(next.unit)} × " else "") + next.reps,
                                 Modifier.padding(start = 8.dp),
                                 QalaType.figure.copy(fontSize = 22.sp, lineHeight = 28.sp),
                                 c.fg,
@@ -153,6 +156,20 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
                             )
                         }
                         if (next.newExercise) QalaText("Set ${next.setNumber} of ${next.setCount}", Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
+                        // The weight can be changed here as on Workout: the set after it follows, and so do the plates below.
+                        if (weightEditable) {
+                            Stepper(
+                                label = "Weight",
+                                value = formatWeight(next.weight),
+                                onStep = store::stepRestWeight,
+                                decreaseDescription = "Less weight",
+                                increaseDescription = "More weight",
+                                modifier = Modifier.padding(top = 6.dp),
+                                unit = unitLabel(next.unit),
+                                canDecrease = next.weight > 0,
+                                inlineLabel = "Weight",
+                            )
+                        }
                         if (plates?.perSide != null) PerSide(plates.perSide, gym.plates.plates)
                         // A weight the plates cannot make says what they do make, as the set rows do ("loads 205").
                         plates?.loadsNote?.let {
@@ -164,7 +181,7 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
                     QalaText("That was the last set.", Modifier.padding(top = 16.dp), Wash.Body, Wash.Text2)
                 }
 
-                rest.autoreg?.let { AutoregCard(it, next?.unit ?: WeightUnit.Lb, Modifier.padding(top = 12.dp)) }
+                rest.autoreg?.let { AutoregCard(it.copy(weight = it.weight?.takeIf { w -> w == next?.weight }), next?.unit ?: WeightUnit.Lb, Modifier.padding(top = 12.dp)) }
                 Ledger(rest, Modifier.padding(top = 12.dp))
             }
         }

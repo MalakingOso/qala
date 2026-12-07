@@ -7,12 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +43,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -61,10 +60,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
+import com.qala.app.run.RunState
 import com.qala.app.plates.PlateFaces
 import com.qala.app.plates.rememberPlateHint
 import com.qala.app.skip.SkipSheetState
@@ -97,6 +98,8 @@ import com.qala.design.sheetColor
 import com.qala.design.sheetSurface
 import com.qala.design.nextStage
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Today's own state: which stage is being previewed. It lives in the shell, above the route, because the skip sheet is
@@ -156,7 +159,12 @@ fun TodayScreen(
             TodayIcons(onGo, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp))
         } else {
             val viewing = viewingIndex(model.stages, model.nowIndex, ui.previewing)
-            val hero = model.hero(viewing)
+            // A run that is recording (or waiting on its Summary) keeps the app's GPS and a notification going, so Today leads back to it
+            // instead of hiding it behind the tab bar.
+            val runState by LocalAppContainer.current.runRecording.state.collectAsState()
+            val hero = model.hero(viewing).let { h ->
+                if (runState !is RunState.Idle && viewing == model.nowIndex) h.copy(cta = Cta("Back to run", Destination.Run, CtaIcon.SportShoe), ctaEnabled = true) else h
+            }
             // Which timeline is the one on show: the vertical list while the sheet is mostly down, the row once it is mostly up.
             val rowActive by remember(drawer) { derivedStateOf { drawer.anchors?.rowOnly == true || drawer.q1 >= 0.47f } }
             // A window too short for a hero over a sheet (a phone on its side) gets the day as one scrolling column over the film.
@@ -274,18 +282,53 @@ private fun TodayContent(
                 .padding(bottom = bottomInset + 16.dp),
         ) {
             model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
-            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReadinessTile(model.readiness, onGo, Modifier.weight(1.15f).fillMaxHeight())
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SheetCard(Modifier.fillMaxWidth()) { InfoContent(model.weight, onGo) }
-                    SheetCard(Modifier.fillMaxWidth()) { InfoContent(model.nextRun, onGo) }
-                }
+            // The cards flow like a river of different sizes (Photos): each is as tall as its contents, and only the last card of the
+            // shorter column grows, so the two columns end together. SheetCard carries its own 12 dp of air below, which the readiness tile has to as well.
+            RiverColumns {
+                ReadinessTile(model.readiness, onGo, Modifier.padding(bottom = 12.dp))
+                SheetCard { InfoContent(model.weight, onGo) }
+                SheetCard { InfoContent(model.nextRun, onGo) }
+                SheetCard { WeekContent(model.week, onGo) }
             }
-            SheetCard(Modifier.padding(top = 8.dp)) { WeekContent(model.week, onGo) }
         }
     }
     Layer(Slot.DayLabel) { GroupLabel("The day") }
     Layer(Slot.Handle) { Handle(drawer) }
+}
+
+/**
+ * Two columns, 1.15 to 1, that fill from the first card (the tile, always the left column's first) down: every other card goes in the
+ * column that leaves the two ending closest, the card last in the shorter one takes the difference, and the tile is never that card, so
+ * it stays as tall as its contents. Heights come from the intrinsic measure at each column's width, so every card is measured once.
+ */
+@Composable
+private fun RiverColumns(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { cards, constraints ->
+        val gap = 8.dp.roundToPx()
+        val left = ((constraints.maxWidth - gap) * 1.15f / 2.15f).roundToInt()
+        val widths = intArrayOf(left, constraints.maxWidth - gap - left)
+        val heights = cards.map { card -> IntArray(2) { card.minIntrinsicHeight(widths[it]) } }
+        // A guess is a bit mask: bit i - 1 puts card i in the right column. The tile (card 0) is always on the left.
+        fun columnsOf(mask: Int) = IntArray(cards.size) { if (it == 0) 0 else (mask shr (it - 1)) and 1 }
+        fun endsOf(columns: IntArray) = IntArray(2).also { ends -> columns.forEachIndexed { i, c -> ends[c] += heights[i][c] } }
+        fun shorter(ends: IntArray) = if (ends[0] < ends[1]) 0 else 1
+        fun lastIn(columns: IntArray, column: Int) = columns.indices.lastOrNull { columns[it] == column } ?: -1          // -1: nothing in that column
+        val guesses = (0 until (1 shl (cards.size - 1).coerceAtLeast(0))).map(::columnsOf)
+        val fine = guesses.filter { c -> endsOf(c).let { e -> e[0] == e[1] || lastIn(c, shorter(e)) > 0 } }
+        val columns = (fine.ifEmpty { guesses }).minBy { c -> endsOf(c).let { e -> abs(e[0] - e[1]) } }
+        val ends = endsOf(columns)
+        val total = maxOf(ends[0], ends[1])
+        val grown = heights.mapIndexed { i, h -> h[columns[i]] }.toIntArray()
+        lastIn(columns, shorter(ends)).takeIf { it >= 0 && ends[0] != ends[1] }?.let { grown[it] += total - minOf(ends[0], ends[1]) }
+        val placeables = cards.mapIndexed { i, card -> card.measure(Constraints.fixed(widths[columns[i]], grown[i])) }
+        layout(constraints.maxWidth, total) {
+            val y = IntArray(2)
+            placeables.forEachIndexed { i, p ->
+                p.placeRelative(if (columns[i] == 0) 0 else left + gap, y[columns[i]])
+                y[columns[i]] += p.height
+            }
+        }
+    }
 }
 
 /** The day on a window too short for the drawer: the head, the row, the hero and its buttons, and the cards, in one column that scrolls. */

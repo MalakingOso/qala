@@ -631,8 +631,9 @@ private fun SetRow(
     val c = Qala.colors
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(selected) { if (selected) bring.bringIntoView() }
-    // A lowered set shows the load it is now at; the program's own number stays in the saved record for the scripts.
-    val shownWeight = if (set.adjusted) set.weight else set.targetWeight
+    // A set still to do shows the load it is at now (lowered after a grind, or changed by the lifter, whose change carries to the sets after it);
+    // the program's own number stays in the saved record for the scripts, and shows as the target once the set is done.
+    val shownWeight = if (set.adjusted || !set.done) set.weight else set.targetWeight
     val target = (if (shownWeight != null) "${formatWeight(shownWeight)} ${unitLabel(unit)} × " else "") + repsTarget(set.targetReps, set.minReps, set.amrap)
     val targetPlain = (if (shownWeight != null) "${formatWeight(shownWeight)} × " else "") + repsTarget(set.targetReps, set.minReps, set.amrap)
     val done = if (set.done) (if (set.weight != null) "${formatWeight(set.weight)} × " else "") + formatWeight(set.reps) + (set.rpe?.let { " @ ${formatWeight(it)}" } ?: "") else null

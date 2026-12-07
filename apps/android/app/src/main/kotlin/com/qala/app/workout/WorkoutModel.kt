@@ -202,6 +202,17 @@ data class RestState(
     fun plus(extra: Int): RestState = copy(seconds = seconds + extra)
 }
 
+/** What the plates of a rest are worked out from ([WorkoutState.platesKey]): [nextWeight] on the next set, [fromWeight] on the set before it. */
+data class PlatesKey(
+    val logged: SetRef,
+    val next: SetRef,
+    val startedAtMs: Long,
+    val nextWeight: Double?,
+    val nextBarbell: Boolean,
+    val fromWeight: Double?,
+    val fromBarbell: Boolean,
+)
+
 /** What a grind changed: the load of the [sets] still to do went down by [percent] (to [weight] on the next of them) or they were dropped. */
 @Serializable
 data class AutoregNote(val action: AutoregAction, val percent: Int, val why: AutoregWhy, val sets: Int, val weight: Double? = null)
@@ -392,13 +403,38 @@ data class WorkoutState(
     fun saved(): WorkoutState = if (dirty == null) this else copy(dirty = null)
 
     /** Moves the weight of the selected set one step of the unit up ([direction] 1) or down (-1), never below zero. */
-    fun stepWeight(direction: Int): WorkoutState = editSelected { s ->
-        if (s.weight == null) s else s.copy(weight = (s.weight + direction * weightStep(exercise.unit)).coerceAtLeast(0.0))
-    }
+    fun stepWeight(direction: Int): WorkoutState = stepWeightAt(SetRef(current, exercise.selected), direction)
 
     /** Sets the weight of the selected set to a [weight] that was typed: to the nearest tenth, between zero and [MaxWeight]. A set with no weight (a bodyweight one) keeps none. */
-    fun setWeight(weight: Double): WorkoutState = editSelected { s ->
-        if (s.weight == null || !weight.isFinite()) s else s.copy(weight = Math.round(weight.coerceIn(0.0, MaxWeight) * 10) / 10.0)
+    fun setWeight(weight: Double): WorkoutState = setWeightAt(SetRef(current, exercise.selected), weight)
+
+    /** [stepWeight] for any set, which is what Rest changes: the set it is resting for. */
+    fun stepWeightAt(ref: SetRef, direction: Int): WorkoutState {
+        val ex = exercises.getOrNull(ref.exercise) ?: return this
+        val old = ex.sets.getOrNull(ref.set)?.weight ?: return this
+        return setWeightAt(ref, old + direction * weightStep(ex.unit))
+    }
+
+    /**
+     * Sets the weight of set [ref] and carries it to the sets after it that are still to do (not done, not dropped): going down takes every
+     * one that is heavier down to the new weight, going up takes the ones that were at the old weight up with it, so a ramp is not flattened
+     * upward. Sets already done never change. Editing a done set leaves it unsaved until Save, or until the lifter moves off it.
+     */
+    fun setWeightAt(ref: SetRef, weight: Double): WorkoutState {
+        val ex = exercises.getOrNull(ref.exercise) ?: return this
+        val old = ex.sets.getOrNull(ref.set)?.weight ?: return this
+        if (!weight.isFinite()) return this
+        val new = Math.round(weight.coerceIn(0.0, MaxWeight) * 10) / 10.0
+        val sets = ex.sets.mapIndexed { i, s ->
+            val w = s.weight
+            when {
+                i == ref.set -> s.copy(weight = new)
+                i > ref.set && s.open && w != null && (if (new < old) w > new else new > old && w == old) -> s.copy(weight = new)
+                else -> s
+            }
+        }
+        val changed = copy(exercises = exercises.replace(ref.exercise, ex.copy(sets = sets)))
+        return if (ex.sets[ref.set].done && changed != this) changed.copy(dirty = ref) else changed
     }
 
     /** Moves the reps of the selected set by one, never under one. */
@@ -641,6 +677,27 @@ data class WorkoutState(
         val rampWindow = ex.rampOpen?.let { ex.ramps[it] }?.takeIf { !it.bar }?.let { r -> (-reach..reach).map { (r.load + it * steps).coerceAtLeast(0.0) } }.orEmpty()
         set + ramp + window + rampWindow
     }.distinct()
+
+    /**
+     * Everything the plates of the running rest depend on: the set it is resting for and the set to change from, with their weights.
+     * It changes when either weight is edited, from Workout or from Rest, which is when the plates are worked out again. Null with no rest
+     * to show them in; a warm-up rest has none either, as its [RestState.logged] only names the exercise.
+     */
+    fun platesKey(): PlatesKey? {
+        val r = rest ?: return null
+        val next = r.next ?: return null
+        if (r.ramp != null) return null
+        val nextEx = exercises.getOrNull(next.exercise) ?: return null
+        // In a superset the set just logged is the partner's: the plates to change from are those of this exercise's own previous set.
+        val from = if (next.exercise in partners(r.logged.exercise)) nextEx.sets.take(next.set).indexOfLast { it.done }.takeIf { it >= 0 }?.let { SetRef(next.exercise, it) } else null
+        val before = from ?: r.logged
+        val beforeEx = exercises.getOrNull(before.exercise)
+        return PlatesKey(
+            r.logged, next, r.startedAtMs,
+            nextEx.sets.getOrNull(next.set)?.weight, nextEx.barbell,
+            beforeEx?.sets?.getOrNull(before.set)?.weight, beforeEx?.barbell == true,
+        )
+    }
 
     /** Puts the plate answer into the rest after [logged], if that rest is still the one running. */
     fun withRestPlates(logged: SetRef, perSide: List<Double>?, instruction: String?, total: Double? = null): WorkoutState {

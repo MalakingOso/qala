@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -149,7 +150,7 @@ private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> U
         else "${it.label} · ${distanceIn(unit, it.distanceM)} ${distanceUnit(unit)}"
     } ?: "Run"
     var blocked by remember { mutableStateOf(false) }
-    val gps = rememberGpsStatus()
+    val gps = rememberGpsStatus(indoor)
 
     fun begin() {
         // The container's scope, not the screen's: starting the run swaps this screen for Live, and that must not cancel the service start.
@@ -328,14 +329,17 @@ private fun cueLabel(gym: GymSettings, unit: WeightUnit): String {
 /** What the Start screen says about the GPS: a line, and whether it is good enough to start on. */
 private class GpsStatus(val text: String, val good: Boolean)
 
-/** Listens for a position while the Start screen is up, so "GPS good" is a fact and not a hope. */
+/**
+ * Listens for a position while the Start screen is on show, so "GPS good" is a fact and not a hope. Not for a treadmill run, and not while
+ * the app is in the background or another screen is over this one: a listener left running keeps the phone's location indicator lit.
+ */
 @Composable
-private fun rememberGpsStatus(): GpsStatus {
+private fun rememberGpsStatus(indoor: Boolean): GpsStatus {
     val context = LocalContext.current
     var status by remember { mutableStateOf(GpsStatus(if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) "Looking for GPS" else "Allow location to record", false)) }
-    DisposableEffect(Unit) {
+    LifecycleResumeEffect(indoor) {
         val source = LocationFixSource(context)
-        if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
+        if (!indoor && granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
             try {
                 source.start { fix ->
                     val m = fix.acc.toInt()
@@ -349,7 +353,7 @@ private fun rememberGpsStatus(): GpsStatus {
                 status = GpsStatus("Allow location to record", false)
             }
         }
-        onDispose { source.stop() }
+        onPauseOrDispose { source.stop() }
     }
     return status
 }

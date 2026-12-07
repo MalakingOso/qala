@@ -78,22 +78,33 @@ class RunRecordingService : Service() {
             return
         }
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qala:run").apply { acquire() }
-        if (!activeState.run.indoor) {
-            val fixes = LocationFixSource(this)
-            source = fixes
-            try {
+        // GPS is on only while the run records: a pause lets go of it (the fixes would be dropped anyway) and resuming picks it up again.
+        val fixes = LocationFixSource(this).takeIf { !activeState.run.indoor }
+        source = fixes
+        var listening = false
+        fun listen(on: Boolean): Boolean {
+            if (fixes == null || on == listening) return true
+            if (!on) {
+                fixes.stop()
+                listening = false
+                return true
+            }
+            return try {
                 fixes.start { fix ->
                     Log.d(TAG, "fix ${fix.tMs} acc=${fix.acc}")
                     recording.fix(fix)
                 }
+                listening = true
                 Log.i(TAG, "listening on ${fixes.provider}")
+                true
             } catch (e: SecurityException) {
                 Log.w(TAG, "no location permission", e)
                 RunNotifications.postPaused(this)
                 stopSelf()
-                return
+                false
             }
         }
+        if (!listen(!activeState.run.paused)) return
         val unit = container.settings.settings.first().unit
         val speaker = CuePlayer(this)
         cues = speaker
@@ -102,7 +113,7 @@ class RunRecordingService : Service() {
             strap = HeartRateClient(this, address) { recording.heartRate(it) }.also { it.start() }
         }
         // Whatever ends the run (Finish, a discard) ends the service.
-        recording.state.collect { if (it !is RunState.Active) stopSelf() }
+        recording.state.collect { if (it !is RunState.Active) stopSelf() else listen(!it.run.paused) }
     }
 
     override fun onDestroy() {

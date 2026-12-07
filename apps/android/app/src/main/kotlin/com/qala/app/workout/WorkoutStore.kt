@@ -183,6 +183,13 @@ class WorkoutStore(
                 gymLoaded.complete(Unit)
             }
         }
+        // The plates of the running rest follow the weights it is for and the bar and inventory in Settings.
+        scope.launch {
+            gymLoaded.await()
+            combine(_state.map { it?.platesKey() }, _gym.map { it.plates }.distinctUntilChanged()) { key, plates -> key to plates }
+                .distinctUntilChanged()
+                .collectLatest { (key, plates) -> if (key != null) restPlates(key, plates) }
+        }
         // The hints are for one bar and one inventory: when either changes they are asked for again.
         scope.launch {
             combine(_state.filterNotNull(), _gym.map { it.plates }.distinctUntilChanged()) { s, plates -> s to plates }
@@ -495,7 +502,6 @@ class WorkoutStore(
         partner?.let(::flashHandoff)
         logged?.let { runUpdateScript(it) }
         if (result == AfterLog.Saved) logged?.let { saved -> flashSaved(saved, back) }
-        if (result == AfterLog.Rest) _state.value?.rest?.let { restPlates(it.logged, it.next) }
         return result
     }
 
@@ -545,36 +551,26 @@ class WorkoutStore(
     /**
      * The plates for the set the rest is for, and how to get there from the set just done, put into the running rest. Both
      * need a barbell in pounds: moving to a dumbbell or a cable leaves them out, and the instruction needs the set before it
-     * to have been on a bar too.
+     * to have been on a bar too. Worked out again whenever [key] changes, so editing either weight moves the sleeve.
      */
-    private fun restPlates(logged: SetRef, next: SetRef?) {
-        if (next == null) return
-        scope.launch {
-            val s = _state.value ?: return@launch
-            val nextEx = s.exercises.getOrNull(next.exercise) ?: return@launch
-            val nextWeight = nextEx.sets.getOrNull(next.set)?.weight
-            if (!nextEx.barbell || nextWeight == null) return@launch
-            val setup = _gym.value.plates
-            val answer = withContext(env.work) {
-                val hint = PlateMath.hint(nextWeight, setup) ?: return@withContext null
-                // In a superset the set just logged is the partner's: the plates to change from are those of this exercise's own previous set.
-                val from = if (next.exercise in s.partners(logged.exercise)) nextEx.sets.take(next.set).indexOfLast { it.done }.takeIf { it >= 0 }?.let { SetRef(next.exercise, it) } else null
-                val doneEx = s.exercises[(from ?: logged).exercise]
-                val doneWeight = doneEx.sets.getOrNull((from ?: logged).set)?.weight
-                val change = if (doneEx.barbell && doneWeight != null) {
-                    PlateMath.hint(doneWeight, setup)?.let { PlateMath.change(it.perSide, nextWeight, setup)?.instruction }
-                } else {
-                    null
-                }
-                Triple(hint.perSide, change, hint.total)
-            }
-            if (answer != null) _state.update { it?.withRestPlates(logged, answer.first, answer.second, answer.third) }
+    private suspend fun restPlates(key: PlatesKey, setup: PlateSettings) {
+        val answer = withContext(env.work) {
+            val next = key.nextWeight?.takeIf { key.nextBarbell }
+            val hint = next?.let { PlateMath.hint(it, setup) }
+            val from = key.fromWeight?.takeIf { key.fromBarbell }
+            val change = if (hint != null && from != null) PlateMath.hint(from, setup)?.let { PlateMath.change(it.perSide, next, setup)?.instruction } else null
+            Triple(hint?.perSide, change, hint?.total)
         }
+        // A weight edited while this was being worked out has a newer key and its own answer coming.
+        _state.update { s -> if (s != null && s.platesKey() == key) s.withRestPlates(key.logged, answer.first, answer.second, answer.third) else s }
     }
 
     // ---- rest ----
 
     fun addRest(seconds: Int) = edit { it.addRest(seconds) }
+
+    /** Moves the weight of the set the rest is for one step of the unit up ([direction] 1) or down (-1); the sets after it follow as they do on Workout. */
+    fun stepRestWeight(direction: Int) = edit { s -> s.rest?.next?.let { s.stepWeightAt(it, direction) } ?: s }
     fun endRest() = edit { it.endRest(env.clock.nowMs()) }
 
     /**
@@ -590,7 +586,6 @@ class WorkoutStore(
             started = true
             s.startRest(ref, s.nextOpen(ref), now, restContexts[s.exercises[ref.exercise].key] ?: RestContext())
         }
-        if (started) _state.value?.rest?.let { restPlates(it.logged, it.next) }
         return started
     }
 
