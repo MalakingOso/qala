@@ -26,6 +26,7 @@ sealed interface Route : NavKey {
     @Serializable data object RunPlanPicker : Route
     @Serializable data object AllExercises : Route
     @Serializable data class Exercise(val ref: ExerciseRef) : Route
+    @Serializable data class RunDetail(val id: String) : Route
     @Serializable data object CheckIn : Route
     @Serializable data object WarmUp : Route
     @Serializable data object Workout : Route
@@ -40,7 +41,7 @@ sealed interface Route : NavKey {
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise -> true
+        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise, is Route.RunDetail -> true
         else -> false
     }
 

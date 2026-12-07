@@ -53,7 +53,7 @@ fun StrapRow(container: AppContainer) {
             }
         }
     }
-    GroupRow(last = true) {
+    GroupRow(last = false) {
         QalaText("Heart-rate strap", Modifier.weight(1f), QalaType.body)
         QalaText(name ?: "None", style = QalaType.hint, color = Qala.colors.fgMuted)
         LinkButton(

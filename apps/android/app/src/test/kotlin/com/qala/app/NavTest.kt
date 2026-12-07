@@ -15,7 +15,8 @@ class NavTest {
 
     @Test
     fun tabsAndFocusFlags() {
-        val all = Route.tabs + Route.History + Route.Settings + Route.Plates + Route.CheckIn + Route.WarmUp + Route.Workout + Route.Rest + Route.Run + Route.AllExercises
+        val detail = Route.RunDetail("r1")
+        val all = Route.tabs + Route.History + Route.Settings + Route.Plates + Route.CheckIn + Route.WarmUp + Route.Workout + Route.Rest + Route.Run + Route.AllExercises + detail
         assertEquals(listOf(Route.WarmUp, Route.Workout, Route.Rest, Route.AllExercises), all.filter { it.isFocus })
         assertEquals(root, selectTab(Route.Today))
         assertEquals(listOf(Route.Today, Route.Body), selectTab(Route.Body))
@@ -25,6 +26,11 @@ class NavTest {
         // A pushed screen counts as Today on the bar, a tab as itself.
         assertEquals(Route.Today, Route.Settings.tab)
         assertEquals(Route.Plan, Route.Plan.tab)
+        // A run detail is pushed over History and counts as Today; Back returns to History.
+        assertTrue(detail.isPushed)
+        assertEquals(Route.Today, detail.tab)
+        assertEquals(root + Route.History + detail, root.push(Route.History).push(detail))
+        assertEquals(root + Route.History, root.push(Route.History).push(detail).back())
     }
 
     @Test

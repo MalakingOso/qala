@@ -6,6 +6,7 @@ coverage/
 .env.local
 server/data/
 *.pmtile
+tiles/
 *.tif
 *.tiff
 .DS_Store

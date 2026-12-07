@@ -35,6 +35,9 @@ object MetaKeys {
 
     /** The heart-rate strap the lifter picked, as JSON `{address, name}`: this install's, never synced. */
     const val RUN_STRAP = "runStrap"
+
+    /** The downloaded map region archive's absolute path: this install's, never synced. */
+    const val MAP_REGION_PATH = "mapRegionPath"
 }
 
 @Dao

@@ -6,9 +6,12 @@ import com.qala.data.core.RunStepIntensity
 import com.qala.data.core.RunStepKind
 import com.qala.data.core.RunWorkoutSpec
 import com.qala.data.core.RunWorkoutStep
+import com.qala.data.db.RunFixDao
+import com.qala.data.db.RunFixEntity
 import com.qala.data.model.CueEvery
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.WeightUnit
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -77,6 +80,39 @@ class RunTest {
             assertNull(feed.push(start + 1000, Double.NaN, 0.0, 4.0, null, null, gap = false))
             assertNotNull(feed.push(start + 2000, 47.6, -122.3321, 4.0, null, null, gap = false))
         }
+    }
+
+    @Test
+    fun replayRebuildsProcessedRunFromStoredFixes() = runBlocking {
+        val start = 1_800_000_000_000L
+        val stepDeg = 2.7e-5
+        // 60 steady fixes, a two-minute hole, 60 more: the replay must match the live run exactly.
+        val rows = (1..60).map { k ->
+            RunFixEntity("r1", start + k * 1000L, 47.6 + (k - 1) * stepDeg, -122.3321, 4.0, null, null, 0, 0)
+        } + (181..240).map { k ->
+            RunFixEntity("r1", start + k * 1000L, 47.6 + 59 * stepDeg + 0.0027 + (k - 181) * stepDeg, -122.3321, 4.0, null, null, if (k == 181) 1 else 0, if (k == 240) 1 else 0)
+        }
+        val dao = object : RunFixDao {
+            override suspend fun insert(fix: RunFixEntity): Long = 0L
+            override suspend fun fixes(runId: String): List<RunFixEntity> = if (runId == "r1") rows else emptyList()
+            override suspend fun advanceLast(runId: String) {}
+            override suspend fun deleteRun(runId: String) {}
+        }
+        val expected = RunFeed(null, start).use { feed ->
+            for (row in rows) {
+                assertNotNull(feed.push(row.tMs, row.lat, row.lon, row.acc, row.hr, row.ele, row.gap == 1))
+                repeat(row.advances) { feed.advance() }
+            }
+            feed.finish()
+        }
+        val run = replayProcessedRun(dao, "r1", startedAtMs = start)
+        assertNotNull(run)
+        run!!
+        assertEquals(expected.points.size, run.points.size)
+        assertEquals(expected.distanceM, run.distanceM, 1e-9)
+        assertEquals(expected.movingSec, run.movingSec, 1e-9)
+        assertTrue("the resumed segment is marked", run.points.any { it.gap })
+        assertNull("no fixes means totals only", replayProcessedRun(dao, "missing", startedAtMs = start))
     }
 
     @Test

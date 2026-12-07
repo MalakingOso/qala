@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,10 +51,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -65,6 +69,7 @@ import com.qala.app.today.effortText
 import com.qala.data.core.ProcessedRun
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunLive
+import com.qala.data.core.RunPoint
 import com.qala.data.core.RunLiveStep
 import com.qala.data.core.RunPlanOutcome
 import com.qala.data.core.RunStepIntensity
@@ -104,7 +109,7 @@ import kotlinx.coroutines.launch
  * Run (DESIGN 7.14): Start, Live and Summary over the run state in [RunRecording], all on the wash (DECISIONS S51). Start shows the
  * planned run, the GPS, the cues switch and asks for what the run needs, with Start run in a bar at the bottom; Live draws miles
  * largest with time and pace straight on the wash, a square ember pause and Finish run in the bar; Summary draws six figures and the
- * run's charts on the wash, then the splits and the effort pick on cards, then Save. No maps here (they come with the map work), no
+ * run's charts on the wash, then the splits and the effort pick on cards, then Save. Live outdoors swipes to a Map page. No
  * rTSS, climb or "for tomorrow", and the guided run is not built (DECISIONS S40).
  */
 
@@ -355,6 +360,12 @@ private fun rememberGpsStatus(): GpsStatus {
 private val StartButton = 64.dp
 private val LiveControl = 72.dp
 
+/** The page dots under the Live pager: one row, each dot a 24 dp tap target. */
+private val PagerDots = 24.dp
+
+/** What the Map page spends beside the map: the figures row, the card's header and the attribution lines. Tuned on the emulator. */
+private val MapPageChrome = 170.dp
+
 /** The Live head's height, over-reserved (the status gap, two title lines under the kicker, the page's top padding) so centring the figures never makes the page scroll. */
 private val LiveHeadReserve = 12.dp + 84.dp + 16.dp
 
@@ -370,6 +381,14 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
     val step = live?.step
     val steps = state.run.opts?.workout?.steps.orEmpty()
     val nextStep = step?.let { steps.getOrNull(it.step.index + 1) }
+    val pager = rememberPagerState { 2 }
+    val scope = rememberCoroutineScope()
+    // The Live map follows the accepted fixes. Points only carry position: the line and the
+    // start/finish dots need nothing else, and there are no splits yet.
+    val track by container.runRecording.track.collectAsState()
+    val trackPoints = remember(track) {
+        track.map { RunPoint(t = 0.0, lat = it.lat, lon = it.lon, speedMps = 0.0, distM = 0.0, acc = 0.0) }
+    }
 
     // Keep screen awake & speak cues locally when indoor without the foreground service.
     DisposableEffect(indoor) {
@@ -451,7 +470,9 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
                 }
             },
         ) {
-            Column(Modifier.fillMaxWidth().heightIn(min = room), verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically)) {
+            // The numbers: the guided banner, the hero figure, the figures grid and the pain exit.
+            val numbers: @Composable (Dp) -> Unit = { minHeight ->
+                Column(Modifier.fillMaxWidth().heightIn(min = minHeight), verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically)) {
                 if (step != null) {
                     GuidedStepBanner(
                         step = step,
@@ -487,6 +508,40 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
                         onClick = { container.runRecording.finishWithPain() },
                         color = Wash.Text2,
                     )
+                }
+            }
+            }
+            if (indoor) {
+                numbers(room)
+            } else {
+                val pageRoom = room - PagerDots
+                HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { page ->
+                    if (page == 0) {
+                        numbers(pageRoom)
+                    } else {
+                        Column(Modifier.fillMaxWidth().height(pageRoom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                WashFigure("Distance", "${distanceText(live?.distM ?: 0.0, unit)} ${distanceUnit(unit)}", 34, Modifier.weight(1f), TextAlign.Center)
+                                WashFigure("Time", elapsedText(live?.elapsedSec ?: 0.0), 34, Modifier.weight(1f), TextAlign.Center)
+                                WashFigure("Pace", paceText(live?.current?.paceSecPerM, unit), 34, Modifier.weight(1f), TextAlign.Center)
+                            }
+                            RunMap(trackPoints, emptyList(), unit, Modifier.fillMaxWidth(), followLast = true, mapHeight = (pageRoom - MapPageChrome).coerceAtLeast(120.dp))
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().height(PagerDots), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    listOf("Numbers", "Map").forEachIndexed { i, name ->
+                        val here = pager.currentPage == i
+                        Box(
+                            Modifier
+                                .size(PagerDots)
+                                .clickable(role = Role.Tab, onClickLabel = "Show $name") { scope.launch { pager.animateScrollToPage(i) } }
+                                .semantics { contentDescription = name; selected = here },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(8.dp).background(if (here) Color.White else Color.White.copy(alpha = 0.4f), CircleShape))
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(LiveControl))          // the pinned bar is this tall over the last row
@@ -563,12 +618,12 @@ private fun LiveHead(title: String, paused: Boolean, indoor: Boolean = false) {
 
 /** A small upper-case label on the wash. */
 @Composable
-private fun WashLabel(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Unspecified) =
+internal fun WashLabel(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Unspecified) =
     QalaText(text.uppercase(), modifier, Wash.Kicker, Wash.Text2, textAlign, maxLines = 1)
 
 /** A label over a figure, straight on the wash. */
 @Composable
-private fun WashFigure(label: String, value: String, size: Int, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Start) {
+internal fun WashFigure(label: String, value: String, size: Int, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Start) {
     Column(modifier) {
         WashLabel(label, Modifier.fillMaxWidth(), textAlign)
         FitFigure(value, size, Modifier.padding(top = 4.dp), textAlign)
@@ -642,6 +697,9 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
                     }
                 }
             }
+            if (!state.run.indoor && run.points.size >= 2) {
+                RunMap(run.points, run.splits, unit, Modifier.fillMaxWidth())
+            }
             if (run.points.size >= 2) {
                 ChartCard(
                     title = "Pace, heart rate and elevation",
@@ -652,7 +710,7 @@ private fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () ->
                 ) { RunSeries(run.points, unit) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Splits(run, unit)
+                RunSplits(run, unit)
                 if (state.run.indoor) {
                     WashCard {
                         QalaText("Treadmill distance (optional)", style = QalaType.cardTitle, color = c.fg)
@@ -737,7 +795,7 @@ private fun seriesTable(points: List<com.qala.data.core.RunPoint>, unit: WeightU
 
 /** The splits as a card on the wash: the split, its distance, its pace and its average heart rate, in columns. */
 @Composable
-private fun Splits(run: ProcessedRun, unit: WeightUnit) {
+internal fun RunSplits(run: ProcessedRun, unit: WeightUnit) {
     if (run.splits.isEmpty()) return
     val c = Qala.colors
     WashCard {

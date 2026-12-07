@@ -1,6 +1,7 @@
 package com.qala.app.history
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -9,6 +10,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
@@ -34,8 +37,9 @@ import kotlinx.serialization.json.JsonObject
  * minutes the session recorded; marked-done sessions, which have no sets, say so instead of
  * reading as empty workouts. Reached from Today's History button, as on the web, and laid on the cream sheet under a wash head (S51).
  */
+/** A run row opens its detail screen through [onRun]; lift rows open nothing. */
 @Composable
-fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit) {
+fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Unit = {}) {
     val c = Qala.colors
     val container = LocalAppContainer.current
     val lifts by container.sessions.liftSessions.collectAsState(initial = emptyList())
@@ -63,7 +67,15 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit) {
             for (week in weeks) {
                 Group(week.label) {
                     week.rows.forEachIndexed { i, row ->
-                        GroupRow(Modifier.semantics(mergeDescendants = true) {}, last = i == week.rows.lastIndex) {
+                        val open = if (row.kind == HistoryKind.Run) {
+                            Modifier.clickable(role = Role.Button, onClickLabel = "Open run") { onRun(row.id) }
+                        } else Modifier
+                        GroupRow(
+                            open.semantics(mergeDescendants = true) {
+                                if (row.kind == HistoryKind.Run) contentDescription = "Open run, ${row.title}, ${row.day}, ${row.detail}"
+                            },
+                            last = i == week.rows.lastIndex,
+                        ) {
                             QalaIcon(
                                 if (row.kind == HistoryKind.Lift) QalaIcons.Dumbbell else QalaIcons.SportShoe,
                                 null,
