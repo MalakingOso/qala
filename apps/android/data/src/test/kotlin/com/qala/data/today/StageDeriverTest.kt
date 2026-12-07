@@ -7,6 +7,7 @@ import com.qala.data.model.DaySkip
 import com.qala.data.model.RunPlan
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.SkipReason
+import com.qala.data.program.VacationProgram
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,5 +119,17 @@ class StageDeriverTest {
 
         val inj = DayStatuses.of(mon, Availability(AvailabilityStatus.Injured, mon, "2026-10-11", "quads"), emptyList(), SkipReason.Injured, listOf("quads"), false)!!
         assertEquals("quads", inj.muscle)
+
+        // Vacation workout opt-in propagates with one-day skip precedence over availability.
+        val vacAvail = Availability(AvailabilityStatus.Vacation, mon, "2026-10-11", vacationWorkout = true)
+        assertTrue(DayStatuses.of(mon, vacAvail, emptyList(), SkipReason.Vacation, emptyList(), true)!!.vacationWorkout)
+        assertFalse(DayStatuses.of(mon, vacAvail, listOf(DaySkip(mon, SkipReason.Vacation, vacationWorkout = false)), SkipReason.Vacation, emptyList(), true)!!.vacationWorkout)
+        assertTrue(DayStatuses.of(mon, Availability(), listOf(DaySkip(mon, SkipReason.Vacation, vacationWorkout = true)), SkipReason.Vacation, emptyList(), true)!!.vacationWorkout)
+
+        // Logging a vacation bodyweight session keeps Today in rest-day rail shape (Approach B).
+        val vacSession = lift(mon, day = 1).copy(programId = VacationProgram.ID)
+        val vacPlan = derive(mon, DayRecords(liftSessions = listOf(vacSession)), rules = FakeRules(mapOf(mon to SkipReason.Vacation)))
+        assertFalse(vacPlan.liftDay)
+        assertEquals(listOf(StageId.CHECK_IN), vacPlan.stages.map { it.id })
     }
 }

@@ -113,6 +113,7 @@ fun DaySkipEntity.toModel() = DaySkip(
     reason = SkipReason.entries.firstOrNull { it.wire() == reason } ?: SkipReason.Break,
     muscle = muscle,
     note = note,
+    vacationWorkout = vacationWorkout,
 )
 
 fun AvailabilityEntity.toModel() = Availability(
@@ -121,6 +122,7 @@ fun AvailabilityEntity.toModel() = Availability(
     until = until,
     muscle = muscle,
     note = note,
+    vacationWorkout = vacationWorkout,
 )
 
 /** The lowercase wire name of a skip reason, as stored in `day_skip.reason`. */

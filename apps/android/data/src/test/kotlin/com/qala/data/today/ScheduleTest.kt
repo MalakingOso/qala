@@ -4,6 +4,7 @@ import com.qala.data.model.RunPlan
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.RunZone
 import com.qala.data.model.SkipReason
+import com.qala.data.program.VacationProgram
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -87,5 +88,31 @@ class ScheduleTest {
         assertEquals("2026-10-08", schedule(rules = FakeRules(mapOf("2026-10-06" to SkipReason.Sick))).nextRun("2026-10-06", runPlan, emptyList())!!.date)
         assertEquals("2026-10-06", schedule(rules = FakeRules(mapOf("2026-10-06" to SkipReason.Injured))).nextRun("2026-10-06", runPlan, emptyList())!!.date)
         assertEquals(RunZone.Easy, base.nextRun("2026-10-06", runPlan, emptyList())!!.plan.zone)
+    }
+
+    @Test
+    fun vacationSessionsDoNotAdvanceMainProgramAndRotateSeparately() {
+        val mainMon = lift(mon, day = 1, id = "m1")
+        val vacWed = lift(wed, day = 1, id = "v1").copy(programId = VacationProgram.ID)
+        val rules = FakeRules(mapOf(wed to SkipReason.Vacation))
+        val s = schedule(listOf(mainMon, vacWed), rules = rules)
+
+        // Logging Full Body A on Wednesday vacation must leave Friday on main day 2 (shifted, not advanced to 3).
+        val thisWeek = s.week(wed, runPlan, emptyList())
+        assertTrue(thisWeek.days[2].logged && thisWeek.days[2].vacation && !thisWeek.days[2].inProgram)
+        assertEquals(2, thisWeek.days[4].programDay)
+        assertEquals(2, s.pointerAt(fri))
+        // Next week continues cleanly from day 4.
+        assertEquals(listOf(4, null, 1, null, 2, 3, null), s.weekOn(nextMon, wed, runPlan, emptyList()).days.map { it.programDay })
+
+        // Vacation rotation cycles 1 -> 2 -> 3 -> 1 and ignores warmup stubs.
+        assertEquals(1, Schedule.nextVacationDay(emptyList()))
+        assertEquals(1, Schedule.nextVacationDay(listOf(warmup(mon, 1).copy(programId = VacationProgram.ID))))
+        assertEquals(2, Schedule.nextVacationDay(listOf(vacWed)))
+        val vacFri = lift(fri, day = 2, id = "v2").copy(programId = VacationProgram.ID)
+        assertEquals(3, Schedule.nextVacationDay(listOf(vacWed, vacFri)))
+        val vacSat = lift("2026-10-10", day = 3, id = "v3").copy(programId = VacationProgram.ID)
+        assertEquals(1, Schedule.nextVacationDay(listOf(vacWed, vacFri, vacSat)))
+        assertEquals(2, Schedule.nextVacationDay(listOf(vacWed, vacFri), beforeDate = fri))
     }
 }

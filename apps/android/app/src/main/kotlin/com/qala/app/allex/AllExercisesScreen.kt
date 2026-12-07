@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
 import com.qala.app.workout.AddExerciseSheet
+import com.qala.data.program.VacationProgram
 import com.qala.design.GlassButton
 import com.qala.design.QalaIcons
 import com.qala.design.Qala
@@ -62,16 +63,16 @@ import com.qala.design.WashScrim
  * cards stay put because there is no workout to jump into yet. [day] is today's program day, null on a day with no lift.
  */
 @Composable
-fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit) {
+fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit, vacation: Boolean = false) {
     val c = Qala.colors
     val store = LocalAppContainer.current.workout
     val workout by store.state.collectAsState()
-    val live = workout?.takeIf { it.day == day }
-    val preview by produceState<AllExState>(AllExState.Loading, day, live == null) {
+    val live = workout?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+    val preview by produceState<AllExState>(AllExState.Loading, day, vacation, live == null) {
         value = when {
             day == null -> AllExState.NoDay
             live != null -> AllExState.Loading          // not read: the live state is shown
-            else -> store.preview(day)?.let { AllExState.Ready(it, live = false) } ?: AllExState.NoDay
+            else -> store.preview(day, vacation)?.let { AllExState.Ready(it, live = false) } ?: AllExState.NoDay
         }
     }
     val state = if (live != null) AllExState.Ready(live, live = true) else preview

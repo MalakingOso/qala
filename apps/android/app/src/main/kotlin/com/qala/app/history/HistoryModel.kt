@@ -6,6 +6,7 @@ import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftStage
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.VacationProgram
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -69,21 +70,28 @@ fun durationText(seconds: Double): String {
 private fun liftRow(s: LiftSessionWithEntries, dayNames: Map<Int, String>, unit: WeightUnit): HistoryRow {
     val session = s.session
     val date = localDate(session.startedAtMs, session.offsetMin)
+    val isVacation = session.programId == VacationProgram.ID
+    val resolvedDay = if (isVacation) {
+        "Vacation · ${VacationProgram.dayName(session.programDayIndex ?: 1)}"
+    } else {
+        session.programDayIndex?.let { dayNames[it] }
+    }
     if (session.stub) {
         // A stub carries its program day, so it reads like the real row it stands in for. The warm-up stub says
         // which day's warm-up it was, since the lift stub for the same day shares the day name.
-        val day = session.programDayIndex?.let { dayNames[it] }
         return when (session.stage) {
             LiftStage.WARMUP -> HistoryRow(
-                HistoryKind.Lift, session.id, dayLabel(date), day?.let { "$it warm-up" } ?: "Warm-up", "Marked done · nothing logged", session.startedAtMs,
+                HistoryKind.Lift, session.id, dayLabel(date), resolvedDay?.let { "$it warm-up" } ?: "Warm-up", "Marked done · nothing logged", session.startedAtMs,
             )
-            else -> HistoryRow(HistoryKind.Lift, session.id, dayLabel(date), day ?: "Workout", "Marked done · no sets logged", session.startedAtMs)
+            else -> HistoryRow(HistoryKind.Lift, session.id, dayLabel(date), resolvedDay ?: "Workout", "Marked done · no sets logged", session.startedAtMs)
         }
     }
     var volume = 0.0
+    var completedSets = 0
     for (entry in s.entries) {
         for (set in entry.sets) {
             if (!set.completed || set.warmup) continue
+            completedSets += 1
             val w = when {
                 unit == WeightUnit.Lb && set.unit == "kg" -> set.weight * LB_PER_KG
                 unit == WeightUnit.Kg && set.unit == "lb" -> set.weight / LB_PER_KG
@@ -92,9 +100,14 @@ private fun liftRow(s: LiftSessionWithEntries, dayNames: Map<Int, String>, unit:
             volume += w * set.reps
         }
     }
-    val parts = mutableListOf(volumeText(volume, unit))
+    val headline = if (volume == 0.0 && completedSets > 0) {
+        if (completedSets == 1) "1 set" else "$completedSets sets"
+    } else {
+        volumeText(volume, unit)
+    }
+    val parts = mutableListOf(headline)
     session.minutes?.let { parts.add("${round(it).toInt()} min") }
-    val title = session.programDayIndex?.let { dayNames[it] } ?: "Lift"
+    val title = resolvedDay ?: "Lift"
     return HistoryRow(HistoryKind.Lift, session.id, dayLabel(date), title, parts.joinToString(" · "), session.startedAtMs)
 }
 

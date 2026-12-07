@@ -58,6 +58,7 @@ fun statusLine(status: DayStatus?): StatusLine {
     }
     val hint = when {
         status.reason == SkipReason.Injured -> "train around it"
+        status.reason == SkipReason.Vacation && status.vacationWorkout -> "bodyweight · plan shifts"
         status.shifts -> "plan shifts"
         else -> "plan holds"
     }

@@ -24,11 +24,12 @@ import androidx.room.RoomDatabase
         OutboxEntity::class,
         MetaEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
     // v2: the run_fix table, the time split on lift_session and the rest columns on lift_set (nothing else moved).
     // v3: the equipment column on lift_entry, so barbell and dumbbell bench keep separate history.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    // v4: vacationWorkout opt-in on day_skip and availability, and programId on lift_session.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class QalaDatabase : RoomDatabase() {
     abstract fun liftSessionDao(): LiftSessionDao

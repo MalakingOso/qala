@@ -59,7 +59,7 @@ data class LiftSessionBundle(val session: LiftSessionEntity, val entries: List<L
 internal object LiftSessionCodec : FieldCodec<LiftSessionBundle> {
     override val fields = listOf(
         "startedAtMs", "offsetMin", "programDayIndex", "stub", "stage", "minutes", "srpe", "notes", "entries",
-        "warmupSec", "liftSec", "restSec", DELETED,
+        "warmupSec", "liftSec", "restSec", "programId", DELETED,
     )
 
     override fun blank(id: String) =
@@ -80,6 +80,7 @@ internal object LiftSessionCodec : FieldCodec<LiftSessionBundle> {
             "warmupSec" to s.warmupSec.toJson(),
             "liftSec" to s.liftSec.toJson(),
             "restSec" to s.restSec.toJson(),
+            "programId" to s.programId.toJson(),
             DELETED to s.deleted.toJson(),
         )
     }
@@ -101,6 +102,7 @@ internal object LiftSessionCodec : FieldCodec<LiftSessionBundle> {
             "warmupSec" -> entity.copy(session = s.copy(warmupSec = value.intOrNull()))
             "liftSec" -> entity.copy(session = s.copy(liftSec = value.intOrNull()))
             "restSec" -> entity.copy(session = s.copy(restSec = value.intOrNull()))
+            "programId" -> entity.copy(session = s.copy(programId = value.stringOrNull()))
             DELETED -> entity.copy(session = s.copy(deleted = value.bool()))
             else -> entity
         }
@@ -197,7 +199,7 @@ internal object BodyWeightCodec : FieldCodec<BodyWeightEntity> {
 }
 
 internal object DaySkipCodec : FieldCodec<DaySkipEntity> {
-    override val fields = listOf("date", "reason", "muscle", "note", DELETED)
+    override val fields = listOf("date", "reason", "muscle", "note", "vacationWorkout", DELETED)
 
     override fun blank(id: String) = DaySkipEntity(id, id.removePrefix(DaySkipIds.PREFIX), "break", null, null, false)
 
@@ -206,6 +208,7 @@ internal object DaySkipCodec : FieldCodec<DaySkipEntity> {
         "reason" to entity.reason.toJson(),
         "muscle" to entity.muscle.toJson(),
         "note" to entity.note.toJson(),
+        "vacationWorkout" to entity.vacationWorkout.toJson(),
         DELETED to entity.deleted.toJson(),
     )
 
@@ -214,6 +217,7 @@ internal object DaySkipCodec : FieldCodec<DaySkipEntity> {
         "reason" -> entity.copy(reason = value.string())
         "muscle" -> entity.copy(muscle = value.stringOrNull())
         "note" -> entity.copy(note = value.stringOrNull())
+        "vacationWorkout" -> entity.copy(vacationWorkout = value.bool())
         DELETED -> entity.copy(deleted = value.bool())
         else -> entity
     }
@@ -226,7 +230,7 @@ object DaySkipIds {
 }
 
 internal object AvailabilityCodec : FieldCodec<AvailabilityEntity> {
-    override val fields = listOf("status", "since", "until", "muscle", "note", DELETED)
+    override val fields = listOf("status", "since", "until", "muscle", "note", "vacationWorkout", DELETED)
 
     override fun blank(id: String) = AvailabilityEntity(id, "active", null, null, null, null, false)
 
@@ -236,6 +240,7 @@ internal object AvailabilityCodec : FieldCodec<AvailabilityEntity> {
         "until" to entity.until.toJson(),
         "muscle" to entity.muscle.toJson(),
         "note" to entity.note.toJson(),
+        "vacationWorkout" to entity.vacationWorkout.toJson(),
         DELETED to entity.deleted.toJson(),
     )
 
@@ -246,6 +251,7 @@ internal object AvailabilityCodec : FieldCodec<AvailabilityEntity> {
             "until" -> entity.copy(until = value.stringOrNull())
             "muscle" -> entity.copy(muscle = value.stringOrNull())
             "note" -> entity.copy(note = value.stringOrNull())
+            "vacationWorkout" -> entity.copy(vacationWorkout = value.bool())
             DELETED -> entity.copy(deleted = value.bool())
             else -> entity
         }

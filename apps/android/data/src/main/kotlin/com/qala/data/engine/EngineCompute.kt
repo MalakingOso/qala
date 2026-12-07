@@ -33,7 +33,9 @@ import com.qala.data.core.weightTrend
 import com.qala.data.db.BodyWeightEntity
 import com.qala.data.db.CheckInEntity
 import com.qala.data.db.DaySkipEntity
+import com.qala.data.db.LiftSessionEntity
 import com.qala.data.db.LiftSessionWithEntries
+import com.qala.data.db.LiftStage
 import com.qala.data.db.ProgramEntity
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.model.Availability
@@ -48,6 +50,7 @@ import com.qala.data.model.WeightUnit
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.LiftHero
 import com.qala.data.program.ProgramEngine
+import com.qala.data.program.VacationProgram
 import com.qala.data.program.roundedTo
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayRecords
@@ -141,6 +144,12 @@ data class EngineSnapshot(
     val runningFlags: RunningFlags? = null,
     /** The records this snapshot was built from, so the Plan screen can lay out any other week on the same footing as Today's. */
     val input: EngineInput? = null,
+    /** 1-based next vacation bodyweight day (1..3) when today is an opted-in vacation day; null otherwise. */
+    val vacationNextDay: Int? = null,
+    /** Latest non-warmup vacation bodyweight session logged today, if any. */
+    val vacationDoneToday: LiftSessionEntity? = null,
+    /** True when today is one of the lifter's normal training weekdays (used to surface the vacation CTA on Today's hero). */
+    val vacationTrainingWeekday: Boolean = false,
     /** Set when the build failed; the other fields are then empty. */
     val error: String? = null,
 )
@@ -247,6 +256,10 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val injured = QalaCore.injuredOn(today, input.availability, daySkips)
         val status = DayStatuses.of(today, input.availability, daySkips, reason, injured, reason?.let { QalaCore.shiftsPlan(it) } ?: false)
         val trained = QalaCore.exerciseMuscles(recentExerciseIds(input.liftSessions, today))
+        val vacationDoneToday = dayRecords.liftSessions
+            .filter { it.programId == VacationProgram.ID && it.stage != LiftStage.WARMUP && IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == today }
+            .maxWithOrNull(compareBy({ it.startedAtMs }, { it.id }))
+        val vacationNextDay = if (status?.vacationWorkout == true) Schedule.nextVacationDay(dayRecords.liftSessions, beforeDate = today) else null
 
         return EngineSnapshot(
             loaded = true,
@@ -272,6 +285,9 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
             runPlanStatus = runPlanStatus,
             runningFlags = flags,
             input = input,
+            vacationNextDay = vacationNextDay,
+            vacationDoneToday = vacationDoneToday,
+            vacationTrainingWeekday = schedule.isTrainingWeekday(today),
             liftHero = if (evaluated != null && input.program != null && plan.liftDay && plan.programDay != null) {
                 programs.liftHero(evaluated, plan.programDay, input.settings.mainLifts, input.program.name)?.let { it.roundedTo(input.gym.plates) }
             } else {

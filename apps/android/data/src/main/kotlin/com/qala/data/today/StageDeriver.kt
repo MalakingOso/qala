@@ -5,6 +5,7 @@ import com.qala.data.db.LiftSessionEntity
 import com.qala.data.db.LiftStage
 import com.qala.data.model.RunPlan
 import com.qala.data.model.SkipReason
+import com.qala.data.program.VacationProgram
 
 /** The stages of a day, in the order the rail shows them. */
 enum class StageId {
@@ -149,7 +150,7 @@ object StageDeriver {
     }
 
     private fun lifts(input: TodayInput, date: String): List<LiftSessionEntity> =
-        input.records.liftSessions.filter { local(it.startedAtMs, it.offsetMin) == date }
+        input.records.liftSessions.filter { it.programId != VacationProgram.ID && local(it.startedAtMs, it.offsetMin) == date }
 
     private fun local(ms: Long, offsetMin: Int) = IsoTime.localDateKey(ms, offsetMin)
 }

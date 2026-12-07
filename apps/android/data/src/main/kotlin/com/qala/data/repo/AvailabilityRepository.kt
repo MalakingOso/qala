@@ -34,11 +34,12 @@ class AvailabilityRepository(
     val status: Flow<Availability> = db.availabilityDao().observe().map { it?.toModel() ?: Availability() }
 
     /** Skips [date] (a local `YYYY-MM-DD`). Skipping the same day again, or after an undo, rewrites the one record. */
-    suspend fun skip(date: String, reason: SkipReason, muscle: String? = null, note: String? = null) =
+    suspend fun skip(date: String, reason: SkipReason, muscle: String? = null, note: String? = null, vacationWorkout: Boolean = false) =
         withContext(env.work) {
             require(reason != SkipReason.Injured || muscle != null) { "an injury names a muscle" }
             val id = DaySkipIds.of(date)
-            writer.put(RecordType.DAY_SKIP, id, DaySkipCodec.toFields(DaySkipEntity(id, date, reason.wire(), muscle, note, deleted = false)))
+            val bw = vacationWorkout && reason == SkipReason.Vacation
+            writer.put(RecordType.DAY_SKIP, id, DaySkipCodec.toFields(DaySkipEntity(id, date, reason.wire(), muscle, note, deleted = false, vacationWorkout = bw)))
         }
 
     /** Undo: a clocked tombstone, so the undo syncs too. A day that was never skipped is left alone. */
@@ -48,15 +49,16 @@ class AvailabilityRepository(
     }
 
     /** Sets the persistent status; `until` null leaves it open until cleared. */
-    suspend fun setStatus(status: AvailabilityStatus, since: String, until: String? = null, muscle: String? = null, note: String? = null) =
+    suspend fun setStatus(status: AvailabilityStatus, since: String, until: String? = null, muscle: String? = null, note: String? = null, vacationWorkout: Boolean = false) =
         withContext(env.work) {
             require(status != AvailabilityStatus.Active) { "use clearStatus to go back to active" }
             require(status != AvailabilityStatus.Injured || muscle != null) { "an injury names a muscle" }
-            write(AvailabilityEntity(AvailabilityIds.ROW, status.wire(), since, until, muscle, note, deleted = false))
+            val bw = vacationWorkout && status == AvailabilityStatus.Vacation
+            write(AvailabilityEntity(AvailabilityIds.ROW, status.wire(), since, until, muscle, note, deleted = false, vacationWorkout = bw))
         }
 
     suspend fun clearStatus() = withContext(env.work) {
-        write(AvailabilityEntity(AvailabilityIds.ROW, "active", null, null, null, null, deleted = false))
+        write(AvailabilityEntity(AvailabilityIds.ROW, "active", null, null, null, null, deleted = false, vacationWorkout = false))
     }
 
     private suspend fun write(row: AvailabilityEntity) =

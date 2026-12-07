@@ -210,7 +210,8 @@ fun QalaApp(animate: Boolean? = null) {
         val snapshot by container.engine.snapshot.collectAsState()
         val resume by container.workout.hasDraft.collectAsState()
         val resumeWarmup by container.workout.resumeAtWarmup.collectAsState()
-        val today = remember(snapshot, use24h, resume, resumeWarmup) { todayLoad(snapshot, use24h, resume, resumeWarmup) }
+        val isVacationDraft by container.workout.isVacationDraft.collectAsState()
+        val today = remember(snapshot, use24h, resume, resumeWarmup, isVacationDraft) { todayLoad(snapshot, use24h, resume, resumeWarmup, isVacationDraft) }
         val ui = remember { TodayUiState() }
         LaunchedEffect(stack.top) { if (stack.top != Route.Today) ui.reset() }
 

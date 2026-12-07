@@ -83,6 +83,7 @@ fun LiftedSession.toNewLiftSession(unit: WeightUnit): NewLiftSession = NewLiftSe
     warmupSec = warmupSec,
     liftSec = liftSec,
     restSec = restSec,
+    programId = programId.takeIf { it == VacationProgram.ID },
 )
 
 /** The outcome of renaming a lift across the plan: it is [Swapped] and the program stored, or [Refused] with the reason to show and nothing written. */
@@ -160,17 +161,37 @@ class LiftService(
     /** The 1-based [day] of the active program, ready to lift; null with no program or when the day uses no exercise. */
     suspend fun plan(day: Int): PlannedDay? = withContext(env.work) {
         val l = load() ?: return@withContext null
-        val ids = engine.usedExercises(l.evaluated, day).map { it.exerciseId }
+        buildPlannedDay(l.program.id, l.program.name, l.evaluated, day, l.unit, l.mainLifts, l.exerciseData)
+    }
+
+    /** The 1-based [day] (`1..3`) of the built-in vacation bodyweight program, ready to lift. */
+    suspend fun planVacation(day: Int): PlannedDay? = withContext(env.work) {
+        val s = settings.settings.first()
+        val emptyData = JsonObject(emptyMap())
+        val evaluated = engine.evaluate(VacationProgram.TEXT, VacationProgram.NAME, s.unit, emptyData)
+        buildPlannedDay(VacationProgram.ID, VacationProgram.NAME, evaluated, day, s.unit, s.mainLifts, emptyData)
+    }
+
+    private suspend fun buildPlannedDay(
+        programId: String,
+        programName: String,
+        evaluated: EvaluatedProgram,
+        day: Int,
+        unit: WeightUnit,
+        mainLifts: List<String>,
+        exerciseData: JsonObject,
+    ): PlannedDay? {
+        val ids = engine.usedExercises(evaluated, day).map { it.exerciseId }
         val muscles = QalaCore.exerciseMuscles(ids)
-        val plan = engine.liftPlan(l.evaluated, day, l.program.name, l.unit) { id -> exerciseClassOf(id, l.mainLifts, muscles[id]) }
-            ?: return@withContext null
+        val plan = engine.liftPlan(evaluated, day, programName, unit) { id -> exerciseClassOf(id, mainLifts, muscles[id]) }
+            ?: return null
         val history = sessions.liftSessions.first()
-        PlannedDay(
-            programId = l.program.id,
+        return PlannedDay(
+            programId = programId,
             plan = plan,
-            unit = l.unit,
-            mainLifts = l.mainLifts,
-            exerciseData = l.exerciseData,
+            unit = unit,
+            mainLifts = mainLifts,
+            exerciseData = exerciseData,
             muscles = muscles,
             lastTime = plan.exercises.map { it.oneRepMaxKey }.distinct().mapNotNull { k -> lastTime(history, k)?.let { k to it } }.toMap(),
         )
@@ -197,6 +218,11 @@ class LiftService(
      */
     suspend fun finish(lifted: LiftedSession): FinishOutcome = withContext(env.work) {
         if (sessions.exists(lifted.sessionId)) return@withContext FinishOutcome(lifted.sessionId, saved = false, advanced = false, nextDay = null)
+        if (lifted.programId == VacationProgram.ID) {
+            val unit = settings.settings.first().unit
+            val id = sessions.saveLiftSession(lifted.toNewLiftSession(unit), advance = null)
+            return@withContext FinishOutcome(id, saved = true, advanced = false, nextDay = null)
+        }
         val l = load()
         val errors = ArrayList<String>()
         var advance: ProgramAdvance? = null

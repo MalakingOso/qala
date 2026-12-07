@@ -175,6 +175,8 @@ data class DaySkip(
     /** Injured target: a lowercase engine muscle id. */
     val muscle: String? = null,
     val note: String? = null,
+    /** Opt-in on-demand bodyweight workout while on vacation. */
+    val vacationWorkout: Boolean = false,
 )
 
 /** Persistent training status; spans run from `since` through `until` inclusive, open when absent. */
@@ -185,6 +187,8 @@ data class Availability(
     val until: String? = null,
     val muscle: String? = null,
     val note: String? = null,
+    /** Opt-in on-demand bodyweight workout while on vacation. */
+    val vacationWorkout: Boolean = false,
 )
 
 /** How the plan treats a day (`DayClass`): training as usual, a rest day in place, or pushed out. */

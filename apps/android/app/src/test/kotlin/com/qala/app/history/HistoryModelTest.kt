@@ -7,6 +7,7 @@ import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftSetEntity
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.VacationProgram
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,5 +59,14 @@ class HistoryModelTest {
 
         assertEquals(listOf("20.4k lb", "850 lb", "1k lb", "9.3k kg"), listOf(volumeText(20400.0, WeightUnit.Lb), volumeText(850.0, WeightUnit.Lb), volumeText(999.6, WeightUnit.Lb), volumeText(9300.0, WeightUnit.Kg)))
         assertEquals(listOf("58 min", "1:04", "2:00"), listOf(durationText(3480.0), durationText(3840.0), durationText(7200.0)))
+
+        // Vacation bodyweight session shows Vacation · Full Body title and set count instead of "0 lb".
+        val vacLift = LiftSessionWithEntries(
+            LiftSessionEntity("vb1", Instant.parse("2026-09-13T18:00:00Z").toEpochMilli(), -240, 2, false, null, 28.0, null, null, false, programId = VacationProgram.ID),
+            listOf(LiftEntryWithSets(LiftEntryEntity("vb1/e0", "vb1", 0, "pushUp", "bodyweight"), listOf(set("0", 0.0, 12.0), set("1", 0.0, 12.0), set("2", 0.0, 10.0)))),
+        )
+        val vacRow = historyWeeks(listOf(vacLift), emptyList(), mapOf(2 to "Lower A")).single().rows.single()
+        assertEquals("Vacation · Full Body B", vacRow.title)
+        assertEquals("3 sets · 28 min", vacRow.detail)
     }
 }

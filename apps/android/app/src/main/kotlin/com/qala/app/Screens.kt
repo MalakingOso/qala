@@ -31,6 +31,7 @@ import com.qala.app.settings.SettingsScreen
 import com.qala.app.workout.RestScreen
 import com.qala.app.workout.WarmupScreen
 import com.qala.app.workout.WorkoutScreen
+import com.qala.app.workout.WorkoutState
 import com.qala.app.today.Destination
 import com.qala.app.run.RunRoute
 import com.qala.app.stats.BodyScreen
@@ -41,6 +42,7 @@ import com.qala.app.today.TodayScreen
 import com.qala.app.today.TodayUiState
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.GymSettings
+import com.qala.data.program.VacationProgram
 import com.qala.design.LocalBarClearance
 import com.qala.design.Qala
 import com.qala.design.QalaText
@@ -91,25 +93,41 @@ fun Screen(
         Route.RunPlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = true)
         Route.CheckIn -> CheckInRoute(today, scroll, onBack)
         Route.WarmUp -> OnSoftWash {
+            val open by LocalAppContainer.current.workout.state.collectAsState()
+            val (day, vacation) = liftTarget(today, snapshot, open)
             WarmupScreen(
-                programDay(today), onBack,
+                day, onBack,
                 onStart = { onPush(Route.Workout) }, onSkip = { onPush(Route.Workout) }, onAllExercises = { onPush(Route.AllExercises) },
+                vacation = vacation,
             )
         }
         Route.Workout -> OnSoftWash {
-            // A workout picked from Plan's + Workout is on its own day, not today's.
+            // A workout picked from Plan's + Workout or an active vacation workout carries its own day and program.
             val open by LocalAppContainer.current.workout.state.collectAsState()
-            WorkoutScreen(open?.takeIf { it.picked }?.day ?: programDay(today), onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = onFinished, onExercise = onExercise)
+            val (day, vacation) = liftTarget(today, snapshot, open)
+            WorkoutScreen(day, onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = onFinished, onExercise = onExercise, vacation = vacation)
         }
         Route.Rest -> OnSoftWash { RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }) }
         Route.Run -> RunRoute(snapshot, onBack)
         is Route.Exercise -> ExerciseScreen(route.ref, scroll, onBack)
-        Route.AllExercises -> AllExercisesScreen(programDay(today), onBack, onWorkout = { onPush(Route.Workout) })
+        Route.AllExercises -> {
+            val open by LocalAppContainer.current.workout.state.collectAsState()
+            val (day, vacation) = liftTarget(today, snapshot, open)
+            AllExercisesScreen(day, onBack, onWorkout = { onPush(Route.Workout) }, vacation = vacation)
+        }
     }
 }
 
 /** The program day Today has chosen for today, which the lifting screens open: null while Today is loading or on a day with no lift. */
 private fun programDay(today: TodayLoad): Int? = (today as? TodayLoad.Ready)?.model?.plan?.programDay
+
+/** Resolves `(day, vacation)` for the lifting screens from an open picked/vacation draft, today's main lift, or today's on-demand vacation day. */
+private fun liftTarget(today: TodayLoad, snapshot: EngineSnapshot, open: WorkoutState?): Pair<Int?, Boolean> = when {
+    open != null && (open.picked || open.programId == VacationProgram.ID) -> open.day to (open.programId == VacationProgram.ID)
+    programDay(today) != null -> programDay(today) to false
+    snapshot.vacationNextDay != null -> snapshot.vacationNextDay to true
+    else -> null to false
+}
 
 /** The lifting screens (Warm-up, Workout, Rest) lay themselves out; this gives them the soft scrim a page frame would paint. */
 @Composable

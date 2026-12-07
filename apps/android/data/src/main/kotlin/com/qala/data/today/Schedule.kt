@@ -13,6 +13,7 @@ import com.qala.data.model.DaySkip
 import com.qala.data.model.RunPlan
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.SkipReason
+import com.qala.data.program.VacationProgram
 import java.time.ZoneId
 
 /** Why a day is off and whether the plan moves for it: the two availability rules the schedule reads. */
@@ -70,6 +71,8 @@ data class DayPlan(
     val logged: Boolean,
     /** False for a lift logged before the program in use was picked: its day index belongs to the earlier program. */
     val inProgram: Boolean = true,
+    /** True when the logged lift came from the built-in vacation bodyweight routine rather than the active program. */
+    val vacation: Boolean = false,
 )
 
 class WeekPlan(val weekStart: String, val days: List<DayPlan>) {
@@ -111,8 +114,9 @@ class Schedule(
 
     fun isTrainingWeekday(date: String) = IsoTime.weekdayIndex(date) in trainingWeekdays
 
-    /** False for a lift logged before the program in use was picked. */
-    fun inProgram(lift: LiftSessionEntity) = start == null || lift.startedAtMs >= start.ms
+    /** False for a lift logged before the program in use was picked, or for a vacation bodyweight session. */
+    fun inProgram(lift: LiftSessionEntity) =
+        lift.programId != VacationProgram.ID && (start == null || lift.startedAtMs >= start.ms)
 
     /** The day the program's first lift is planned on and the program day it takes, once a [start] is known. */
     private class Anchor(val date: String, val day: Int)
@@ -207,10 +211,11 @@ class Schedule(
             val trains = isTrainingWeekday(date) && (start == null || date >= start.date)
             when {
                 lifted != null -> {
-                    val day = lifted.programDayIndex ?: pointer
                     val ours = inProgram(lifted)
-                    if (ours) pointer = after(day)
-                    DayPlan(date, i, DayKind.LIFT, day, null, null, logged = true, inProgram = ours)
+                    val isVacation = lifted.programId == VacationProgram.ID
+                    val day = lifted.programDayIndex ?: pointer
+                    if (ours && lifted.programDayIndex != null) pointer = after(day)
+                    DayPlan(date, i, DayKind.LIFT, if (ours) day else lifted.programDayIndex, null, null, logged = true, inProgram = ours, vacation = isVacation)
                 }
                 trains && reason == null -> {
                     val day = pointer
@@ -244,6 +249,21 @@ class Schedule(
             return NextRun(date, plan)
         }
         return null
+    }
+
+    companion object {
+        /**
+         * Next 1-based vacation bodyweight day (`1..VacationProgram.DAY_COUNT`), alternating after the last logged
+         * non-warmup vacation session. When [beforeDate] is set, only sessions strictly before that local date count.
+         */
+        fun nextVacationDay(lifts: List<LiftSessionEntity>, beforeDate: String? = null): Int {
+            val last = lifts
+                .filter { it.programId == VacationProgram.ID && it.stage != LiftStage.WARMUP && it.programDayIndex != null }
+                .filter { beforeDate == null || IsoTime.localDateKey(it.startedAtMs, it.offsetMin) < beforeDate }
+                .maxWithOrNull(compareBy({ it.startedAtMs }, { it.id }))
+            val prev = last?.programDayIndex ?: return 1
+            return prev % VacationProgram.DAY_COUNT + 1
+        }
     }
 }
 

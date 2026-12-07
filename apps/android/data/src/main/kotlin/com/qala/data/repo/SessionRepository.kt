@@ -30,6 +30,8 @@ data class NewLiftSession(
     val warmupSec: Int? = null,
     val liftSec: Int? = null,
     val restSec: Int? = null,
+    /** Program id when run outside the active main program (e.g. VacationProgram.ID); null for main-program sessions. */
+    val programId: String? = null,
 )
 
 /**
@@ -68,7 +70,7 @@ class SessionRepository(
     suspend fun saveLiftSession(new: NewLiftSession, advance: ProgramAdvance? = null): String = withContext(env.work) {
         val id = new.id ?: env.ids.next()
         val writes = buildList {
-            add(sessionWrite(id, new.startedAtMs, new.programDayIndex, stub = false, stage = null, new.entries, new.minutes, new.srpe, new.notes, new.warmupSec, new.liftSec, new.restSec))
+            add(sessionWrite(id, new.startedAtMs, new.programDayIndex, stub = false, stage = null, new.entries, new.minutes, new.srpe, new.notes, new.warmupSec, new.liftSec, new.restSec, new.programId))
             if (advance != null) {
                 add(RecordWrite(RecordType.PROGRAM, advance.programId, mapOf("text" to JsonPrimitive(advance.text))))
                 if (advance.exerciseData != null) {
@@ -87,10 +89,10 @@ class SessionRepository(
      * Writes the placeholder the Mark done button of a stub screen leaves (M3): `stub = true`, the program
      * day, a start time, no sets. The engine counts it as "day logged" for sequencing and adds no fatigue.
      */
-    suspend fun markStageDone(stage: StubStage, programDayIndex: Int?, atMs: Long = env.clock.nowMs()): String =
+    suspend fun markStageDone(stage: StubStage, programDayIndex: Int?, atMs: Long = env.clock.nowMs(), programId: String? = null): String =
         withContext(env.work) {
             val id = env.ids.next()
-            writer.write(listOf(sessionWrite(id, atMs, programDayIndex, stub = true, stage = stage.column, emptyList(), null, null, null)))
+            writer.write(listOf(sessionWrite(id, atMs, programDayIndex, stub = true, stage = stage.column, emptyList(), null, null, null, programId = programId)))
             id
         }
 
@@ -115,9 +117,10 @@ class SessionRepository(
         warmupSec: Int? = null,
         liftSec: Int? = null,
         restSec: Int? = null,
+        programId: String? = null,
     ): RecordWrite {
         val offset = IsoTime.offsetMinAt(env.clock.zone, startedAtMs)
-        val row = LiftSessionEntity(id, startedAtMs, offset, programDayIndex, stub, stage, minutes, srpe, notes, deleted = false, warmupSec = warmupSec, liftSec = liftSec, restSec = restSec)
+        val row = LiftSessionEntity(id, startedAtMs, offset, programDayIndex, stub, stage, minutes, srpe, notes, deleted = false, warmupSec = warmupSec, liftSec = liftSec, restSec = restSec, programId = programId)
         return RecordWrite(RecordType.LIFT_SESSION, id, LiftSessionCodec.toFields(LiftSessionBundle(row, entries)))
     }
 }

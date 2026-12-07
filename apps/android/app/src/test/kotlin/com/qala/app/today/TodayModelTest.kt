@@ -13,10 +13,13 @@ import com.qala.data.model.WeightUnit
 import com.qala.data.program.TopSet
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayPlan
+import com.qala.data.today.DayStage
 import com.qala.data.today.DayStatus
 import com.qala.data.today.NextRun
 import com.qala.data.today.StageId
+import com.qala.data.today.StageState
 import com.qala.data.today.StatusSpan
+import com.qala.data.today.TodayPlan
 import com.qala.data.today.WeekPlan
 import com.qala.design.StageDotState
 import org.junit.Assert.assertEquals
@@ -151,6 +154,25 @@ class TodayModelTest {
         val allSkippedDays = (0..6).map { i -> DayPlan(IsoTime.addDays("2026-10-05", i.toLong()), i, DayKind.REST, null, null, if (i in setOf(0, 2, 4, 5)) SkipReason.Sick else null, false) }
         val skippedWeek = weekCard(fullSnapshot(restPlan(today, reason = SkipReason.Sick), hero = null).copy(week = WeekPlan("2026-10-05", allSkippedDays), weekLoad = WeekLoadResult(List(7) { 0.0 }, List(7) { 0.0 }), status = status(SkipReason.Sick, StatusSpan.Range("2026-10-05", null))))
         assertTrue(skippedWeek.empty && skippedWeek.action == null && "skipped (sick)" in skippedWeek.caption!!)
+
+        // Vacation bodyweight opt-in: StatusCard action states + Today hero surfacing after check-in on a training weekday.
+        val vacStatus = DayStatus(SkipReason.Vacation, StatusSpan.Range("2026-10-05", "2026-10-11"), shifts = true, vacationWorkout = true)
+        val checkedInRest = TodayPlan(today, liftDay = false, skipReason = SkipReason.Vacation, programDay = null, stages = listOf(DayStage(StageId.CHECK_IN, StageState.DONE, at(today, 8), Offset)), now = null)
+        val vacSnap = fullSnapshot(checkedInRest, hero = null).copy(status = vacStatus, vacationNextDay = 2, vacationTrainingWeekday = true)
+        val vacModel = TodayModel(vacSnap, checkedInRest, use24h = false)
+        assertEquals("Start Full Body B", vacModel.status!!.vacationWorkout!!.startLabel)
+        assertTrue(vacModel.status!!.vacationWorkout!!.showWarmup)
+        assertEquals("Start Full Body B", vacModel.hero(0).cta!!.label)
+        assertEquals(Destination.WarmUp, vacModel.hero(0).link!!.to)
+
+        // Resuming a vacation warm-up or workout updates the label.
+        val resWarm = TodayModel(vacSnap, checkedInRest, use24h = false, resume = true, resumeWarmup = true, isVacationDraft = true)
+        assertEquals("Resume warm-up", resWarm.status!!.vacationWorkout!!.startLabel)
+        assertEquals(Destination.WarmUp, resWarm.hero(0).cta!!.to)
+
+        val resLift = TodayModel(vacSnap, checkedInRest, use24h = false, resume = true, resumeWarmup = false, isVacationDraft = true)
+        assertEquals("Resume Full Body B", resLift.status!!.vacationWorkout!!.startLabel)
+        assertEquals(Destination.Workout, resLift.hero(0).cta!!.to)
     }
 
     @Test

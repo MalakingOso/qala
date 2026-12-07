@@ -67,4 +67,28 @@ class SkipModelTest {
         assertEquals("Since Monday, until you say so", spanLine(status(SkipReason.Sick, StatusSpan.Range("2026-10-05", null)), today))
         assertEquals("Since yesterday, until tomorrow", spanLine(status(SkipReason.Break, StatusSpan.Range("2026-10-06", "2026-10-08")), today))
     }
+
+    @Test
+    fun vacationWorkoutOptInDraftWritesAndCopy() {
+        val vac = SkipDraft().withReason(SkipReason.Vacation).withVacationWorkout(true)
+        assertTrue(vac.vacationWorkout)
+        assertFalse(vac.withReason(SkipReason.Sick).vacationWorkout)
+        assertFalse(SkipDraft().withReason(SkipReason.Break).withVacationWorkout(true).vacationWorkout)
+
+        assertTrue("Bodyweight workouts" in whatHappens(SkipReason.Vacation, null, SkipSpan.Seven, shifts = true, vacationWorkout = true))
+        assertEquals(
+            listOf<SkipWrite>(SkipWrite.SkipDay(today, SkipReason.Vacation, null, null, vacationWorkout = true)),
+            confirmWrites(vac, today, null),
+        )
+        assertEquals(
+            listOf<SkipWrite>(SkipWrite.SetStatus(AvailabilityStatus.Vacation, today, "2026-10-13", null, null, vacationWorkout = true)),
+            confirmWrites(vac.withSpan(SkipSpan.Seven), today, null),
+        )
+        val existing = DayStatus(SkipReason.Vacation, StatusSpan.Range("2026-10-05", "2026-10-11"), shifts = true, vacationWorkout = true)
+        assertTrue(initialDraft(existing, today).vacationWorkout)
+        assertEquals(
+            listOf<SkipWrite>(SkipWrite.SetStatus(AvailabilityStatus.Vacation, "2026-10-05", "2026-10-06", null, null, vacationWorkout = true)),
+            undoWrites(existing, today),
+        )
+    }
 }

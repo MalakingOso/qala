@@ -1,5 +1,6 @@
 package com.qala.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -41,6 +42,8 @@ data class LiftSessionEntity(
     val warmupSec: Int? = null,
     val liftSec: Int? = null,
     val restSec: Int? = null,
+    /** Program id when the session ran outside the active main program (e.g. VacationProgram.ID); null for main-program sessions. */
+    val programId: String? = null,
 )
 
 /** Values of [LiftSessionEntity.stage]. */
@@ -197,6 +200,8 @@ data class DaySkipEntity(
     val muscle: String?,
     val note: String?,
     val deleted: Boolean,
+    /** Opt-in on-demand bodyweight workout while on vacation. */
+    @ColumnInfo(defaultValue = "0") val vacationWorkout: Boolean = false,
 )
 
 /** The persistent training status. A single row with the id [AvailabilityIds.ROW]. */
@@ -210,6 +215,8 @@ data class AvailabilityEntity(
     val muscle: String?,
     val note: String?,
     val deleted: Boolean,
+    /** Opt-in on-demand bodyweight workout while on vacation. */
+    @ColumnInfo(defaultValue = "0") val vacationWorkout: Boolean = false,
 )
 
 object AvailabilityIds {

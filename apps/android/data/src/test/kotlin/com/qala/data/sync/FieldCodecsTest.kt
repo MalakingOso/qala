@@ -11,6 +11,7 @@ import com.qala.data.db.SettingsEntity
 import com.qala.data.model.LiftEntryRecord
 import com.qala.data.model.LiftSetRecord
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.VacationProgram
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,7 +38,8 @@ class FieldCodecsTest {
         roundTrips(CheckInCodec, "c2", CheckInEntity("c2", 5, 0, 4.0, "{}", null, true))
         roundTrips(BodyWeightCodec, "w1", BodyWeightEntity("w1", "2026-10-02", 81.35, false))
         roundTrips(DaySkipCodec, "skip-2026-10-04", DaySkipEntity("skip-2026-10-04", "2026-10-04", "injured", "calves", "tight", false))
-        roundTrips(AvailabilityCodec, "availability", AvailabilityEntity("availability", "vacation", "2026-10-05", "2026-10-12", null, "beach", false))
+        roundTrips(DaySkipCodec, "skip-2026-10-05", DaySkipEntity("skip-2026-10-05", "2026-10-05", "vacation", null, "cabin", false, vacationWorkout = true))
+        roundTrips(AvailabilityCodec, "availability", AvailabilityEntity("availability", "vacation", "2026-10-05", "2026-10-12", null, "beach", false, vacationWorkout = true))
         roundTrips(ProgramCodec, "p1", ProgramEntity("p1", "gzclp.md", "# Week 1\n## Day 1\nSquat / 3x5\n", false))
         roundTrips(RunSessionCodec, "r1", RunSessionEntity("r1", 1_790_000_000_000, -240, 8046.7, 2580.0, 2711.5, false, 6.0, 45.2, 71.3, """[{"grade":0.012,"meters":4000.0}]""", 90.03, "ok", false))
         roundTrips(RunSessionCodec, "r2", RunSessionEntity("r2", 1_790_000_000_000, -240, 0.0, null, 0.0, true, null, null, null, null, null, null, false))
@@ -48,6 +50,7 @@ class FieldCodecsTest {
         )
         roundTrips(LiftSessionCodec, "s1", bundle)
         roundTrips(LiftSessionCodec, "s2", LiftSessionBundle(LiftSessionEntity("s2", 1_790_000_000_000, -240, 1, true, "warmup", null, null, null, false), emptyList()))
+        roundTrips(LiftSessionCodec, "s3", LiftSessionBundle(LiftSessionEntity("s3", 1_790_000_000_000, -240, 2, false, null, 28.0, null, null, false, programId = VacationProgram.ID), emptyList()))
 
         for (type in RecordType.entries) {
             val known = knownFields(type)

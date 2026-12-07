@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
+import com.qala.data.program.VacationProgram
 import com.qala.data.repo.StubStage
 import com.qala.design.FlowBottomBar
 import com.qala.design.GearImage
@@ -78,18 +79,18 @@ private sealed interface WarmupLoad {
  * program day, null while Today is still loading.
  */
 @Composable
-fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () -> Unit, onAllExercises: () -> Unit) {
+fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () -> Unit, onAllExercises: () -> Unit, vacation: Boolean = false) {
     val container = LocalAppContainer.current
     var load by remember { mutableStateOf<WarmupLoad>(WarmupLoad.Loading) }
-    LaunchedEffect(day) {
-        if (day != null) load = container.workout.warmup(day)?.let { WarmupLoad.Ready(it) } ?: WarmupLoad.Empty
+    LaunchedEffect(day, vacation) {
+        if (day != null) load = container.workout.warmup(day, vacation)?.let { WarmupLoad.Ready(it) } ?: WarmupLoad.Empty
     }
     val c = Qala.colors
     val state by container.workout.state.collectAsState()
-    val draft = state?.takeIf { it.day == day }
+    val draft = state?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
     val ticked = remember(draft?.warmupTicked) { draft?.warmupTicked.orEmpty().toSet() }
     // The container's scope, not the screen's: a tick that opens the draft must not be cancelled by leaving the screen.
-    val flip = { id: String -> if (day != null) container.scope.launch { container.workout.flipWarmup(day, id) } }
+    val flip = { id: String -> if (day != null) container.scope.launch { container.workout.flipWarmup(day, id, vacation) } }
 
     Column(Modifier.fillMaxSize()) {
         val ready = (load as? WarmupLoad.Ready)?.view
@@ -116,7 +117,7 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
                 WarmupLoad.Empty -> WashNote("Nothing to lift today, so there is nothing to warm up for.")
                 is WarmupLoad.Ready -> WarmupSteps(
                     ready!!, ticked, flip, draft?.cardio,
-                    onCardio = { seconds -> if (day != null) container.scope.launch { container.workout.startCardio(day, seconds) } },
+                    onCardio = { seconds -> if (day != null) container.scope.launch { container.workout.startCardio(day, seconds, vacation) } },
                     onAddCardio = container.workout::addCardio,
                 )
             }
@@ -127,7 +128,7 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
                     "Start workout",
                     onClick = {
                         // The container's scope, not the screen's: going on leaves this screen, and the record must not be cancelled half way.
-                        container.scope.launch { container.sessions.markStageDone(StubStage.WARM_UP, day) }
+                        container.scope.launch { container.sessions.markStageDone(StubStage.WARM_UP, day, programId = if (vacation) VacationProgram.ID else null) }
                         onStart()
                     },
                     large = true,

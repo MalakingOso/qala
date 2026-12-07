@@ -10,6 +10,7 @@ import com.qala.data.core.exerciseCatalog
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.roundWeight
 import com.qala.data.model.GymSettings
+import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.RestSettings
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
@@ -18,6 +19,7 @@ import com.qala.data.program.Builtins
 import com.qala.data.program.FinishOutcome
 import com.qala.data.program.PlanLift
 import com.qala.data.program.PlanSwap
+import com.qala.data.program.VacationProgram
 import com.qala.data.program.liftKey
 import com.qala.data.program.exerciseClassOf
 import com.qala.data.program.LiftService
@@ -130,6 +132,9 @@ class WorkoutStore(
     /** The waiting draft is only a warm-up in progress, with no lifting begun: Resume then leads to the warm-up. */
     val resumeAtWarmup: StateFlow<Boolean> = _state.map { it != null && !it.liftStarted }.stateIn(scope, SharingStarted.Eagerly, false)
 
+    /** True when the open workout draft belongs to the built-in vacation bodyweight routine. */
+    val isVacationDraft: StateFlow<Boolean> = _state.map { it?.programId == VacationProgram.ID }.stateIn(scope, SharingStarted.Eagerly, false)
+
     private val _events = MutableSharedFlow<WorkoutEvent>(extraBufferCapacity = 8)
 
     /** The warning, the end of a rest and the end of the cardio countdown, for the shell to buzz and navigate on. */
@@ -190,7 +195,8 @@ class WorkoutStore(
                 val saved = withContext(env.work) { drafts.load()?.let(WorkoutState::fromJson) }
                 if (saved != null) {
                     val programId = withContext(env.work) { service.activeProgramId() }
-                    val valid = saved.isFor(programId, saved.day, env.clock.nowMs()) && !withContext(env.work) { service.sessionExists(saved.sessionId) }
+                    val matchesProgram = saved.programId == VacationProgram.ID || saved.programId == programId
+                    val valid = matchesProgram && saved.isFor(saved.programId, saved.day, env.clock.nowMs()) && !withContext(env.work) { service.sessionExists(saved.sessionId) }
                     if (valid && _state.compareAndSet(null, saved)) loadRestContexts(saved)
                 }
             } catch (e: CancellationException) {
@@ -294,12 +300,12 @@ class WorkoutStore(
      * session was already saved was dropped. With [forWarmup] the draft is opened for the warm-up, which starts its clock and
      * leaves the lifting unstarted; opening it for the workout starts the lifting, so the workout's own clock runs from there.
      */
-    suspend fun open(day: Int, forWarmup: Boolean = false, picked: Boolean = false, backdatedMs: Long? = null): Opened {
+    suspend fun open(day: Int, forWarmup: Boolean = false, picked: Boolean = false, backdatedMs: Long? = null, vacation: Boolean = false): Opened {
         gymLoaded.await()
         loaded.await()
         return openLock.withLock {
             val now = env.clock.nowMs()
-            val programId = service.activeProgramId()
+            val programId = if (vacation) VacationProgram.ID else service.activeProgramId()
             _state.value?.let {
                 if (it.isFor(programId, day, now)) {
                     // A workout picked from Plan never takes over one that is open for the same day in another way.
@@ -309,7 +315,7 @@ class WorkoutStore(
                 }
                 if (picked) return@withLock Opened.Busy
             }
-            val planned = service.plan(day) ?: return@withLock Opened.NoDay
+            val planned = (if (vacation) service.planVacation(day) else service.plan(day)) ?: return@withLock Opened.NoDay
             val rounded = roundedPrescriptions(planned)
             val ramps = rampsFor(planned)
             val opened = WorkoutState.open(
@@ -387,9 +393,9 @@ class WorkoutStore(
      * The program's [day] as a workout not yet started, every set at its prescription: what the All exercises grid shows
      * before the workout is opened (during the warm-up). It is not kept and starts nothing. Null when the day has no exercise.
      */
-    suspend fun preview(day: Int): WorkoutState? {
+    suspend fun preview(day: Int, vacation: Boolean = false): WorkoutState? {
         gymLoaded.await()
-        val planned = service.plan(day) ?: return null
+        val planned = (if (vacation) service.planVacation(day) else service.plan(day)) ?: return null
         val rounded = roundedPrescriptions(planned)
         return WorkoutState.open(planned, sessionId = "preview", startedAtMs = env.clock.nowMs(), prescribed = { rounded[it.key] ?: it.sets })
     }
@@ -524,6 +530,7 @@ class WorkoutStore(
         scope.launch {
             scriptLock.withLock {
                 val s = _state.value ?: return@withLock
+                if (s.programId == VacationProgram.ID) return@withLock
                 val ex = s.exercises.getOrNull(ref.exercise)?.takeIf { !it.added } ?: return@withLock      // an added exercise has no program script
                 val entry = ex.completedEntry()
                 val updated = withContext(env.work) { service.afterSet(s.day, ex.key, entry, ref.set) }
@@ -744,36 +751,36 @@ class WorkoutStore(
      * Opens the draft for [day]'s warm-up on its first action, so the cardio countdown, the ticks and the warm-up's clock are kept
      * with the workout. Looking at the warm-up opens nothing: [warmup] only reads.
      */
-    suspend fun startWarmup(day: Int): Boolean = open(day, forWarmup = true) == Opened.Ready
+    suspend fun startWarmup(day: Int, vacation: Boolean = false): Boolean = open(day, forWarmup = true, vacation = vacation) == Opened.Ready
 
     /** Starts the cardio countdown at [budgetSec] seconds, the first action of a warm-up that has one. */
-    suspend fun startCardio(day: Int, budgetSec: Int) {
-        if (startWarmup(day)) edit { it.startCardio(env.clock.nowMs(), budgetSec) }
+    suspend fun startCardio(day: Int, budgetSec: Int, vacation: Boolean = false) {
+        if (startWarmup(day, vacation)) edit { it.startCardio(env.clock.nowMs(), budgetSec) }
     }
 
     /** Lengthens (or shortens) the running cardio countdown by [seconds]. */
     fun addCardio(seconds: Int) = edit { it.addCardio(seconds) }
 
     /** Ticks a soft-tissue or mobility row, or takes the tick back; the first tick opens the draft. */
-    suspend fun flipWarmup(day: Int, id: String) {
-        if (startWarmup(day)) edit { it.flipWarmup(id) }
+    suspend fun flipWarmup(day: Int, id: String, vacation: Boolean = false) {
+        if (startWarmup(day, vacation)) edit { it.flipWarmup(id) }
     }
 
     /**
      * The warm-up for program [day]: the day's exercises, their working weights against the 1RMs, and today's
      * check-in (soreness and recovery). Null when the day has nothing to lift.
      */
-    suspend fun warmup(day: Int): WarmupView? = withContext(env.work) {
+    suspend fun warmup(day: Int, vacation: Boolean = false): WarmupView? = withContext(env.work) {
         gymLoaded.await()
         val gym = _gym.value
-        val planned = service.plan(day) ?: return@withContext null
+        val planned = (if (vacation) service.planVacation(day) else service.plan(day)) ?: return@withContext null
         val plan = buildWarmup(planned)
         WarmupView(
             dayName = planned.plan.dayName,
             programName = planned.plan.programName,
             unit = planned.unit,
             plan = plan,
-            blocksOff = !gym.warmup.enabled,
+            blocksOff = !vacation && !gym.warmup.enabled,
         )
     }
 
@@ -792,16 +799,25 @@ class WorkoutStore(
                 barbell = ex.equipment == "barbell",
             )
         }
-        return planWarmupFor(exercises, planned.unit)
+        return planWarmupFor(exercises, planned.unit, zeroGear = planned.programId == VacationProgram.ID)
     }
 
     /** The warm-up of [exercises] for today: today's check-in soreness and recovery, and the lifter's warm-up settings. */
-    private suspend fun planWarmupFor(exercises: List<WarmupExercise>, unit: WeightUnit): WarmupPlan {
+    private suspend fun planWarmupFor(exercises: List<WarmupExercise>, unit: WeightUnit, zeroGear: Boolean = false): WarmupPlan {
         val nowMs = env.clock.nowMs()
         val today = IsoTime.localDateKey(nowMs, IsoTime.offsetMinAt(env.clock.zone, nowMs))
         val checkIn = checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
         val soreness = checkIn?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
-        return planWarmup(warmupInput(exercises, unit, soreness, checkIn?.recovery, _gym.value))
+        val gym = if (zeroGear) {
+            val base = _gym.value
+            base.copy(
+                equipment = OwnedEquipment(foamRoller = false, percussion = false, bike = false, rower = false, treadmill = false),
+                warmup = base.warmup.copy(enabled = true, softTissue = false),
+            )
+        } else {
+            _gym.value
+        }
+        return planWarmup(warmupInput(exercises, unit, soreness, checkIn?.recovery, gym))
     }
 
     companion object {

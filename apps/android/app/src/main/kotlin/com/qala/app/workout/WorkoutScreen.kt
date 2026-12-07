@@ -90,6 +90,7 @@ import com.qala.app.plates.PlateFace
 import com.qala.app.rememberAskForNotifications
 import com.qala.data.core.PlateEntry
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.VacationProgram
 import com.qala.design.Card
 import com.qala.design.FlowBottomBar
 import com.qala.design.FlowIconButton
@@ -135,22 +136,22 @@ private fun rpeMeaning(rpe: Double): String = when (rpe) {
  * Today, whether the workout was finished or only left.
  */
 @Composable
-fun WorkoutScreen(day: Int?, onBack: () -> Unit, onRest: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> Unit = {}, onFinished: () -> Unit = onBack, onExercise: (ExerciseRef) -> Unit = {}) {
+fun WorkoutScreen(day: Int?, onBack: () -> Unit, onRest: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> Unit = {}, onFinished: () -> Unit = onBack, onExercise: (ExerciseRef) -> Unit = {}, vacation: Boolean = false) {
     val container = LocalAppContainer.current
     val store = container.workout
     val all by store.state.collectAsState()
     var opened by remember { mutableStateOf<Opened?>(null) }
     // The first workout asks to be allowed to say when a rest is over while the app is in the background (D34, S46).
     val askForNotifications = rememberAskForNotifications()
-    LaunchedEffect(day) {
+    LaunchedEffect(day, vacation) {
         if (day != null) {
-            opened = store.open(day)
+            opened = store.open(day, vacation = vacation)
             store.clearSaveError()
             // A workout logged for a day that is over has no rests to announce, so it asks for nothing.
             if (opened == Opened.Ready && store.state.value?.backdatedMs == null) askForNotifications()
         }
     }
-    val state = all?.takeIf { it.day == day }
+    val state = all?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
 
     KeepScreenOn()
     Column(Modifier.fillMaxSize()) {

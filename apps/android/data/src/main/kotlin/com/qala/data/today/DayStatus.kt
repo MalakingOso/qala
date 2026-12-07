@@ -26,6 +26,8 @@ data class DayStatus(
     val note: String? = null,
     /** Whether the reason pushes the plan out (`shifts_plan`): vacation and sick. */
     val shifts: Boolean = false,
+    /** Opt-in on-demand bodyweight workout while on vacation. */
+    val vacationWorkout: Boolean = false,
 ) {
     /** The day a sick stretch began, when this is a sick span; null for a one-day skip or any other reason. */
     val sickSince: String? get() = (span as? StatusSpan.Range)?.takeIf { reason == SkipReason.Sick }?.since
@@ -48,8 +50,9 @@ object DayStatuses {
         if (reason == null) return null
         val skip = skips.firstOrNull { it.date == date }
         val muscle = if (reason == SkipReason.Injured) injured.firstOrNull() else null
+        val bw = reason == SkipReason.Vacation && (skip?.vacationWorkout ?: availability.vacationWorkout)
         return if (skip != null) {
-            DayStatus(reason, StatusSpan.OneDay, muscle, skip.note?.takeIf { it.isNotBlank() }, shifts)
+            DayStatus(reason, StatusSpan.OneDay, muscle, skip.note?.takeIf { it.isNotBlank() }, shifts, bw)
         } else {
             DayStatus(
                 reason,
@@ -57,6 +60,7 @@ object DayStatuses {
                 muscle,
                 availability.note?.takeIf { it.isNotBlank() },
                 shifts,
+                bw,
             )
         }
     }

@@ -18,6 +18,19 @@ class FeelingBetterAsk(val sickSince: String) {
     val text: String get() = "You marked yourself sick on ${shortDate(sickSince)}. Back to training?"
 }
 
+/** On-demand bodyweight workout action shown on the Vacation status card (and Today's hero) when opted in. */
+data class VacationAction(
+    /** "Full Body A", "Full Body B", or "Full Body C". */
+    val dayName: String,
+    /** Primary button label ("Start Full Body A", "Resume Full Body A", or "Resume warm-up"); null when done today. */
+    val startLabel: String?,
+    val startTo: Destination,
+    /** Whether to offer the zero-gear "Warm-up" button alongside Start. */
+    val showWarmup: Boolean,
+    /** Non-null once a vacation workout was logged today ("Done at 2:15 PM."). */
+    val doneLine: String?,
+)
+
 class StatusCard(
     val reason: SkipReason,
     /** "Sick", "On vacation", "Injured: quads". */
@@ -34,6 +47,8 @@ class StatusCard(
     val ask: FeelingBetterAsk?,
     /** True when the status is a one-day skip (Undo is `undoSkip`) and false for a span (Undo ends it). */
     val oneDay: Boolean,
+    /** On-demand bodyweight workout action when on vacation with bodyweight workouts opted in. */
+    val vacationWorkout: VacationAction? = null,
 ) {}
 
 internal fun statusHead(reason: SkipReason, muscle: String?): String = when (reason) {
@@ -44,25 +59,26 @@ internal fun statusHead(reason: SkipReason, muscle: String?): String = when (rea
     SkipReason.Injured -> if (muscle != null) "Injured: ${muscleName(muscle)}" else "Injured"
 }
 
-internal fun statusSentence(reason: SkipReason, muscle: String?): String = when (reason) {
-    SkipReason.Sick -> "Resting to get well. The plan shifts out."
-    SkipReason.Vacation -> "Away from training. The plan shifts out."
-    SkipReason.Break -> "Taking a few days off to recover. The plan holds."
-    SkipReason.Scheduling -> "Could not fit it in today. The plan holds."
-    SkipReason.Injured -> {
+internal fun statusSentence(reason: SkipReason, muscle: String?, vacationWorkout: Boolean = false): String = when {
+    reason == SkipReason.Sick -> "Resting to get well. The plan shifts out."
+    reason == SkipReason.Vacation && vacationWorkout -> "Main plan shifts out. Bodyweight workouts ready on demand."
+    reason == SkipReason.Vacation -> "Away from training. The plan shifts out."
+    reason == SkipReason.Break -> "Taking a few days off to recover. The plan holds."
+    reason == SkipReason.Scheduling -> "Could not fit it in today. The plan holds."
+    else -> {
         val which = muscle?.let { "Direct ${muscleName(it)} work" } ?: "Direct work for it"
         "$which is off. Related lifts run at half volume."
     }
 }
 
-fun statusCard(status: DayStatus?, today: String): StatusCard? {
+fun statusCard(status: DayStatus?, today: String, vacation: VacationAction? = null): StatusCard? {
     if (status == null) return null
     val since = status.sickSince
     return StatusCard(
         reason = status.reason,
         head = statusHead(status.reason, status.muscle),
         whenLine = spanLine(status, today),
-        line = statusSentence(status.reason, status.muscle),
+        line = statusSentence(status.reason, status.muscle, status.vacationWorkout),
         note = status.note,
         undoDescription = when (status.span) {
             StatusSpan.OneDay -> "Undo today's skip, ${reasonWord(status.reason)}"
@@ -70,6 +86,7 @@ fun statusCard(status: DayStatus?, today: String): StatusCard? {
         },
         ask = if (since != null && since < today) FeelingBetterAsk(since) else null,
         oneDay = status.span == StatusSpan.OneDay,
+        vacationWorkout = if (status.reason == SkipReason.Vacation && status.vacationWorkout) vacation else null,
     )
 }
 

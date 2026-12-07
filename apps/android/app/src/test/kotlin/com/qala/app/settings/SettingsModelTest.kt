@@ -30,6 +30,7 @@ class SettingsModelTest {
         assertEquals("Sick until Oct 9." to "plan shifts", statusLine(DayStatus(SkipReason.Sick, StatusSpan.Range("2026-10-01", "2026-10-09"), shifts = true)).let { it.text to it.hint })
         assertEquals("On a Break today." to "plan holds", statusLine(DayStatus(SkipReason.Break, StatusSpan.OneDay)).let { it.text to it.hint })
         assertEquals("Injured: Front delts until Oct 9." to "train around it", statusLine(DayStatus(SkipReason.Injured, StatusSpan.Range("2026-10-01", "2026-10-09"), "frontdelts", shifts = true)).let { it.text to it.hint })
+        assertEquals("On Vacation until Oct 9." to "bodyweight · plan shifts", statusLine(DayStatus(SkipReason.Vacation, StatusSpan.Range("2026-10-01", "2026-10-09"), shifts = true, vacationWorkout = true)).let { it.text to it.hint })
 
         assertEquals("mi · min/mi" to "km · min/km", distanceAndPace(WeightUnit.Lb) to distanceAndPace(WeightUnit.Kg))
         assertNull(kilogramPlatesNote(WeightUnit.Lb))

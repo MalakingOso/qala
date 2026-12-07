@@ -22,6 +22,7 @@ import com.qala.app.LocalAppContainer
 import com.qala.data.core.ExerciseCatalog
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.PlanSwap
+import com.qala.data.program.VacationProgram
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaSheet
@@ -107,7 +108,7 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                         large = true,
                         enabled = ready,
                     )
-                    if (current != null && !current.added) {
+                    if (current != null && !current.added && state.programId != VacationProgram.ID) {
                         SecondaryButton(
                             "Rest of plan",
                             onClick = {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -144,8 +145,16 @@ fun SkipSheet(state: SkipSheetState, modifier: Modifier = Modifier) {
             }
         }
 
+        if (draft.reason == SkipReason.Vacation) {
+            Spacer(Modifier.height(10.dp))
+            VacationWorkoutToggle(
+                enabled = draft.vacationWorkout,
+                onToggle = { draft = draft.withVacationWorkout(!draft.vacationWorkout) },
+            )
+        }
+
         Spacer(Modifier.height(10.dp))
-        WhatHappens(whatHappens(draft.reason, draft.muscle, draft.span, container.shiftRules.getValue(draft.reason)))
+        WhatHappens(whatHappens(draft.reason, draft.muscle, draft.span, container.shiftRules.getValue(draft.reason), draft.vacationWorkout))
 
         SheetLabel("How long?")
         ScalePicker(
@@ -238,6 +247,39 @@ private fun WhatHappens(text: String) {
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             QalaType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
             c.fgSecondary,
+        )
+    }
+}
+
+@Composable
+private fun VacationWorkoutToggle(enabled: Boolean, onToggle: () -> Unit) {
+    val c = Qala.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .beamerSurface(c.bgSurface, if (enabled) c.fg else c.border, QalaTokens.radiusMd, if (enabled) c.shadowCard else null)
+            .toggleable(
+                value = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+                onValueChange = { onToggle() },
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(QalaIcons.Dumbbell, size = 32.dp, ink = enabled)
+        Column(Modifier.weight(1f)) {
+            QalaText("Bodyweight workout while away", style = QalaType.bodyStrong.copy(fontSize = 14.sp, lineHeight = 18.sp), color = c.fg)
+            QalaText("Zero-equipment Full Body A/B/C on demand", style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 16.sp), color = c.fgMuted)
+        }
+        QalaText(
+            if (enabled) "ON" else "OFF",
+            style = QalaType.groupLabel.copy(fontSize = 11.sp),
+            color = if (enabled) c.accent else c.fgMuted,
+            maxLines = 1,
         )
     }
 }

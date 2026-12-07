@@ -11,6 +11,7 @@ import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.RunZone
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.VacationProgram
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayStatus
 import com.qala.data.today.DayStage
@@ -112,15 +113,22 @@ sealed interface TodayLoad {
     class Ready(val model: TodayModel) : TodayLoad
 }
 
-fun todayLoad(snapshot: EngineSnapshot, use24h: Boolean, resume: Boolean = false, resumeWarmup: Boolean = false): TodayLoad = when {
+fun todayLoad(snapshot: EngineSnapshot, use24h: Boolean, resume: Boolean = false, resumeWarmup: Boolean = false, isVacationDraft: Boolean = false): TodayLoad = when {
     snapshot.error != null -> TodayLoad.Failed(snapshot.error!!)
     !snapshot.loaded -> TodayLoad.Loading
     snapshot.today == null -> TodayLoad.Failed("Today has nothing to show yet.")
-    else -> TodayLoad.Ready(TodayModel(snapshot, snapshot.today!!, use24h, resume, resumeWarmup))
+    else -> TodayLoad.Ready(TodayModel(snapshot, snapshot.today!!, use24h, resume, resumeWarmup, isVacationDraft))
 }
 
 /** Today for one snapshot: the head, the rail, the hero for any stage, and the four other cards. */
-class TodayModel(private val snapshot: EngineSnapshot, val plan: TodayPlan, private val use24h: Boolean, private val resume: Boolean = false, private val resumeWarmup: Boolean = false) {
+class TodayModel(
+    private val snapshot: EngineSnapshot,
+    val plan: TodayPlan,
+    private val use24h: Boolean,
+    private val resume: Boolean = false,
+    private val resumeWarmup: Boolean = false,
+    private val isVacationDraft: Boolean = false,
+) {
     val stages: List<RailStage> = railStages(plan, use24h)
     val nowIndex: Int = nowIndex(stages)
     val eyebrow: String = headEyebrow(snapshot, plan)
@@ -134,8 +142,11 @@ class TodayModel(private val snapshot: EngineSnapshot, val plan: TodayPlan, priv
     /** What the check-in screen asks about today. */
     val checkIn: CheckInPlan = checkInPlan(snapshot, plan)
 
+    /** On-demand bodyweight workout action when on vacation with bodyweight workouts opted in. */
+    val vacationAction: VacationAction? = vacationActionFor(snapshot, use24h, resume, resumeWarmup, isVacationDraft)
+
     /** What is on today (a skip or a status), as the card at the top of Today says it; null when nothing is. */
-    val status: StatusCard? = statusCard(snapshot.status, snapshot.date)
+    val status: StatusCard? = statusCard(snapshot.status, snapshot.date, vacationAction)
 
     /** The records behind [status], for Undo and "I am better" to act on. */
     val dayStatus: DayStatus? = snapshot.status
@@ -143,7 +154,35 @@ class TodayModel(private val snapshot: EngineSnapshot, val plan: TodayPlan, priv
     /** What the skip sheet opens with: a new skip, or a change of the status already on today. */
     val skip: SkipRequest = skipRequest(snapshot.date, snapshot.status)
 
-    fun hero(viewing: Int): Hero = heroFor(snapshot, plan, viewing, nowIndex, use24h, resume, resumeWarmup)
+    fun hero(viewing: Int): Hero = heroFor(snapshot, plan, viewing, nowIndex, use24h, resume, resumeWarmup, vacationAction)
+}
+
+internal fun vacationActionFor(
+    snapshot: EngineSnapshot,
+    use24h: Boolean,
+    resume: Boolean,
+    resumeWarmup: Boolean,
+    isVacationDraft: Boolean,
+): VacationAction? {
+    if (snapshot.status?.vacationWorkout != true) return null
+    val nextDay = snapshot.vacationNextDay ?: return null
+    val done = snapshot.vacationDoneToday
+    if (done != null) {
+        val doneName = VacationProgram.dayName(done.programDayIndex ?: nextDay)
+        return VacationAction(
+            dayName = doneName,
+            startLabel = null,
+            startTo = Destination.Workout,
+            showWarmup = false,
+            doneLine = "Done at ${formatClock(done.startedAtMs, done.offsetMin, use24h)}.",
+        )
+    }
+    val dayName = VacationProgram.dayName(nextDay)
+    return when {
+        resume && isVacationDraft && resumeWarmup -> VacationAction(dayName, "Resume warm-up", Destination.WarmUp, showWarmup = false, doneLine = null)
+        resume && isVacationDraft -> VacationAction(dayName, "Resume $dayName", Destination.Workout, showWarmup = false, doneLine = null)
+        else -> VacationAction(dayName, "Start $dayName", Destination.Workout, showWarmup = true, doneLine = null)
+    }
 }
 
 // ---- the rail ----
@@ -204,7 +243,16 @@ fun headEyebrow(snapshot: EngineSnapshot, plan: TodayPlan): String {
  * The hero for the stage at [viewing]. [nowIndex] is the stage the day is on: the hero's label says Now when they are
  * the same and Preview when they are not, and only the stage that is now has a live button.
  */
-fun heroFor(snapshot: EngineSnapshot, plan: TodayPlan, viewing: Int, nowIndex: Int, use24h: Boolean, resume: Boolean = false, resumeWarmup: Boolean = false): Hero {
+fun heroFor(
+    snapshot: EngineSnapshot,
+    plan: TodayPlan,
+    viewing: Int,
+    nowIndex: Int,
+    use24h: Boolean,
+    resume: Boolean = false,
+    resumeWarmup: Boolean = false,
+    vacationAction: VacationAction? = null,
+): Hero {
     val stage = plan.stages[viewing.coerceIn(0, plan.stages.lastIndex)]
     val isNow = viewing == nowIndex
     val kicker = kicker(stage, isNow)
@@ -212,17 +260,27 @@ fun heroFor(snapshot: EngineSnapshot, plan: TodayPlan, viewing: Int, nowIndex: I
     val done = doneLine(stage, use24h)
     val hero = when (stage.id) {
         StageId.CHECK_IN -> noProgramPointer(plan, when (stage.state) {
-            StageState.DONE -> Hero(
-                stage.id, HeroLayout.CheckIn, kicker, "Checked in",
-                lines = listOfNotNull(done, readinessLine(snapshot.readiness, checkedIn = true)),
-            )
+            StageState.DONE -> {
+                val base = Hero(
+                    stage.id, HeroLayout.CheckIn, kicker, "Checked in",
+                    lines = listOfNotNull(done, readinessLine(snapshot.readiness, checkedIn = true)),
+                )
+                vacationHeroOverlay(base, snapshot, vacationAction)
+            }
             StageState.SKIPPED -> skipped(stage.id, HeroLayout.CheckIn, kicker)
-            else -> Hero(
-                stage.id, HeroLayout.CheckIn, kicker, "Check-in",
-                lines = listOf(checkInLine(plan)),
-                cta = Cta("Start", Destination.CheckIn, CtaIcon.CircleCheck),
-                ctaEnabled = live,
-            )
+            else -> {
+                val base = Hero(
+                    stage.id, HeroLayout.CheckIn, kicker, "Check-in",
+                    lines = listOf(checkInLine(plan)),
+                    cta = Cta("Start", Destination.CheckIn, CtaIcon.CircleCheck),
+                    ctaEnabled = live,
+                )
+                if (vacationAction != null && vacationAction.doneLine == null && snapshot.vacationTrainingWeekday) {
+                    base.copy(note = "${vacationAction.dayName} bodyweight workout available on demand.")
+                } else {
+                    base
+                }
+            }
         })
 
         StageId.WARM_UP -> when (stage.state) {
@@ -316,6 +374,22 @@ private fun noProgramPointer(plan: TodayPlan, hero: Hero): Hero =
         note = "No program yet. Choose one in Plan and Today shows your lift.",
         link = Cta("Choose a plan", Destination.Plan),
     )
+
+/** Surfaces the on-demand bodyweight workout CTA on Today's Checked-in hero on training weekdays or when resuming a vacation draft. */
+private fun vacationHeroOverlay(hero: Hero, snapshot: EngineSnapshot, action: VacationAction?): Hero {
+    if (action == null) return hero
+    if (action.doneLine != null) {
+        return hero.copy(note = "${action.dayName} done · ${action.doneLine}")
+    }
+    val resuming = action.startLabel?.startsWith("Resume") == true
+    if (!snapshot.vacationTrainingWeekday && !resuming) return hero
+    val label = action.startLabel ?: return hero
+    return hero.copy(
+        cta = Cta(label, action.startTo, if (action.startTo == Destination.WarmUp) CtaIcon.Flame else CtaIcon.Dumbbell),
+        ctaEnabled = true,
+        link = if (action.showWarmup) Cta("Start warm-up first", Destination.WarmUp) else null,
+    )
+}
 
 private fun checkInLine(plan: TodayPlan): String = when {
     plan.skipReason != null -> "Today is off (${reasonWord(plan.skipReason!!)}). Check in, then rest."

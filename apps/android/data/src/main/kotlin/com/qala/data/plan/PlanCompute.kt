@@ -20,6 +20,7 @@ import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.ExerciseOverview
 import com.qala.data.program.PlannedSet
 import com.qala.data.program.ProgramEngine
+import com.qala.data.program.VacationProgram
 import com.qala.data.program.roundedTo
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayPlan
@@ -185,7 +186,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                 val logged = if (day.logged) schedule.liftedOn(date)?.let { entity -> input.liftSessions.firstOrNull { it.session.id == entity.id } } else null
                 if (logged != null) {
                     // A lift from before this program was picked keeps its sets but not a day name: that index is an earlier program's.
-                    loggedLift(logged, programDay, evaluated.takeIf { day.inProgram }, overview(programDay, sets = false).takeIf { day.inProgram })
+                    loggedLift(logged, programDay, evaluated.takeIf { day.inProgram }, overview(programDay, sets = false).takeIf { day.inProgram }, vacation = day.vacation)
                 } else {
                     overview(programDay, sets = true)?.let { o -> PlanLift(programDay, o.dayName, o.mainExerciseName, LiftSource.PLANNED, o.exercises) }
                 }
@@ -224,13 +225,13 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         var start = IsoTime.weekStart(date)
         repeat(MaxWeeksAhead + 1) {
             schedule.weekOn(start, today, input.runPlan, input.runs).days
-                .firstOrNull { it.date > date && it.kind == DayKind.LIFT }?.let { return it.date }
+                .firstOrNull { it.date > date && it.kind == DayKind.LIFT && !it.vacation }?.let { return it.date }
             start = IsoTime.addDays(start, 7)
         }
         return null
     }
 
-    private fun loggedLift(session: LiftSessionWithEntries, programDay: Int, evaluated: EvaluatedProgram?, names: DayOverview?): PlanLift {
+    private fun loggedLift(session: LiftSessionWithEntries, programDay: Int, evaluated: EvaluatedProgram?, names: DayOverview?, vacation: Boolean = false): PlanLift {
         val byId = names?.exercises?.associateBy { it.exerciseId }.orEmpty()
         val exercises = session.entries.sortedBy { it.entry.position }.mapNotNull { e ->
             val done = e.sets.filter { it.completed }.sortedBy { it.position }
@@ -245,14 +246,14 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                     info?.name ?: humanize(e.entry.exerciseId),
                     work,
                     warm,
-                    equipment = info?.equipment ?: "",
+                    equipment = info?.equipment ?: e.entry.equipment ?: "",
                 )
             }
         }
         return PlanLift(
             programDay = programDay,
-            dayName = evaluated?.let { QalaCore.dayName(it.program, programDay) },
-            mainExerciseName = names?.mainExerciseName,
+            dayName = if (vacation) "Vacation · ${VacationProgram.dayName(programDay)}" else evaluated?.let { QalaCore.dayName(it.program, programDay) },
+            mainExerciseName = if (vacation) "Bodyweight" else names?.mainExerciseName,
             source = LiftSource.LOGGED,
             exercises = exercises,
             doneAtMs = session.session.startedAtMs,

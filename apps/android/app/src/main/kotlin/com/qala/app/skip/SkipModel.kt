@@ -55,14 +55,20 @@ data class SkipDraft(
     val muscle: String? = null,
     val span: SkipSpan = SkipSpan.Day,
     val note: String = "",
+    val vacationWorkout: Boolean = false,
 ) {
     /** An injury has to name its muscle; every other reason is complete as it stands. */
     val valid: Boolean get() = reason != SkipReason.Injured || muscle != null
 
-    fun withReason(r: SkipReason) = copy(reason = r, muscle = if (r == SkipReason.Injured) muscle else null)
+    fun withReason(r: SkipReason) = copy(
+        reason = r,
+        muscle = if (r == SkipReason.Injured) muscle else null,
+        vacationWorkout = if (r == SkipReason.Vacation) vacationWorkout else false,
+    )
     fun withMuscle(m: String) = copy(muscle = m)
     fun withSpan(s: SkipSpan) = copy(span = s)
     fun withNote(text: String) = copy(note = text)
+    fun withVacationWorkout(on: Boolean) = copy(vacationWorkout = on && reason == SkipReason.Vacation)
 }
 
 /** The sheet's first state for a day: nothing set (Break, this day only), or the status that is already on it. */
@@ -84,7 +90,7 @@ fun initialDraft(status: DayStatus?, today: String): SkipDraft {
             }
         }
     }
-    return SkipDraft(status.reason, status.muscle, span, status.note.orEmpty())
+    return SkipDraft(status.reason, status.muscle, span, status.note.orEmpty(), status.vacationWorkout)
 }
 
 /** What the sheet opens with: the day it is for, its heading line, whether it is changing a status, and the first draft. */
@@ -123,11 +129,13 @@ private fun duration(span: SkipSpan): String = when (span) {
  * The live "what happens" line under the reasons: what the plan does for this reason, muscle and span. [shifts] is the
  * core's `shifts_plan` for the reason (vacation and sick push the plan out); an injury trains around the muscle instead.
  */
-fun whatHappens(reason: SkipReason, muscle: String?, span: SkipSpan, shifts: Boolean): String = when {
+fun whatHappens(reason: SkipReason, muscle: String?, span: SkipSpan, shifts: Boolean, vacationWorkout: Boolean = false): String = when {
     reason == SkipReason.Injured -> {
         val which = muscle?.let { "Direct ${muscleName(it)} work" } ?: "Direct work for the muscle you pick"
         "$which is paused ${duration(span)}, and lifts using it drop to half volume."
     }
+    reason == SkipReason.Vacation && vacationWorkout ->
+        "Your main plan pushes back ${duration(span)} so you don't miss any sessions. Bodyweight workouts are on demand whenever you want to train."
     shifts -> "No workouts ${duration(span)}. Your plan pushes back so you don't miss any sessions."
     else -> when (span) {
         SkipSpan.Day -> "Today's workout is skipped."
@@ -139,8 +147,8 @@ fun whatHappens(reason: SkipReason, muscle: String?, span: SkipSpan, shifts: Boo
 
 /** One change to the records. Applied in order by the container; each is one repository call. */
 sealed interface SkipWrite {
-    data class SkipDay(val date: String, val reason: SkipReason, val muscle: String?, val note: String?) : SkipWrite
-    data class SetStatus(val status: AvailabilityStatus, val since: String, val until: String?, val muscle: String?, val note: String?) : SkipWrite
+    data class SkipDay(val date: String, val reason: SkipReason, val muscle: String?, val note: String?, val vacationWorkout: Boolean = false) : SkipWrite
+    data class SetStatus(val status: AvailabilityStatus, val since: String, val until: String?, val muscle: String?, val note: String?, val vacationWorkout: Boolean = false) : SkipWrite
     data class UndoSkip(val date: String) : SkipWrite
     data object ClearStatus : SkipWrite
 }
@@ -165,17 +173,18 @@ fun SkipReason.asStatus(): AvailabilityStatus = when (this) {
 fun confirmWrites(draft: SkipDraft, today: String, existing: DayStatus?): List<SkipWrite> {
     require(draft.valid) { "an injury names a muscle" }
     val muscle = draft.muscle.takeIf { draft.reason == SkipReason.Injured }
+    val bw = draft.vacationWorkout && draft.reason == SkipReason.Vacation
     val note = draft.note.trim().ifEmpty { null }
     val writes = mutableListOf<SkipWrite>()
     val range = existing?.span as? StatusSpan.Range
     if (draft.span == SkipSpan.Day) {
         if (range != null) writes += endRange(existing, range, today)
-        writes += SkipWrite.SkipDay(today, draft.reason, muscle, note)
+        writes += SkipWrite.SkipDay(today, draft.reason, muscle, note, bw)
     } else {
         if (existing?.span == StatusSpan.OneDay) writes += SkipWrite.UndoSkip(today)
         val since = if (range != null && existing.reason == draft.reason) range.since else today
         val until = draft.span.days?.let { IsoTime.addDays(today, it - 1L) }
-        writes += SkipWrite.SetStatus(draft.reason.asStatus(), since, until, muscle, note)
+        writes += SkipWrite.SetStatus(draft.reason.asStatus(), since, until, muscle, note, bw)
     }
     return writes
 }
@@ -183,7 +192,7 @@ fun confirmWrites(draft: SkipDraft, today: String, existing: DayStatus?): List<S
 /** Ends a status span before [today]: the day before when it began earlier, a clear when it began today. */
 private fun endRange(status: DayStatus, range: StatusSpan.Range, today: String): SkipWrite =
     if (range.since < today) {
-        SkipWrite.SetStatus(status.reason.asStatus(), range.since, IsoTime.addDays(today, -1), status.muscle, status.note)
+        SkipWrite.SetStatus(status.reason.asStatus(), range.since, IsoTime.addDays(today, -1), status.muscle, status.note, status.vacationWorkout)
     } else {
         SkipWrite.ClearStatus
     }
@@ -209,8 +218,8 @@ fun spanLine(status: DayStatus, today: String): String = when (val s = status.sp
 suspend fun AvailabilityRepository.apply(writes: List<SkipWrite>) {
     for (write in writes) {
         when (write) {
-            is SkipWrite.SkipDay -> skip(write.date, write.reason, write.muscle, write.note)
-            is SkipWrite.SetStatus -> setStatus(write.status, write.since, write.until, write.muscle, write.note)
+            is SkipWrite.SkipDay -> skip(write.date, write.reason, write.muscle, write.note, write.vacationWorkout)
+            is SkipWrite.SetStatus -> setStatus(write.status, write.since, write.until, write.muscle, write.note, write.vacationWorkout)
             is SkipWrite.UndoSkip -> undoSkip(write.date)
             SkipWrite.ClearStatus -> clearStatus()
         }

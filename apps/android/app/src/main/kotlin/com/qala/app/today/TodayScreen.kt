@@ -273,7 +273,7 @@ private fun TodayContent(
                 .verticalScroll(scroll)
                 .padding(bottom = bottomInset + 16.dp),
         ) {
-            model.status?.let { card -> SheetCard { StatusContent(card, model, ui) } }
+            model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReadinessTile(model.readiness, onGo, Modifier.weight(1.15f).fillMaxHeight())
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -310,7 +310,7 @@ private fun TodayCompact(model: TodayModel, hero: Hero, viewing: Int, ui: TodayU
             Spacer(Modifier.height(10.dp))
             ActionBlock(hero, saveError, { 0f }, onGo)
             Spacer(Modifier.height(16.dp))
-            model.status?.let { card -> SheetCard { StatusContent(card, model, ui) } }
+            model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
             SheetCard { InfoContent(model.readiness, onGo) }
             SheetCard { InfoContent(model.nextRun, onGo) }
             SheetCard { WeekContent(model.week, onGo) }
@@ -426,7 +426,7 @@ private fun CtaIcon.vector() = when (this) {
  * reachable by heading navigation.
  */
 @Composable
-private fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState) {
+private fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState, onGo: (Destination) -> Unit) {
     val c = Qala.colors
     val container = LocalAppContainer.current
     val status = model.dayStatus ?: return
@@ -455,6 +455,41 @@ private fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState)
             icon = QalaIcons.Undo2,
         )
         LinkButton("Change", onClick = { ui.skip.show(model.skip) }, Modifier.semantics { contentDescription = "Change today's status" }.padding(horizontal = 10.dp))
+    }
+    card.vacationWorkout?.let { bw ->
+        val rule = c.border
+        Column(
+            Modifier
+                .padding(top = 12.dp)
+                .fillMaxWidth()
+                .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, QalaTokens.borderWidth.toPx())) }
+                .padding(top = 12.dp + QalaTokens.borderWidth),
+        ) {
+            QalaText("Bodyweight workout · ${bw.dayName}", Modifier.semantics { heading() }, QalaType.bodyStrong, c.fg)
+            QalaText(
+                bw.doneLine ?: "Zero-equipment · 3-day rotation",
+                Modifier.padding(top = 2.dp),
+                BodyStyle,
+                c.fgSecondary,
+            )
+            bw.startLabel?.let { label ->
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton(
+                        label,
+                        onClick = { onGo(bw.startTo) },
+                        modifier = Modifier.weight(1f),
+                        icon = if (bw.startTo == Destination.WarmUp) QalaIcons.Flame else QalaIcons.Dumbbell,
+                    )
+                    if (bw.showWarmup) {
+                        SecondaryButton(
+                            "Warm-up",
+                            onClick = { onGo(Destination.WarmUp) },
+                            icon = QalaIcons.Flame,
+                        )
+                    }
+                }
+            }
+        }
     }
     if (ask) {
         val rule = c.border
