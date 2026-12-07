@@ -364,7 +364,7 @@ private val LiveControl = 72.dp
 private val PagerDots = 24.dp
 
 /** What the Map page spends beside the map: the figures row, the card's header and the attribution lines. Tuned on the emulator. */
-private val MapPageChrome = 170.dp
+private val MapPageChrome = 190.dp
 
 /** The Live head's height, over-reserved (the status gap, two title lines under the kicker, the page's top padding) so centring the figures never makes the page scroll. */
 private val LiveHeadReserve = 12.dp + 84.dp + 16.dp

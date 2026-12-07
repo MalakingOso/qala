@@ -178,8 +178,8 @@ fun RunMap(
         )
         if (!styled) {
             QalaText(
-                if (!archive.exists()) "Offline map not downloaded. Get it under Settings, Running."
-                else "This route is outside the downloaded map. Get more regions under Settings, Running.",
+                if (!archive.exists()) "Map not downloaded. Get it in Settings, Running."
+                else "Outside the downloaded map. See Settings, Running.",
                 Modifier.padding(top = 2.dp),
                 QalaType.hint,
                 Qala.colors.fgMuted,
