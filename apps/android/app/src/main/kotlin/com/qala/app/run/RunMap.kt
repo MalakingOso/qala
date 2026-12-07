@@ -1,5 +1,6 @@
 package com.qala.app.run
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -7,8 +8,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ fun RunMap(
     unit: WeightUnit,
     modifier: Modifier = Modifier,
     followLast: Boolean = false,
+    mapHeight: Dp = MapHeight,
 ) {
     val context = LocalContext.current
     val geometry = remember(points, splits) { routeGeometry(points, splits) }
@@ -148,12 +152,22 @@ fun RunMap(
             surface = ChartSurface.Wash,
         ) {
             if (hasRoute) {
-                MaplibreMap(
-                    modifier = Modifier.fillMaxWidth().height(MapHeight),
-                    state = state,
-                    uiOptions = MapUiOptions.None,
-                    overlay = {},
-                )
+                Box(Modifier.fillMaxWidth().height(mapHeight)) {
+                    MaplibreMap(
+                        modifier = Modifier.matchParentSize(),
+                        state = state,
+                        uiOptions = MapUiOptions.None,
+                        overlay = {},
+                    )
+                    // Gestures are off, so the native view has nothing to do with touches. This sibling takes
+                    // the stream first and leaves it for the Live pager, which would otherwise lose a drag that
+                    // starts on the map.
+                    Box(Modifier.matchParentSize().pointerInput(Unit) {})
+                }
+            } else if (followLast) {
+                Box(Modifier.fillMaxWidth().height(mapHeight), contentAlignment = Alignment.Center) {
+                    QalaText("Waiting for a GPS fix", style = QalaType.hint, color = Color.White)
+                }
             }
         }
         QalaText(

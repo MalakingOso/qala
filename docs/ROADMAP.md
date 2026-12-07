@@ -25,7 +25,7 @@ Plans: `docs/android-native.md` (the app). Only open and planned work is listed 
 | Recover and Wind down stages | taken out 2026-12-03; owner's call | The day now ends on its last real stage. Open: is a stage the right shape, or should the after-lift and evening summaries be cards; what content would they carry. Bringing them back is two `StageId` entries plus a skip flag. | the owner |
 | Navigation library choice | at the first real back stacks | android-native 3. | none (D20 decided) |
 | Record sync client (A3) | not started, out of the finish push (owner, 2026-11-13) | The outbox, clock sidecar and HLC wrapper exist; no HTTP client, and the server has no `/api/sync`. The phone stays offline-first on Room until built. | none |
-| Charts, map, stats screens (A5) | charts built 2026-11-13, map built 2026-12-04 | Canvas charts (S51), table views and TalkBack sentences (D16), Progress/Body/Session complete, lift time split saved on the session (S42). Map: RunMap on the Summary, the Live screen (Numbers/Map switch) and a run detail screen off History rows, plus the offline map area row (S62). | none |
+| Charts, map, stats screens (A5) | charts built 2026-11-13, map built 2026-12-04 | Canvas charts (S51), table views and TalkBack sentences (D16), Progress/Body/Session complete, lift time split saved on the session (S42). Map: RunMap on the Summary, the Live screen (swipe to a Map page) and a run detail screen off History rows, plus the offline map area row (S62). | none |
 
 ## Rust core and LS++
 
