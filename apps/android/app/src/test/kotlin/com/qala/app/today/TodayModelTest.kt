@@ -183,6 +183,8 @@ class TodayModelTest {
         assertEquals("12:05 am" to "12:00 pm", formatClock(at(today, 0, 5), Offset, false) to formatClock(at(today, 12), Offset, false))
         assertEquals(listOf("today", "tomorrow", "yesterday", "Sunday", "Oct 14"), listOf(today, "2026-10-08", "2026-10-06", "2026-10-11", "2026-10-14").map { dayWord(today, it) })
         assertEquals("176.4" to "80.0", weightIn(WeightUnit.Lb, 80.0) to weightIn(WeightUnit.Kg, 80.0))
+        assertEquals(listOf(80.0, 80.0, null, null, null), listOf(parseBodyWeightKg("80", WeightUnit.Kg), parseBodyWeightKg(" 80,0 ", WeightUnit.Kg), parseBodyWeightKg("", WeightUnit.Kg), parseBodyWeightKg("abc", WeightUnit.Kg), parseBodyWeightKg("5", WeightUnit.Kg)))
+        assertEquals(80.0, parseBodyWeightKg("176.37", WeightUnit.Lb)!!, 0.01)
         assertEquals("4.0" to "6.4", distanceIn(WeightUnit.Lb, 6437.4) to distanceIn(WeightUnit.Kg, 6437.4))
         assertEquals("1,204", loadUnits(1203.9))
         assertEquals("front delts" to "quads, glutes and lats", muscleName("frontdelts") to joinWords(listOf("quads", "glutes", "lats")))

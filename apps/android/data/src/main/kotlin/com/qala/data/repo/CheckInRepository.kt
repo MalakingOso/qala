@@ -10,6 +10,7 @@ import com.qala.data.sync.CheckInCodec
 import com.qala.data.sync.RecordType
 import com.qala.data.sync.RecordWriter
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -65,6 +66,13 @@ class BodyWeightRepository(
         val weightId = id ?: env.ids.next()
         writer.put(RecordType.BODY_WEIGHT, weightId, BodyWeightCodec.toFields(BodyWeightEntity(weightId, date, kg, false)))
         weightId
+    }
+
+    /** Today's weigh-in by the device's local day; weighing again the same day replaces the earlier reading. */
+    suspend fun logToday(kg: Double): String {
+        val now = env.clock.nowMs()
+        val date = IsoTime.localDateKey(now, IsoTime.offsetMinAt(env.clock.zone, now))
+        return log(date, kg, weights.first().lastOrNull { it.date == date }?.id)
     }
 
     suspend fun delete(id: String) = writer.delete(RecordType.BODY_WEIGHT, id)

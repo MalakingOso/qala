@@ -69,6 +69,13 @@ fun loadUnits(x: Double): String = "%,d".format(Locale.US, x.roundToInt())
 /** Kilograms in the user's unit. */
 fun weightValue(unit: WeightUnit, kg: Double): Double = if (unit == WeightUnit.Lb) kg * LbPerKg else kg
 
+/** What the weigh-in field holds, in the user's unit, as kilograms; null for text that is not a plausible body weight (20 to 500 kg). */
+fun parseBodyWeightKg(text: String, unit: WeightUnit): Double? {
+    val value = text.trim().replace(',', '.').toDoubleOrNull() ?: return null
+    val kg = if (unit == WeightUnit.Lb) value / LbPerKg else value
+    return kg.takeIf { it in 20.0..500.0 }
+}
+
 fun oneDecimal(x: Double): String = "%.1f".format(Locale.US, x)
 
 /** Kilograms in the user's unit, to one decimal: "178.2". */

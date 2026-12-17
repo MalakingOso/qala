@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -36,10 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -56,6 +59,7 @@ import com.qala.app.charts.ReadinessRing
 import com.qala.app.run.elapsedText
 import com.qala.app.today.againstAverage
 import com.qala.app.today.muscleName
+import com.qala.app.today.parseBodyWeightKg
 import com.qala.app.today.scorePoints
 import com.qala.app.today.trimNumber
 import com.qala.app.today.unitName
@@ -64,7 +68,9 @@ import com.qala.app.today.weightValue
 import com.qala.app.workout.SessionSummary
 import com.qala.data.core.DatedValue
 import com.qala.data.core.WeightTrend
+import com.qala.data.db.BodyWeightEntity
 import com.qala.data.engine.EngineSnapshot
+import com.qala.data.engine.LatestWeight
 import com.qala.data.model.WeightUnit
 import com.qala.data.stats.LiftTrend
 import com.qala.data.stats.ProgressStats
@@ -73,10 +79,12 @@ import com.qala.design.Card
 import com.qala.design.GlassCard
 import com.qala.design.GlassPage
 import com.qala.design.GroupLabel
+import com.qala.design.LinkButton
 import com.qala.design.PinnedBar
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
+import com.qala.design.QalaTextField
 import com.qala.design.QalaType
 import com.qala.design.ScreenHead
 import com.qala.design.Wash
@@ -90,6 +98,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
@@ -269,7 +278,7 @@ private fun fig(v: Double) = trimNumber(tenth(v))
 
 /**
  * Body on the Glass carrier: the readiness card (today's ring with the 28-day average tick, and the last seven days under it), a prompt to
- * check in until today's is done, and the weight line against its 7-day average. [onCheckIn] opens the check-in.
+ * check in until today's is done, and the weight line against its 7-day average, with the weigh-in field first. [onCheckIn] opens the check-in.
  */
 @Composable
 fun BodyScreen(snapshot: EngineSnapshot, scroll: ScrollState, onCheckIn: () -> Unit) {
@@ -285,9 +294,11 @@ fun BodyScreen(snapshot: EngineSnapshot, scroll: ScrollState, onCheckIn: () -> U
     val checkedIn = readiness?.checkedInToday == true
     val s = stats
     GlassPage(scroll, head = { ScreenHead("Body", eyebrow = "Recovery and weight") }) {
+        LogWeightCard(unit, snapshot.latestWeight)
         ReadinessCard(score, average, checkedIn, s?.readiness.orEmpty())
         if (!checkedIn) CheckInCard(score != null, onCheckIn)
         if (s == null) GlassNote("Reading your history.") else WeightCard(s.weights, unit, snapshot.weightTrend)
+        PastWeighIns(unit)
     }
 }
 
@@ -347,6 +358,117 @@ private fun CheckInCard(hasScore: Boolean, onCheckIn: () -> Unit) {
             }
         },
     )
+}
+
+/** The weigh-in: one number in the lifter's unit, saved as today's weight. Weighing again today replaces it. */
+@Composable
+private fun LogWeightCard(unit: WeightUnit, latest: LatestWeight?) {
+    val container = LocalAppContainer.current
+    val focus = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf("") }
+    val kg = parseBodyWeightKg(text, unit)
+    val save = {
+        if (kg != null) {
+            // The container's scope, not the screen's: leaving the tab must not cancel a Room write half way.
+            container.scope.launch { container.weights.logToday(kg) }
+            text = ""
+            focus.clearFocus()
+        }
+    }
+    GlassCard(
+        body = {
+            Eyebrow("Weigh-in")
+            QalaText(
+                latest?.let { "Last: ${weightIn(unit, it.kg)} ${unitName(unit)} on ${dayLabel(it.date)}" } ?: "Log your weight to start the trend.",
+                Modifier.padding(top = 2.dp, bottom = 10.dp), MetaStyle, glassMuted(),
+            )
+            WeightEntryRow(text, { text = it }, unit, latest?.let { weightIn(unit, it.kg) } ?: "0.0", kg != null, "Log", save)
+        },
+    )
+}
+
+/** The field, its unit and the save button, shared by today's weigh-in and the edit of a past one. */
+@Composable
+private fun WeightEntryRow(
+    text: String,
+    onText: (String) -> Unit,
+    unit: WeightUnit,
+    placeholder: String,
+    canSave: Boolean,
+    saveLabel: String,
+    onSave: () -> Unit,
+) {
+    val word = unitName(unit)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        QalaTextField(
+            value = text,
+            onValueChange = onText,
+            placeholder = placeholder,
+            label = "Body weight in $word",
+            modifier = Modifier.weight(1f),
+            onDone = onSave,
+            keyboardType = KeyboardType.Decimal,
+        )
+        QalaText(word, style = QalaType.body, color = glassMuted())
+        PrimaryButton(saveLabel, onSave, Modifier.width(IntrinsicSize.Max), enabled = canSave)
+    }
+}
+
+private const val PastShown = 8
+
+/** Every weigh-in, newest first: tap one to change its weight or delete it. Shows the latest [PastShown] until told to show all. */
+@Composable
+private fun PastWeighIns(unit: WeightUnit) {
+    val container = LocalAppContainer.current
+    val all by container.weights.weights.collectAsState(emptyList())
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    if (all.isEmpty()) return
+    val rows = all.asReversed()
+    GlassCard(
+        body = {
+            Eyebrow("Past weigh-ins", Modifier.padding(bottom = 4.dp))
+            (if (showAll) rows else rows.take(PastShown)).forEach { row ->
+                key(row.id) { WeighInRow(row, unit, open = openId == row.id, onOpen = { openId = row.id }, onClose = { openId = null }) }
+            }
+            if (rows.size > PastShown) LinkButton(if (showAll) "Show fewer" else "Show all ${rows.size}", { showAll = !showAll }, color = glassInk())
+        },
+    )
+}
+
+/** One past weigh-in: its day and weight, or once tapped the field to change it, with Delete and Cancel under it. */
+@Composable
+private fun WeighInRow(row: BodyWeightEntity, unit: WeightUnit, open: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+    if (!open) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClickLabel = "Edit this weigh-in", role = Role.Button, onClick = onOpen),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QalaText(dayLabel(row.date), style = QalaType.log, color = glassMuted())
+            QalaText("${weightIn(unit, row.kg)} ${unitName(unit)}", style = QalaType.log, color = glassInk())
+        }
+        return
+    }
+    val container = LocalAppContainer.current
+    val focus = LocalFocusManager.current
+    var text by rememberSaveable(row.id) { mutableStateOf(weightIn(unit, row.kg)) }
+    val kg = parseBodyWeightKg(text, unit)
+    val save = {
+        if (kg != null) {
+            container.scope.launch { container.weights.log(row.date, kg, row.id) }
+            focus.clearFocus()
+            onClose()
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        QalaText(dayLabel(row.date), Modifier.padding(bottom = 6.dp), QalaType.log, glassMuted())
+        WeightEntryRow(text, { text = it }, unit, weightIn(unit, row.kg), kg != null, "Save", save)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            LinkButton("Delete", { container.scope.launch { container.weights.delete(row.id) }; onClose() }, color = Qala.colors.danger)
+            LinkButton("Cancel", onClose, color = glassInk())
+        }
+    }
 }
 
 @Composable
