@@ -227,7 +227,7 @@ Constraints that come from the decisions already made:
 
 - No diagnosing (section 6.3 flags are rule-based and never diagnostic). Same rule for this.
 - The Coach is bounded to fitness, training, health and recovery and declines the rest (U8). Meditation questions sit inside that envelope, so the Coach may answer them; it must not become the place the curriculum lives.
-- No affiliate links and no referral codes without the owner deciding to (queued in `docs/decisions-pending.md`). Recommending a paid app is exactly the place where that matters.
+- No affiliate links and no referral codes without the owner deciding to (queued in `docs/ROADMAP.md` (Owner decisions)). Recommending a paid app is exactly the place where that matters.
 - The apps are third parties with their own content, including a large non-dual curriculum in Waking Up. Qala should describe what each one is in one sentence and let the user choose, including choosing neither.
 
 ### 5. The open questions

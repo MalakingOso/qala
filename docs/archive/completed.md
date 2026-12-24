@@ -48,7 +48,13 @@ Out of scope then, still open: the sync endpoint and client, raw GPS fixes, and 
 
 ## Desktop look update (done 2026-10-01)
 
-Was `desktop-look-update-notes.md`. The refined desktop look is on main. Decisions are DECISIONS L16 and U20 to U23, rebuilt in part by the load zoom (U27). Its unresolved sample-data conflicts were fixed 2026-10-30 (phone and desktop samples now agree that Lower A is complete, and Calibration shows the observed theta past 20 observations). Six questions from that file are now queue item D40 in [decisions-pending.md](/home/berkley/Programming/qala/docs/decisions-pending.md). What a real build still needs from it is in the ROADMAP Web and desktop table.
+Was `desktop-look-update-notes.md`. The refined desktop look is on main. Decisions are DECISIONS L16 and U20 to U23, rebuilt in part by the load zoom (U27). Its unresolved sample-data conflicts were fixed 2026-10-30 (phone and desktop samples now agree that Lower A is complete, and Calibration shows the observed theta past 20 observations). Six questions from that file are now queue item D40 in [ROADMAP.md (Owner decisions)](/home/berkley/Programming/qala/docs/ROADMAP.md). What a real build still needs from it is in the ROADMAP Web and desktop table.
+
+## Web redesign (done 2026-11-23)
+
+Was `web-redesign-plan.md`, an execution-ready spec for bringing the landing page and desktop shell to the phone's S48 to S51 look, plus fresh screenshots and a copy pass. Merged 2026-11-23 (ROADMAP merge queue). Decisions are DECISIONS L20 to L22; the living spec is DESIGN 7.15 and 7.17 and `apps/web/src/theme/surfaces.css`. The full plan is in git history.
+
+What shipped: the wash, cream sheet, warm glass and night chart panels in `surfaces.css` with `tokens.css` untouched; Recursive as the web UI face (DM Sans dropped on the web, L16); night panels on six desktop charts only, LoadZoom and the tables stay light; dark floating island chrome on the landing topbar, the showcase tabs and the load-zoom picker (L21); six fresh captures replacing the stale Oct 2 ones that showed the deleted web phone PWA; and a copy pass that claims only what is built today (L22), where the plan's draft copy overclaimed. The landing intro stays on `--bg` so its clips still line up.
 
 ## Landing intro dust (done 2026-10-02)
 

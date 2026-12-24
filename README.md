@@ -130,7 +130,7 @@ reason in one line. See `docs/DESIGN.md`.
 | `docs/PLAN.md` | The build plan |
 | `docs/DESIGN.md` | The design system and screen spec (written for the web; native departs, see its status line) |
 | `docs/DECISIONS.md` | The decision log (rows are added, never renumbered) |
-| `docs/decisions-pending.md` | The queue of open choices and the protocol for deciding them |
+| `docs/ROADMAP.md` (Owner decisions) | The queue of open choices, the deciding protocol, code owed, and real-data validations |
 | `docs/android-native.md` | The native Android app: platform, modules, run recorder, data layer, phases A0 to A7 |
 | `docs/rust-core.md` | The Rust core: architecture, sync, porting order, and in section 12 the LS++ language, its import pipeline and engine bindings |
 | `docs/CONTEXT.md` | The glossary |
