@@ -143,7 +143,7 @@ fun railDotSize(state: StageDotState): Dp = when (state) {
 
 /**
  * One node of [FlowRail]. [text] (a number) or [icon] sits in it; a done node always shows a check. [description] is what TalkBack
- * says for it, and [label] the short name under it.
+ * says for it, and [label] the name under it.
  */
 class FlowNode(
     val state: StageDotState,
@@ -193,18 +193,20 @@ fun RailDot(state: StageDotState, modifier: Modifier = Modifier, text: String? =
     }
 }
 
-/** The short name under a node: 10 sp, centred in 68 dp, two lines at most, and no part of what TalkBack reads (the node describes itself). */
+/** The name under a node: 10 sp, centred in [RailLabelWidth], three lines at most, and no part of what TalkBack reads (the node describes itself). */
 @Composable
 private fun RailLabel(label: String, modifier: Modifier) {
     QalaText(
         label,
-        modifier.width(68.dp).clearAndSetSemantics { },
+        modifier.width(RailLabelWidth).clearAndSetSemantics { },
         QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, shadow = Shadow(Color(0x99000000), Offset(0f, 1f), 6f)),
         Wash.Text2,
         TextAlign.Center,
-        maxLines = 2,
+        maxLines = 3,
     )
 }
+
+private val RailLabelWidth = 76.dp
 
 private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color, width: Dp = 2.dp) {
     if (to <= from) return
@@ -218,7 +220,7 @@ private fun DrawScope.railSegment(x: Dp, from: Float, to: Float, upper: FlowNode
 
 private fun lineColor(upper: StageDotState?) = if (upper == StageDotState.Done) Wash.Teal else Wash.Line
 
-/** The shortest slot a node gets: a node, its two-line label and a little air. */
+/** The shortest slot a node gets: a node, its label and a little air. */
 private val MinSlot = 72.dp
 
 /**
@@ -278,7 +280,7 @@ fun FlowRail(
                         ),
                 ) {
                     RailDot(node.state, Modifier.offset(RailCentre - d / 2, centreY - d / 2), node.text, node.icon)
-                    if (node.label != null) RailLabel(node.label, Modifier.offset(RailCentre - 34.dp, centreY + d / 2 + 3.dp))
+                    if (node.label != null) RailLabel(node.label, Modifier.offset(RailCentre - RailLabelWidth / 2, centreY + d / 2 + 3.dp))
                 }
             }
         }
@@ -317,7 +319,7 @@ fun RailStepRow(
                 },
         ) {
             RailDot(state, Modifier.offset(RailCentre - d / 2, nodeY - d / 2), text, icon)
-            if (label != null) RailLabel(label, Modifier.offset(RailCentre - 34.dp, nodeY + d / 2 + 3.dp))
+            if (label != null) RailLabel(label, Modifier.offset(RailCentre - RailLabelWidth / 2, nodeY + d / 2 + 3.dp))
         }
         Box(Modifier.weight(1f)) { content() }
     }

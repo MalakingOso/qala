@@ -86,7 +86,7 @@ fun ScreenHead(
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         if (onBack != null) GlassButton(onBack, icon = QalaIcons.ChevronLeft, description = "Back")
         Column(Modifier.weight(1f).padding(top = 2.dp)) {
-            if (eyebrow != null) QalaText(eyebrow.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 1)
+            if (eyebrow != null) QalaText(eyebrow.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 2)
             QalaText(title, Modifier.semantics { heading() }, if (onBack == null) TabTitle else Wash.Title, Wash.Text, maxLines = 2)
         }
         actions()

@@ -17,8 +17,12 @@ fun WashHead(title: String, kicker: String?, onBack: () -> Unit, modifier: Modif
     ScreenHead(title, modifier, eyebrow = kicker, onBack = onBack, actions = actions)
 }
 
-/** The short name under a rail node: the whole name when it fits, else its first two words. A node label is two lines of 11 characters at most. */
-private fun shortName(name: String): String = if (name.length <= 12) name else name.split(' ').take(2).joinToString(" ")
+/** The names in `exercises.json`'s `equipmentNames`, which `LiftService` appends to a lift done with other than its usual equipment. */
+private val EquipmentNames = setOf("Barbell", "Cable", "Dumbbell", "Smith Machine", "Band", "Kettlebell", "Bodyweight", "Leverage Machine", "Medicine Ball", "EZ Bar", "Trap Bar")
+
+/** The name under a rail node: the lift's, without a trailing ", equipment". Other commas belong to the name. */
+internal fun railName(name: String): String =
+    if (name.substringAfterLast(", ", "") in EquipmentNames) name.substringBeforeLast(", ") else name
 
 /**
  * The rail of Workout and Rest (S49): the warm-up first (done: the lifting began after it or without it), then one node per
@@ -40,7 +44,7 @@ fun flowNodes(state: WorkoutState, hourglass: Boolean): List<FlowNode> = buildLi
                     ?: "${ex.name}, ${ex.doneCount} of ${ex.setCount} sets done",
                 text = "${i + 1}",
                 icon = if (current && hourglass) QalaIcons.Hourglass else null,
-                label = if (current || ex.complete) null else shortName(ex.name),
+                label = if (current || ex.complete) null else railName(ex.name),
                 joinNext = ex.superset != null && state.exercises.getOrNull(i + 1)?.superset == ex.superset,
             ),
         )

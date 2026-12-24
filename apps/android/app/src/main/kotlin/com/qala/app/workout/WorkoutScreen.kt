@@ -1,5 +1,9 @@
 package com.qala.app.workout
 
+import com.qala.design.LocalTitleFamily
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -298,27 +302,55 @@ private fun Header(
     }
 }
 
-/** "Rest 1:42" counting down: opens Rest. It is gone at zero, when the rest ends itself (S52). It sits at the right of the exercise's name, one tap from every set (S46). */
+/** An hourglass over "1:42" counting down: opens Rest. It is gone at zero, when the rest ends itself (S52). It sits at the right of the exercise's name, one tap from every set (S46). */
 @Composable
 private fun RestPill(rest: RestState, clock: com.qala.data.repo.DeviceClock, onClick: () -> Unit) {
     val now by rememberNow(clock, rest.startedAtMs)
     val timer = rest.timer
     if (timer.isUp(now)) return
-    val text = "Rest ${formatClock(timer.remainingSec(now))}"
     val shape = RoundedCornerShape(QalaTokens.radius)
-    Row(
+    Column(
         Modifier
-            .heightIn(min = 44.dp)
+            .width(RestPillWidth)
+            .heightIn(min = RestPillHeight)
             .clickable(role = Role.Button, onClickLabel = "Open the rest", onClick = onClick)
             .background(Color(24, 14, 8, 140), shape)
             .border(QalaTokens.borderWidth, Wash.Ember, shape)
-            .padding(horizontal = 12.dp)
+            .padding(vertical = 6.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Rest, ${timer.remainingSec(now)} seconds left" },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         QalaIcon(QalaIcons.Hourglass, null, size = 16.dp, tint = Wash.Ember)
-        QalaText(text, style = QalaType.log.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), color = Wash.Ember, maxLines = 1)
+        QalaText(formatClock(timer.remainingSec(now)), style = QalaType.log.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = Wash.Ember, maxLines = 1)
+    }
+}
+
+private val RestPillWidth = 60.dp
+private val RestPillHeight = 52.dp
+
+/** The sizes a lift's name is tried at, largest first, with the lines each may take. */
+private val LiftNameSizes = listOf(
+    Wash.Title to 2,
+    Wash.Title.copy(fontSize = 26.sp, lineHeight = 30.sp) to 2,
+    Wash.Title.copy(fontSize = 22.sp, lineHeight = 26.sp) to 3,
+)
+
+/** The lift's name, whole: the first of [LiftNameSizes] it fits in with no word broken (S63). */
+@Composable
+private fun LiftName(name: String, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val family = LocalTitleFamily.current          // Qala Test and Faustina are not the same width
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth
+        val (style, lines) = remember(name, width, family, measurer) {
+            val sizes = LiftNameSizes.map { (s, n) -> s.copy(fontFamily = family, lineBreak = LineBreak.Heading) to n }
+            sizes.firstOrNull { (s, n) ->
+                name.split(' ').all { measurer.measure(it, s, softWrap = false).size.width <= width } &&
+                    !measurer.measure(name, s, maxLines = n, constraints = Constraints(maxWidth = width)).hasVisualOverflow
+            } ?: sizes.last()
+        }
+        QalaText(name, Modifier.semantics { heading() }, style, Wash.Text, maxLines = lines)
     }
 }
 
@@ -357,9 +389,10 @@ private fun ExercisePage(
             // The orange kicker and the pair say this is a superset and not a normal set (S54).
             QalaText("SUPERSET · ROUND ${round.first} OF ${round.second}", style = Wash.Kicker, color = Wash.Ember, maxLines = 1)
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            QalaText(ex.name, Modifier.weight(1f).semantics { heading() }, Wash.Title, Wash.Text, maxLines = 1)
-            if (page == state.current) restPill?.invoke()
+        // The pill's column is always left empty for it, and the row is never shorter than it, so nothing moves when a rest ends (S46).
+        Row(Modifier.fillMaxWidth().heightIn(min = RestPillHeight), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiftName(ex.name, Modifier.weight(1f))
+            Box(Modifier.width(RestPillWidth)) { if (page == state.current) restPill?.invoke() }
         }
         // The tool bar (DESIGN 5c): what the lift is, and a swap while nothing of it is logged. A swap says what it stands in for.
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -375,7 +408,7 @@ private fun ExercisePage(
                         withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = if (here) FontWeight.Bold else FontWeight.Normal)) { append(name) }
                     }
                 },
-                style = Wash.Small, color = Wash.Text2, maxLines = 1,
+                style = Wash.Small, color = Wash.Text2, maxLines = 2,
             )
         }
         // The open set's weight is the hero: big steppers and the loaded sleeve on the wash, where a thumb finds them (S49). It gives way while the warm-up is open.
