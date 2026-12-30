@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -115,7 +116,8 @@ fun RowStepper(
         StepButton(QalaIcons.Minus, decreaseDescription, canDecrease, size = 44.dp) { onStep(-1) }
         QalaText(
             value,
-            Modifier.width(valueWidth),
+            // The width grows with the text size, or "0 pairs" is cut off at the larger settings.
+            Modifier.width(valueWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)),
             QalaType.log.copy(fontSize = 13.sp, lineHeight = 18.sp),
             Qala.colors.fg,
             TextAlign.Center,

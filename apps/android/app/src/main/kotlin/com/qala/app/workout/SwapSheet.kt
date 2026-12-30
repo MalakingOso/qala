@@ -58,13 +58,15 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
 
     val current = state.exercises.getOrNull(index)
     val all = catalog?.exercises.orEmpty()
-    val now = all.firstOrNull { it.id == current?.exerciseId }
-    val mine = now?.targetMuscles.orEmpty().toSet()
-    val helpers = now?.synergistMuscles.orEmpty().toSet()
-    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    val matches = all
-        .filter { ex -> words.all { it in ex.name.lowercase() } }
-        .sortedWith(compareBy({ -it.targetMuscles.count { m -> m in mine } }, { -it.synergistMuscles.count { m -> m in helpers } }, { it.name }))
+    val currentId = current?.exerciseId
+    // The sheet is composed with every change of the workout, so the catalog is only sorted again when the lift or the search changes.
+    val matches = remember(catalog, query, currentId) {
+        val now = all.firstOrNull { it.id == currentId }
+        val mine = now?.targetMuscles.orEmpty().toSet()
+        val helpers = now?.synergistMuscles.orEmpty().toSet()
+        all.matching(query)
+            .sortedWith(compareBy({ -it.targetMuscles.count { m -> m in mine } }, { -it.synergistMuscles.count { m -> m in helpers } }, { it.name }))
+    }
     val picked = all.firstOrNull { it.id == pickedId }
     val chosen = picked?.let { equipment ?: it.defaultEquipment }
     // The same lift cannot stand in for itself, nor for one already on today's list.
@@ -102,7 +104,7 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                         "Today only",
                         onClick = {
                             val ex = picked ?: return@PrimaryButton
-                            scope.launch { store.swapToday(index, ex, chosen) }
+                            container.scope.launch { store.swapToday(index, ex, chosen) }   // outlives the screen, as Add exercise does
                             reset()
                             onSwapped()
                         },
@@ -137,11 +139,10 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
             refusal?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
         } else {
             val unit = current?.unit ?: WeightUnit.Lb
-            val stepBy = if (unit == WeightUnit.Kg) 2.5 else 5.0
             Stepper(
                 "A weight you can lift for 5",
                 formatWeight(weight),
-                { weight = (weight + it * stepBy).coerceAtLeast(0.0) },
+                { weight = (weight + it * weightStep(unit)).coerceAtLeast(0.0) },
                 "Less weight",
                 "More weight",
                 Modifier.fillMaxWidth(),

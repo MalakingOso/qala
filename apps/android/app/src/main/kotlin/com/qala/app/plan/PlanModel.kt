@@ -1,25 +1,24 @@
 package com.qala.app.plan
 
-import com.qala.app.workout.PlateMath
 import com.qala.app.skip.spanLine
-import com.qala.app.today.CtaIcon
 import com.qala.app.today.Cta
+import com.qala.app.today.CtaIcon
 import com.qala.app.today.Destination
 import com.qala.app.today.TodayModel
-import com.qala.app.today.label
 import com.qala.app.today.dayWord
-import com.qala.app.today.distanceIn
-import com.qala.app.today.distanceUnit
 import com.qala.app.today.effortText
 import com.qala.app.today.formatClock
 import com.qala.app.today.injuredLine
+import com.qala.app.today.label
 import com.qala.app.today.plural
 import com.qala.app.today.reasonWord
+import com.qala.app.today.runSize
 import com.qala.app.today.shortDate
 import com.qala.app.today.statusCard
 import com.qala.app.today.trimNumber
 import com.qala.app.today.unitName
 import com.qala.app.today.weekdayName
+import com.qala.app.workout.PlateMath
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
@@ -208,6 +207,10 @@ class PlanModel(
     /** The selected day's date when + Workout and + Run are offered on it (S58): today, or a day that is over. Null for a day still to come. */
     val addDate: String? = data.days[selectedDay].date.takeIf { it <= today }
 
+    /** The program day the plan is on around the selected date, for the list of days + Workout offers. */
+    val nearestProgramDay: Int? = data.days.take(selectedDay + 1).lastOrNull { it.day.programDay != null }?.day?.programDay
+        ?: data.days.firstNotNullOfOrNull { it.day.programDay }
+
     val tabs: List<DayTab> = data.days.mapIndexed { i, d -> tab(d, selected = i == selectedDay) }
 
     val card: DayCard = card(data.days[selectedDay])
@@ -391,13 +394,9 @@ class PlanModel(
     private fun runCard(d: PlanDay, state: TabState, isToday: Boolean): DayCard {
         val run = d.run!!
         val p = run.plan
-        val size = if (p.isWalkRun && p.targetSec != null) {
-            "${(p.targetSec!! / 60).coerceAtLeast(1)} min"
-        } else {
-            val dist = "${distanceIn(data.unit, p.distanceM)} ${distanceUnit(data.unit)}"
-            val mins = p.targetSec?.takeIf { it > 0 }?.let { " (~${it / 60} min)" }.orEmpty()
-            "$dist$mins"
-        }
+        // A run planned by distance says about how long it takes, when the plan knows.
+        val about = p.targetSec?.takeIf { it > 0 && !p.isWalkRun }?.let { " (~${it / 60} min)" }.orEmpty()
+        val size = runSize(data.unit, p) + about
         val effort = if (p.isWalkRun) "conversational" else effortText(p.zone).lowercase()
         val weekBadge = p.planWeek?.let { w ->
             val tot = p.totalWeeks?.let { " of $it" }.orEmpty()
@@ -460,8 +459,7 @@ class PlanModel(
         id = id,
         title = run.label,
         line = listOfNotNull(
-            if (run.isWalkRun && run.targetSec != null) "${(run.targetSec!! / 60).coerceAtLeast(1)} min"
-            else "${distanceIn(data.unit, run.distanceM)} ${distanceUnit(data.unit)}",
+            runSize(data.unit, run),
             if (run.isWalkRun) "conversational" else effortText(run.zone).lowercase(),
             run.summary,
             run.hybridNote,

@@ -9,8 +9,6 @@ import com.qala.data.model.CueEvery
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.WeightUnit
 
-private const val MileM = 1609.344
-
 /**
  * The recorder's options from Running in Settings: the cue interval in the lifter's unit (miles with pounds, kilometres with
  * kilograms), the splits at the same unit, and auto-pause off by a threshold nothing falls under.

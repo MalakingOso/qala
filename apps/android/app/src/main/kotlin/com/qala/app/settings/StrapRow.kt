@@ -16,7 +16,6 @@ import com.qala.app.AppContainer
 import com.qala.app.run.FoundStrap
 import com.qala.app.run.StrapPicker
 import com.qala.app.run.hasScanPermission
-import com.qala.data.QalaJson
 import com.qala.data.db.MetaEntity
 import com.qala.data.db.MetaKeys
 import com.qala.design.GroupRow
@@ -25,10 +24,7 @@ import com.qala.design.Qala
 import com.qala.design.QalaText
 import com.qala.design.QalaType
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** The strap picked (this install's, in the meta table) and the scan for one. The row sits in the scrolling page; the sheet must not. */
@@ -42,9 +38,7 @@ fun rememberStrapPick(container: AppContainer): StrapPick {
     val context = LocalContext.current
     var name by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        name = container.database.metaDao().get(MetaKeys.RUN_STRAP)?.let { (QalaJson.parseToJsonElement(it) as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
-    }
+    LaunchedEffect(Unit) { name = container.strapName() }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { open = hasScanPermission(context) }
     fun pick(strap: FoundStrap?) {
         open = false

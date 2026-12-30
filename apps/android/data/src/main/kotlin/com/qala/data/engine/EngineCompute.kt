@@ -8,7 +8,6 @@ import com.qala.data.core.QalaCore
 import com.qala.data.core.ReadinessSummary
 import com.qala.data.core.ReadinessSummaryRequest
 import com.qala.data.core.RunLogDto
-import com.qala.data.core.RunPlanLogEntry
 import com.qala.data.core.RunPlanOutcome
 import com.qala.data.core.RunPlanStatus
 import com.qala.data.core.RunStepKind
@@ -19,12 +18,9 @@ import com.qala.data.core.WeekLoadResult
 import com.qala.data.core.WeightTrend
 import com.qala.data.core.WeightTrendRequest
 import com.qala.data.core.buildEngineState
-import com.qala.data.core.evaluateRunPlan
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.injuredOn
-import com.qala.data.core.reasonOn
 import com.qala.data.core.runningFlags
-import com.qala.data.core.shiftsPlan
 import com.qala.data.core.readinessSummary
 import com.qala.data.core.sessionMuscles
 import com.qala.data.core.stateView
@@ -186,37 +182,12 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val dayRecords = DayRecords(input.liftSessions.map { it.session }, input.runs, input.checkIns)
 
         val start = input.programStart(zone)
-        val runPlanStatus = input.activeRunPlan?.let { active ->
-            val logEntries = input.runs.map { r ->
-                RunPlanLogEntry(
-                    id = r.id,
-                    date = IsoTime.localDateKey(r.startedAtMs, r.offsetMin),
-                    distanceM = r.distanceM,
-                    movingSec = r.movingSec ?: r.elapsedSec,
-                    stub = r.stub,
-                )
-            }
-            QalaCore.evaluateRunPlan(active, logEntries, daySkips, input.availability, input.runPlanOutcomes, today, 0)
-        }
-        val effectiveRunPlan = if (input.activeRunPlan != null && runPlanStatus != null) {
-            val caveat = when (val ps = input.activeRunPlan.paceSource) {
-                is com.qala.data.core.PaceSourceDto.RecentRace -> ps.caveat
-                is com.qala.data.core.PaceSourceDto.ComfortablePace -> ps.caveat
-                else -> null
-            }
-            RunPlan(
-                runPlanStatus.resolvedDays.map { d ->
-                    d.toRunPlanDay(
-                        planWeek = runPlanStatus.viewedWeek ?: runPlanStatus.currentWeek,
-                        totalWeeks = runPlanStatus.totalWeeks,
-                        weekNote = runPlanStatus.viewedWeekNote ?: runPlanStatus.repeatReason,
-                        paceCaveat = caveat,
-                    )
-                },
-            )
-        } else {
-            input.runPlan
-        }
+        val runPlanStatus = input.runPlanStatus(daySkips, today, weekOffset = 0)
+        val effectiveRunPlan = input.effectiveRunPlan(
+            runPlanStatus,
+            planWeek = runPlanStatus?.let { it.viewedWeek ?: it.currentWeek },
+            weekNote = runPlanStatus?.let { it.viewedWeekNote ?: it.repeatReason },
+        )
 
         val plan = StageDeriver.derive(TodayInput(today, weekdays, dayCount, dayRecords, rules, effectiveRunPlan, input.gym.warmup.enabled, start, afternoons))
         val schedule = Schedule(weekdays, dayCount, dayRecords.liftSessions, rules, start, afternoons)
@@ -262,9 +233,9 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         }
         val flags = QalaCore.runningFlags(runLogs, nextRunResolved?.plan?.distanceM ?: 0.0, IsoTime.format(nowMs, offset))
 
-        val reason = QalaCore.reasonOn(today, input.availability, daySkips)
+        val reason = rules.reasonOn(today)
         val injured = QalaCore.injuredOn(today, input.availability, daySkips)
-        val status = DayStatuses.of(today, input.availability, daySkips, reason, injured, reason?.let { QalaCore.shiftsPlan(it) } ?: false)
+        val status = DayStatuses.of(today, input.availability, daySkips, reason, injured, reason?.let(rules::shiftsPlan) ?: false)
         val trained = QalaCore.exerciseMuscles(recentExerciseIds(input.liftSessions, today))
         val vacationDoneToday = dayRecords.liftSessions
             .filter { it.programId == VacationProgram.ID && it.stage != LiftStage.WARMUP && IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == today }

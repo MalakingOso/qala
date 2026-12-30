@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -89,7 +90,7 @@ fun ScreenHead(
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         if (onBack != null) GlassButton(onBack, icon = QalaIcons.ChevronLeft, description = "Back")
         Column(Modifier.weight(1f).padding(top = 2.dp)) {
-            if (eyebrow != null) QalaText(eyebrow.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 2)
+            if (eyebrow != null) QalaText(eyebrow.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 3)
             QalaText(title, Modifier.semantics { heading() }, if (onBack == null) TabTitle else Wash.Title, Wash.Text, maxLines = 2)
         }
         actions()
@@ -99,17 +100,19 @@ fun ScreenHead(
 /** The head's own top and side padding: under the status bar, 12 dp down, 16 dp in from each edge. */
 private fun Modifier.headPadding(): Modifier = statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp)
 
-private val StatusUmber = Color(0xFF1C110A)
-
-/** Umber behind the status bar once the page has scrolled, so its light icons stay readable over the cream sheet and white cards. */
+/**
+ * Umber behind the status bar once the page has scrolled, so its light icons stay readable over the cream sheet and white cards. It is
+ * solid for the whole bar, so scrolled text does not ghost through, and fades out just under it.
+ */
 @Composable
 private fun BoxScope.StatusShade(scroll: ScrollState) {
     val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(
-        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(inset + 12.dp).drawBehind {
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(inset + 16.dp).drawBehind {
             // Read while drawing, so a scroll repaints the shade without recomposing the page.
-            val alpha = (scroll.value / 48.dp.toPx()).coerceIn(0f, 1f)
-            if (alpha > 0f) drawRect(Brush.verticalGradient(0f to StatusUmber, 0.7f to StatusUmber.copy(alpha = 0.9f), 1f to Color.Transparent), alpha = alpha)
+            val alpha = (scroll.value / 24.dp.toPx()).coerceIn(0f, 1f)
+            val solid = (inset.toPx() / size.height).coerceIn(0f, 1f)
+            if (alpha > 0f) drawRect(Brush.verticalGradient(0f to ShadeUmber, solid to ShadeUmber, 1f to Color.Transparent), alpha = alpha)
         },
     )
 }
@@ -201,12 +204,9 @@ private fun DrawScope.sheetShadow(alpha: Float) {
  * that deepens with [shadow] (0 to 1). [shadow] is read when drawn, so a drag moves it without recomposing. [fill] is [sheetColor], passed in
  * so this stays a plain modifier. The paint reaches above the bounds for the shadow, so nothing between here and the screen may clip.
  */
-fun Modifier.sheetSurface(fill: Color, shadow: () -> Float = { 0.3f }): Modifier = drawBehind {
+fun Modifier.sheetSurface(fill: Color, shadow: () -> Float = { 0.3f }): Modifier = drawWithCache {
     val d = density
     val radius = 20f * d
-    val s = shadow()
-    if (s > 0f) sheetShadow(0.38f * s)
-    drawRoundRect(fill, Offset.Zero, size, CornerRadius(radius))
     // The white edge along the top and round the corners.
     val inset = d
     val edge = Path().apply {
@@ -215,7 +215,14 @@ fun Modifier.sheetSurface(fill: Color, shadow: () -> Float = { 0.3f }): Modifier
         lineTo(size.width - radius - inset, inset)
         arcTo(Rect(size.width - 2 * radius - inset, inset, size.width - inset, 2 * radius + inset), 270f, 90f, false)
     }
-    drawPath(edge, Color.White.copy(alpha = 0.7f), style = Stroke(2f * d))
+    val stroke = Stroke(2f * d)
+    // The shadow is read in here, so a drag repaints with the same edge and only the gradient is made again.
+    onDrawBehind {
+        val s = shadow()
+        if (s > 0f) sheetShadow(0.38f * s)
+        drawRoundRect(fill, Offset.Zero, size, CornerRadius(radius))
+        drawPath(edge, Color.White.copy(alpha = 0.7f), style = stroke)
+    }
 }
 
 /** A card on the cream sheet: a plain surface, the Beamer border and shadow, 14 dp inside and 12 dp of air under it. */
@@ -248,7 +255,7 @@ fun PinnedBar(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
                 sheetShadow(0.3f)
                 drawRect(fill)
             }
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = LocalBarClearance.current),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = LocalBarClearance.current + 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,

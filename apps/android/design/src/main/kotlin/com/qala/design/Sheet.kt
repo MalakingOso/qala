@@ -1,7 +1,5 @@
 package com.qala.design
 
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -11,7 +9,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,20 +26,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -170,21 +170,25 @@ fun QalaSheet(
                             .height(4.dp)
                             .widthIn(min = 36.dp),
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                    // The hint sits beside the title when both fit and drops under it when not: in one row a long hint took all
+                    // the width, and the title vanished.
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         QalaText(
                             title,
-                            Modifier.weight(1f, fill = false).semantics { heading() },
+                            Modifier.align(Alignment.Bottom).padding(end = 12.dp).semantics { heading() },
                             QalaType.pageTitle.copy(fontSize = 24.sp, lineHeight = 28.sp),
                             c.fg,
-                            maxLines = 1,
+                            maxLines = 2,
                         )
-                        if (hint != null) QalaText(hint, Modifier.padding(start = 12.dp), QalaType.hint, c.fgMuted, maxLines = 1)
+                        if (hint != null) QalaText(hint, Modifier.align(Alignment.Bottom), QalaType.hint, c.fgMuted)
                     }
                 }
+                val scroll = rememberScrollState()
                 Column(
                     Modifier
                         .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
+                        .fadeEdges(scroll)          // a row running out of the sheet fades instead of being sliced
+                        .verticalScroll(scroll)
                         .padding(horizontal = 16.dp),
                     content = body,
                 )

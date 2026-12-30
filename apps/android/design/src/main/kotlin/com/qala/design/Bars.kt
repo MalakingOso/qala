@@ -3,14 +3,11 @@ package com.qala.design
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,15 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -61,6 +54,8 @@ private val GlassRule = Color(0x29FFFFFF)
 private val GlassInactive = Color(0xFFBCC5DA)
 private val GlassEmber = Color(0xFFE0652B)
 private val IslandShadow = QalaShadow(dx = 2.dp, dy = 4.dp, color = Color(0, 0, 0, 80), ringWidth = 0.dp, ringColor = Color.Transparent)
+
+private val TabLabel = QalaType.button.copy(fontSize = 13.sp, lineHeight = 16.sp)
 
 /** The island's own height: the rest of [TabBarHeight] is the 8 dp of air above and below it. */
 private val IslandHeight = 56.dp
@@ -123,7 +118,7 @@ fun TabBar(
                         QalaText(
                             item.label,
                             Modifier.clearAndSetSemantics { },
-                            QalaType.button.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                            TabLabel,
                             Color.White.copy(alpha = open),
                             maxLines = 1,
                         )

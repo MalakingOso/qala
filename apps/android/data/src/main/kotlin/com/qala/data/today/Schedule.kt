@@ -25,10 +25,21 @@ interface DayRules {
     fun shiftsPlan(reason: SkipReason): Boolean
 }
 
-/** The rules as qala-core computes them (`reason_on`, `shifts_plan`). */
+/**
+ * The rules as qala-core computes them (`reason_on`, `shifts_plan`). Laying weeks out asks about the same days again and again, and each
+ * question sends every skip to Rust, so the answers are kept. Make one for each computation; it is not for sharing between threads.
+ */
 class RustDayRules(private val availability: Availability, private val skips: List<DaySkip>) : DayRules {
-    override fun reasonOn(date: String): SkipReason? = QalaCore.reasonOn(date, availability, skips)
-    override fun shiftsPlan(reason: SkipReason): Boolean = QalaCore.shiftsPlan(reason)
+    private val reasons = HashMap<String, SkipReason?>()
+    private val shifts = HashMap<SkipReason, Boolean>()
+
+    override fun reasonOn(date: String): SkipReason? {
+        // Not getOrPut: most days have no reason, and it asks again for a null.
+        if (date !in reasons) reasons[date] = QalaCore.reasonOn(date, availability, skips)
+        return reasons[date]
+    }
+
+    override fun shiftsPlan(reason: SkipReason): Boolean = shifts.getOrPut(reason) { QalaCore.shiftsPlan(reason) }
 }
 
 /**
@@ -105,18 +116,21 @@ class WeekPlan(val weekStart: String, val days: List<DayPlan>) {
 class Schedule(
     private val trainingWeekdays: Set<Int>,
     private val dayCount: Int,
-    private val lifts: List<LiftSessionEntity>,
+    lifts: List<LiftSessionEntity>,
     private val rules: DayRules,
     private val start: ProgramStart? = null,
     private val afternoons: Set<Int> = emptySet(),
 ) {
     /** A lift that advances the rotation, with its local date. */
-    private class Lifted(val date: String, val day: Int?, val startedAtMs: Long, val id: String)
+    private class Lifted(val date: String, val day: Int?)
 
-    private val sequencing: List<Lifted> = lifts
-        .filter { it.stage != LiftStage.WARMUP && inProgram(it) }
-        .map { Lifted(IsoTime.localDateKey(it.startedAtMs, it.offsetMin), it.programDayIndex, it.startedAtMs, it.id) }
-        .sortedWith(compareBy({ it.startedAtMs }, { it.id }))
+    /** The logged lifts, oldest first; a warm-up alone is not one. */
+    private val logged = lifts.filter { it.stage != LiftStage.WARMUP }.sortedWith(compareBy({ it.startedAtMs }, { it.id }))
+
+    private val lastByDate: Map<String, LiftSessionEntity> = logged.associateBy { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) }
+
+    private val sequencing: List<Lifted> = logged.filter(::inProgram)
+        .map { Lifted(IsoTime.localDateKey(it.startedAtMs, it.offsetMin), it.programDayIndex) }
 
     fun isTrainingWeekday(date: String) = IsoTime.weekdayIndex(date) in trainingWeekdays
 
@@ -156,9 +170,7 @@ class Schedule(
     fun second(first: Int): Int? = (first + 1).takeIf { it in afternoons }
 
     /** The lift logged on a local date, the last one when there are several. */
-    fun liftedOn(date: String): LiftSessionEntity? =
-        lifts.filter { it.stage != LiftStage.WARMUP && IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == date }
-            .maxWithOrNull(compareBy({ it.startedAtMs }, { it.id }))
+    fun liftedOn(date: String): LiftSessionEntity? = lastByDate[date]
 
     /** Slots of training weekdays strictly between two dates that a non-shifting skip spent. */
     private fun spentSlots(afterDate: String, beforeDate: String): Int {
@@ -217,11 +229,11 @@ class Schedule(
 
     private fun build(weekStart: String, today: String, startPointer: Int, runPlan: RunPlan, runs: List<RunSessionEntity>): Built {
         var pointer = startPointer
+        val runDates = runs.mapTo(HashSet()) { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) }
         val days = (0..6).map { i ->
             val date = IsoTime.addDays(weekStart, i.toLong())
             val lifted = liftedOn(date)
             val reason = rules.offReasonOn(date)
-            val ranOn = runs.any { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == date }
             val runDay = runPlan.on(i)
             // A day before the program was picked plans no lift.
             val trains = isTrainingWeekday(date) && (start == null || date >= start.date)
@@ -245,7 +257,7 @@ class Schedule(
                     if (!rules.shiftsPlan(reason!!)) pointer = after(pointer)
                     DayPlan(date, i, DayKind.REST, null, null, reason, logged = false)
                 }
-                runDay != null && reason == null -> DayPlan(date, i, DayKind.RUN, null, runDay, null, logged = ranOn)
+                runDay != null && reason == null -> DayPlan(date, i, DayKind.RUN, null, runDay, null, logged = date in runDates)
                 else -> DayPlan(date, i, DayKind.REST, null, null, reason, logged = false)
             }
         }

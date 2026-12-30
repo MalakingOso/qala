@@ -1,21 +1,18 @@
 package com.qala.data.plan
 
 import com.qala.data.IsoTime
-import com.qala.data.core.PaceSourceDto
 import com.qala.data.core.QalaCore
-import com.qala.data.core.RunPlanLogEntry
 import com.qala.data.core.dayName
-import com.qala.data.core.evaluateRunPlan
 import com.qala.data.core.injuredOn
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftSetEntity
 import com.qala.data.db.LiftStage
 import com.qala.data.engine.EngineInput
-import com.qala.data.model.RunPlan
+import com.qala.data.engine.effectiveRunPlan
+import com.qala.data.engine.runPlanStatus
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.WeightUnit
 import com.qala.data.model.toModel
-import com.qala.data.model.toRunPlanDay
 import com.qala.data.program.DayOverview
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.ExerciseOverview
@@ -23,6 +20,7 @@ import com.qala.data.program.PlannedSet
 import com.qala.data.program.ProgramEngine
 import com.qala.data.program.VacationProgram
 import com.qala.data.program.roundedTo
+import com.qala.data.stats.Stats
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayPlan
 import com.qala.data.today.DayStatus
@@ -149,37 +147,8 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val dayCount = evaluated?.dayCount ?: 0
         val schedule = Schedule(input.settings.trainingWeekdays.toSet(), dayCount, input.liftSessions.map { it.session }, rules, input.programStart(zone), evaluated?.afternoons.orEmpty())
 
-        val runPlanStatus = input.activeRunPlan?.let { active ->
-            val logEntries = input.runs.map { r ->
-                RunPlanLogEntry(
-                    id = r.id,
-                    date = IsoTime.localDateKey(r.startedAtMs, r.offsetMin),
-                    distanceM = r.distanceM,
-                    movingSec = r.movingSec ?: r.elapsedSec,
-                    stub = r.stub,
-                )
-            }
-            QalaCore.evaluateRunPlan(active, logEntries, skips, input.availability, input.runPlanOutcomes, today, offset)
-        }
-        val effectiveRunPlan = if (input.activeRunPlan != null && runPlanStatus != null) {
-            val caveat = when (val ps = input.activeRunPlan.paceSource) {
-                is PaceSourceDto.RecentRace -> ps.caveat
-                is PaceSourceDto.ComfortablePace -> ps.caveat
-                else -> null
-            }
-            RunPlan(
-                runPlanStatus.resolvedDays.map { d ->
-                    d.toRunPlanDay(
-                        planWeek = runPlanStatus.viewedWeek,
-                        totalWeeks = runPlanStatus.totalWeeks,
-                        weekNote = runPlanStatus.viewedWeekNote,
-                        paceCaveat = caveat,
-                    )
-                },
-            )
-        } else {
-            input.runPlan
-        }
+        val runPlanStatus = input.runPlanStatus(skips, today, weekOffset = offset)
+        val effectiveRunPlan = input.effectiveRunPlan(runPlanStatus, planWeek = runPlanStatus?.viewedWeek, weekNote = runPlanStatus?.viewedWeekNote)
         val week = schedule.weekOn(weekStart, today, effectiveRunPlan, input.runs)
 
         val overviews = HashMap<Int, DayOverview?>()
@@ -263,7 +232,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                 val info = byId[e.entry.exerciseId]
                 ExerciseOverview(
                     e.entry.exerciseId,
-                    info?.name ?: humanize(e.entry.exerciseId),
+                    info?.name ?: Stats.liftName(e.entry.exerciseId),
                     work,
                     warm,
                     equipment = info?.equipment ?: e.entry.equipment ?: "",
@@ -294,8 +263,4 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         rpe = set.rpe,
         timerSec = null,
     )
-
-    /** "benchPress" as "Bench Press": the name of an exercise the program no longer lists on the day. */
-    private fun humanize(id: String): String =
-        id.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replaceFirstChar { it.uppercase() }
 }

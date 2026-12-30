@@ -78,12 +78,14 @@ data class LiftExercise(
 /** `squat_barbell`: one lift for LS++'s `exerciseData` and for the history lookups. A lift with no equipment is a bodyweight one. */
 fun liftKey(exerciseId: String, equipment: String?): String = "${exerciseId}_${equipment ?: "bodyweight"}"
 
+private val TierTag = Regex("[a-z0-9]+")
+
 /**
  * What a plan's own label does to an exercise's name. `Supinated Row: Bent Over Row, Barbell` is shown as "Supinated Row". A tier tag
  * (`t1`, `bbb`: lowercase letters and digits, no space) only groups an exercise for the program and keeps the real name.
  */
 fun exerciseDisplayName(label: String?, typeName: String): String =
-    if (label.isNullOrBlank() || label.matches(Regex("[a-z0-9]+"))) typeName else label
+    if (label.isNullOrBlank() || label.matches(TierTag)) typeName else label
 
 /**
  * The name to show for a program exercise: [exerciseDisplayName], with the equipment after a comma when it is not the exercise's usual one,
@@ -247,8 +249,11 @@ fun ProgramEngine.liftPlan(
 }
 
 /** The entry after the update script ran for the set at [setIndex]; [entry] already has that set completed. */
-fun ProgramEngine.afterSet(p: EvaluatedProgram, day: Int, exerciseKey: String, entry: JsonObject, setIndex: Int): JsonObject =
-    QalaCore.runUpdateScript(p.program, day, exerciseKey, entry, setIndex, p.settings)
+fun ProgramEngine.afterSet(p: EvaluatedProgram, day: Int, exerciseKey: String, entry: JsonObject, setIndex: Int): JsonObject {
+    // LS++ looks the exercise up on the day, and only then through the whole program.
+    val program = if (usedExercises(p, day).any { it.key == exerciseKey }) p.only(day) else p.program
+    return QalaCore.runUpdateScript(program, day, exerciseKey, entry, setIndex, p.settings)
+}
 
 /** Runs the finish-day scripts of the day's completed [entries] and returns the advanced program. */
 fun ProgramEngine.finishDay(p: EvaluatedProgram, day: Int, entries: List<JsonObject>): FinishDayResult =

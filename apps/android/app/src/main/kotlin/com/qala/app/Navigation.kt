@@ -119,6 +119,9 @@ fun List<Route>.go(to: Destination): List<Route> = when (to) {
     Destination.Skip -> this          // opens the skip sheet over Today: the shell handles it, nothing navigates
 }
 
+/** The back stack as the plain list the rules here work on. */
+val NavBackStack<NavKey>.routes: List<Route> get() = map { it as Route }
+
 /** The screen showing. */
 val List<Route>.top: Route get() = last()
 

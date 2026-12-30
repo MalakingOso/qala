@@ -3,7 +3,6 @@ package com.qala.app.run
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -70,20 +69,14 @@ fun RunDetailScreen(id: String, scroll: ScrollState, onBack: () -> Unit) {
 private fun DetailBody(session: RunSessionEntity, run: ProcessedRun?, unit: WeightUnit) {
     val seconds = session.movingSec ?: session.elapsedSec
     Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            val figures = listOf(
+        WashFigureGrid(
+            listOfNotNull(
                 durationText(seconds) to "time",
                 "${distanceIn(unit, session.distanceM)} ${distanceUnit(unit)}" to "distance",
                 paceText(session.distanceM.takeIf { it > 0 && seconds > 0 }?.let { seconds / it }, unit) to "avg pace",
-            ) + listOfNotNull(
                 session.srpe?.let { "${it.toInt()}" to "effort" },
-            )
-            figures.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { (value, label) -> WashFigure(label, value, 30, Modifier.weight(1f)) }
-                }
-            }
-        }
+            ),
+        )
         if (run != null && run.points.size >= 2) {
             RunMap(run.points, run.splits, unit, Modifier.fillMaxWidth())
         }

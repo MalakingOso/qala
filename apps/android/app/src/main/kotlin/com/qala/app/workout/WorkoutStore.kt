@@ -1,7 +1,7 @@
 package com.qala.app.workout
 
-import com.qala.design.RailFill
 import android.util.Log
+import com.qala.app.exercise.exerciseSessions
 import com.qala.data.IsoTime
 import com.qala.data.QalaJson
 import com.qala.data.core.CatalogExercise
@@ -10,28 +10,30 @@ import com.qala.data.core.QalaCore
 import com.qala.data.core.exerciseCatalog
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.roundWeight
+import com.qala.data.db.CheckInEntity
 import com.qala.data.model.GymSettings
 import com.qala.data.model.OwnedEquipment
-import com.qala.data.model.RestSettings
 import com.qala.data.model.PlateSettings
+import com.qala.data.model.RestSettings
 import com.qala.data.model.WeightUnit
-import com.qala.app.exercise.exerciseSessions
 import com.qala.data.program.Builtins
+import com.qala.data.program.ExerciseClass
 import com.qala.data.program.FinishOutcome
+import com.qala.data.program.LiftService
 import com.qala.data.program.PlanLift
 import com.qala.data.program.PlanSwap
-import com.qala.data.program.VacationProgram
-import com.qala.data.program.liftKey
-import com.qala.data.program.exerciseClassOf
-import com.qala.data.program.LiftService
 import com.qala.data.program.PlannedDay
 import com.qala.data.program.PlannedSet
+import com.qala.data.program.VacationProgram
+import com.qala.data.program.exerciseClassOf
+import com.qala.data.program.liftKey
 import com.qala.data.program.oneRepMax
 import com.qala.data.program.plannedSets
 import com.qala.data.repo.CheckInRepository
 import com.qala.data.repo.RepoEnv
 import com.qala.data.repo.SettingsRepository
 import com.qala.data.repo.WorkoutDraftStore
+import com.qala.design.RailFill
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -355,7 +357,7 @@ class WorkoutStore(
             val plan = withContext(env.work) { buildWarmup(planned) }
             planned.plan.exercises.mapIndexedNotNull { i, ex ->
                 val ramp = plan.ramps.getOrNull(i)?.takeIf { it.workWeight != null && ex.superset == null && !ex.noWarmup } ?: return@mapIndexedNotNull null
-                ex.key to ramp.steps.map { RampSetState(it.load, it.reps, it.restSec, it.bar, it.extra) }
+                ex.key to ramp.toSets()
             }.toMap()
         } catch (e: CancellationException) {
             throw e
@@ -363,6 +365,8 @@ class WorkoutStore(
             Log.w("WorkoutStore", "the warm-up ramps could not be planned", e)
             emptyMap()
         }
+
+    private fun Ramp.toSets(): List<RampSetState> = steps.map { RampSetState(it.load, it.reps, it.restSec, it.bar, it.extra) }
 
     /** Reads, in the background, what the rest planner needs for each exercise of [s]: today's check-in and the engine's fatigue (D32). */
     private fun loadRestContexts(s: WorkoutState) {
@@ -379,12 +383,21 @@ class WorkoutStore(
         }
     }
 
-    private suspend fun buildRestContexts(s: WorkoutState): Map<String, RestContext> {
-        val muscles = QalaCore.exerciseMuscles(s.exercises.map { it.exerciseId }.distinct())
+    /** The last check-in of today, by the device's own day. */
+    private suspend fun todaysCheckIn(): CheckInEntity? {
         val nowMs = env.clock.nowMs()
         val today = IsoTime.localDateKey(nowMs, IsoTime.offsetMinAt(env.clock.zone, nowMs))
-        val checkIn = checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
-        val soreness = checkIn?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
+        return checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
+    }
+
+    /** Soreness by engine muscle id, empty without a check-in. */
+    private fun CheckInEntity?.soreness(): Map<String, Int> =
+        this?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
+
+    private suspend fun buildRestContexts(s: WorkoutState): Map<String, RestContext> {
+        val muscles = QalaCore.exerciseMuscles(s.exercises.map { it.exerciseId }.distinct())
+        val checkIn = todaysCheckIn()
+        val soreness = checkIn.soreness()
         val fatigue = fatigueByMuscle()
         return s.exercises.associate { ex ->
             val targets = muscles[ex.exerciseId]?.targets.orEmpty()
@@ -455,8 +468,6 @@ class WorkoutStore(
     }
 
     fun show(exercise: Int, set: Int? = null) { saveEdit(); edit { it.show(exercise, set) } }
-    fun prev() { saveEdit(); edit { it.prev() } }
-    fun next() { saveEdit(); edit { it.next() } }
     fun pickSet(set: Int) { saveEdit(); edit { it.pickSet(set) } }
     fun stepWeight(direction: Int) = edit { it.stepWeight(direction) }
     fun setWeight(weight: Double) = edit { it.setWeight(weight) }
@@ -602,18 +613,27 @@ class WorkoutStore(
      * catalog's starting weight when it was never lifted. It is not part of the program, so the scripts never see it (see [WorkoutState.addExercise]).
      */
     suspend fun addExercise(exercise: CatalogExercise, equipment: String?, sets: Int, reps: Int) {
-        val unit = settings.settings.first().unit
-        val last = service.lastSets(exercise.id, equipment)?.lastOrNull()
+        val start = startOf(exercise, equipment)
+        edit { it.addExercise(exercise.id, exercise.name, equipment, start.unit, start.cls, start.weight, sets, reps, start.lastTime) }
+    }
+
+    /** What a lift that joins today's workout starts from: its weight, its class and muscles, and the line of its last time. */
+    private class LiftStart(val unit: WeightUnit, val weight: Double?, val cls: ExerciseClass, val muscles: List<String>, val lastTime: String?)
+
+    private suspend fun startOf(exercise: CatalogExercise, equipment: String?): LiftStart {
+        val prefs = settings.settings.first()
+        val lastSets = service.lastSets(exercise.id, equipment)
+        val last = lastSets?.lastOrNull()
         val weight = when {
-            last != null -> convertWeight(last.weight, last.unit, unit)
+            last != null -> convertWeight(last.weight, last.unit, prefs.unit)
             equipment == "bodyweight" -> null
-            else -> (if (unit == WeightUnit.Kg) exercise.startingWeightKg else exercise.startingWeightLb).takeIf { it > 0.0 }
+            else -> exercise.startingWeight(prefs.unit).takeIf { it > 0.0 }
         }
         val muscles = withContext(env.work) { QalaCore.exerciseMuscles(listOf(exercise.id))[exercise.id] }
-        val cls = exerciseClassOf(exercise.id, settings.settings.first().mainLifts, muscles)
-        val lastLine = service.lastSets(exercise.id, equipment)?.let(::lastTimeLine)
-        edit { it.addExercise(exercise.id, exercise.name, equipment, unit, cls, weight, sets, reps, lastLine) }
+        return LiftStart(prefs.unit, weight, exerciseClassOf(exercise.id, prefs.mainLifts, muscles), muscles?.targets.orEmpty(), lastSets?.let(::lastTimeLine))
     }
+
+    private fun CatalogExercise.startingWeight(unit: WeightUnit): Double = if (unit == WeightUnit.Kg) startingWeightKg else startingWeightLb
 
     /**
      * Swaps exercise [index] for [exercise] on [equipment], for today only (S61): same sets, reps and rests, at the weight last logged for the
@@ -627,32 +647,23 @@ class WorkoutStore(
             edit { it.unswapExercise(index) }
             return
         }
-        val unit = settings.settings.first().unit
-        val lastSets = service.lastSets(exercise.id, equipment)
-        val last = lastSets?.lastOrNull()
-        val weight = when {
-            last != null -> convertWeight(last.weight, last.unit, unit)
-            equipment == "bodyweight" -> null
-            else -> (if (unit == WeightUnit.Kg) exercise.startingWeightKg else exercise.startingWeightLb).takeIf { it > 0.0 }
-        }
-        val muscles = withContext(env.work) { QalaCore.exerciseMuscles(listOf(exercise.id))[exercise.id] }
-        val cls = exerciseClassOf(exercise.id, settings.settings.first().mainLifts, muscles)
+        val start = startOf(exercise, equipment)
         val ramps = if (old.superset != null || old.noWarmup) emptyList() else try {
             val first = old.sets.firstOrNull { !it.skipped }
             val plan = withContext(env.work) {
                 planWarmupFor(
-                    listOf(WarmupExercise(exercise.id, exercise.name, cls, muscles?.targets.orEmpty(), weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, barbell = equipment == "barbell")),
-                    unit,
+                    listOf(WarmupExercise(exercise.id, exercise.name, start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, barbell = equipment == "barbell")),
+                    start.unit,
                 )
             }
-            plan.ramps.firstOrNull()?.takeIf { it.workWeight != null }?.steps?.map { RampSetState(it.load, it.reps, it.restSec, it.bar, it.extra) }.orEmpty()
+            plan.ramps.firstOrNull()?.takeIf { it.workWeight != null }?.toSets().orEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("WorkoutStore", "the warm-up ramp of the swapped lift could not be planned", e)
             emptyList()
         }
-        edit { it.swapExercise(index, exercise.id, exercise.name, equipment, cls, weight, lastSets?.let(::lastTimeLine), ramps) }
+        edit { it.swapExercise(index, exercise.id, exercise.name, equipment, start.cls, start.weight, start.lastTime, ramps) }
     }
 
     /**
@@ -663,7 +674,7 @@ class WorkoutStore(
         val unit = settings.settings.first().unit
         val history = service.history()
         val best = exerciseSessions(history, liftKey(exercise.id, equipment ?: exercise.defaultEquipment), unit).mapNotNull { it.e1rm }.maxOrNull()
-        val raw = best?.let { it * Builtins.FiveRepShare } ?: (if (unit == WeightUnit.Kg) exercise.startingWeightKg else exercise.startingWeightLb)
+        val raw = best?.let { it * Builtins.FiveRepShare } ?: exercise.startingWeight(unit)
         val setup = _gym.value.plates
         return withContext(env.work) {
             if (PlateMath.applies(unit, (equipment ?: exercise.defaultEquipment) == "barbell")) QalaCore.roundWeight(raw, setup.defaultBar, setup.plates) else Math.round(raw * 2) / 2.0
@@ -800,10 +811,8 @@ class WorkoutStore(
 
     /** The warm-up of [exercises] for today: today's check-in soreness and recovery, and the lifter's warm-up settings. */
     private suspend fun planWarmupFor(exercises: List<WarmupExercise>, unit: WeightUnit, zeroGear: Boolean = false): WarmupPlan {
-        val nowMs = env.clock.nowMs()
-        val today = IsoTime.localDateKey(nowMs, IsoTime.offsetMinAt(env.clock.zone, nowMs))
-        val checkIn = checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
-        val soreness = checkIn?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
+        val checkIn = todaysCheckIn()
+        val soreness = checkIn.soreness()
         val gym = if (zeroGear) {
             val base = _gym.value
             base.copy(
@@ -819,7 +828,6 @@ class WorkoutStore(
     companion object {
         /** A stored workout older than this is a forgotten one, not a half-finished one. */
         const val DraftHours = 16
-
 
         /** A warm-up measured at more than this was a break, not a warm-up. */
         const val WarmupLongestSec = 90 * 60

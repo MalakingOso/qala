@@ -1,6 +1,5 @@
 package com.qala.app.plan
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
 import com.qala.app.settings.WeekdayLabels
 import com.qala.app.settings.WeekdayNames
@@ -62,8 +61,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-private val BodyStyle = QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp)
-
 /**
  * The plan picker, pushed over Plan: a card for each built-in plan, then, for the one tapped, the starting weights it needs
  * and a Start button. Start writes on the container's scope (see [AppContainer.planStarter]), so going back mid-write cannot
@@ -83,10 +80,11 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
     val picked = Builtins.byId(pickedId)
     val pickedTrack = pickedRunTrackName?.let { runCatching { RunPlanTrack.valueOf(it) }.getOrNull() }
     val inDetail = picked != null || pickedTrack != null
-    BackHandler(enabled = inDetail) {
+    fun backToList() {
         pickedId = null
         pickedRunTrackName = null
     }
+    BackHandler(enabled = inDetail) { backToList() }
 
     // A plan's own page starts at its top, wherever the list was.
     LaunchedEffect(pickedId, pickedRunTrackName) { if (inDetail) scroll.scrollTo(0) }
@@ -102,14 +100,7 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
         head = {
             ScreenHead(
                 title,
-                onBack = {
-                    if (inDetail) {
-                        pickedId = null
-                        pickedRunTrackName = null
-                    } else {
-                        onBack()
-                    }
-                },
+                onBack = { if (inDetail) backToList() else onBack() },
             )
         },
     ) {
@@ -129,7 +120,9 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
                 }
                 if (!runningTab) {
                     QalaText("A plan starts at week 1. What you have logged stays in History.", Modifier.padding(bottom = 12.dp), QalaType.hint, Qala.colors.fgMuted)
-                    for (plan in Builtins.all) PlanCard(plan, current = active?.id == plan.id, onClick = { pickedId = plan.id })
+                    for (plan in Builtins.all) {
+                        PlanCard(plan.name, "${plan.daysPerWeek} days a week · ${plan.audience}", plan.blurb, current = active?.id == plan.id, onClick = { pickedId = plan.id })
+                    }
                 } else {
                     RunPlanCatalogStep(
                         active = activeRun,
@@ -144,21 +137,21 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
     }
 }
 
-/** A sheet card (the Beamer surface of [com.qala.design.SheetCard]) that is one tap target; the plan in use has the accent border. */
+/** A plan to choose: a sheet card (the Beamer surface of [com.qala.design.SheetCard]) that is one tap target; the plan in use has the accent border. */
 @Composable
-private fun PlanCard(plan: BuiltinPlan, current: Boolean, onClick: () -> Unit) {
+internal fun PlanCard(name: String, detail: String, blurb: String, current: Boolean, onClick: () -> Unit) {
     val c = Qala.colors
     Column(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
             .beamerSurface(c.bgSurface, if (current) c.accent else c.border, QalaTokens.radiusLg, c.shadowCard)
-            .clickable(role = Role.Button, onClickLabel = "Choose ${plan.name}", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = "Choose $name", onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .padding(QalaTokens.borderWidth + 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            QalaText(plan.name, Modifier.weight(1f), QalaType.cardTitle, c.fg)
+            QalaText(name, Modifier.weight(1f), QalaType.cardTitle, c.fg)
             if (current) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     QalaIcon(QalaIcons.Check, null, size = 14.dp, tint = c.accent)
@@ -166,8 +159,8 @@ private fun PlanCard(plan: BuiltinPlan, current: Boolean, onClick: () -> Unit) {
                 }
             }
         }
-        QalaText("${plan.daysPerWeek} days a week · ${plan.audience}", Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
-        QalaText(plan.blurb, Modifier.padding(top = 10.dp), BodyStyle, c.fgSecondary)
+        QalaText(detail, Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
+        QalaText(blurb, Modifier.padding(top = 10.dp), BodyStyle, c.fgSecondary)
     }
 }
 

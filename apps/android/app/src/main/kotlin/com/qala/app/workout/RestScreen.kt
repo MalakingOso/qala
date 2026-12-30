@@ -17,16 +17,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,12 +48,12 @@ import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
 import com.qala.design.Stepper
 import com.qala.design.Wash
 import com.qala.design.WashCard
+import com.qala.design.fadeEdges
 
 /**
  * Rest (DESIGN 7.6, DECISIONS U18): the countdown is the screen. A ticking figure in the hero numeral face, the rest it
@@ -71,8 +75,7 @@ import com.qala.design.WashCard
 fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> Unit) {
     val container = LocalAppContainer.current
     val store = container.workout
-    val all by store.state.collectAsState()
-    val state = all
+    val state = store.state.collectAsState().value
     val rest = state?.rest
     // No rest to show (the workout was finished, or the rest ended): back to the workout. After a killed process the stored
     // draft has to be taken up first, or the empty state of a cold start would send a tapped notification straight back.
@@ -81,12 +84,11 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
     if (state == null || rest == null) return
 
     KeepScreenOn()
-    val c = Qala.colors
-    val now by rememberNow(container.env.clock, rest.startedAtMs)
+    // Read only in [RestCountdown] and for the moment it reaches zero, so a tick recomposes the figure and its bar and not the whole screen.
+    val now = rememberNow(container.env.clock, rest.startedAtMs)
     val timer = rest.timer
-    val remaining = timer.remainingSec(now)
     // Zero: the rest is over and so is this screen. Also what runs when the app comes back to Rest after the zero went by while it was away.
-    val up = timer.isUp(now)
+    val up by remember(timer) { derivedStateOf { timer.isUp(now.value) } }
     // The next set opens, also if the lifter had looked at another lift and come back here.
     LaunchedEffect(up) {
         if (up) {
@@ -99,7 +101,6 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
     val from = state.restLogged()
     val next = state.restNext()
     val plates = next?.let { restPlatesView(gym.rest.showPlates, rest, it) }
-    val ready = { store.endRest() }            // the workout is already on the next set; ending the rest keeps what was taken and drops its alarm, and with no rest left this screen goes back
 
     Column(Modifier.fillMaxSize()) {
         WashHead(
@@ -125,76 +126,27 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
                 },
                 fill = store.railFill(state.startedAtMs),
             )
+            val scroll = rememberScrollState()
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
+                    .fadeEdges(scroll)
+                    .verticalScroll(scroll)
                     .padding(end = 16.dp, top = 12.dp, bottom = 16.dp),
             ) {
                 if (from != null) {
-                    val logged = (if (from.weight != null) "${formatWeight(from.weight)} ${unitLabel(from.unit)} × " else if (from.warmup) "Bar × " else "") + formatWeight(from.reps) + (from.rpe?.let { " @ ${formatWeight(it)}" } ?: "")
+                    val reps = formatWeight(from.reps) + rpeSuffix(from.rpe)
+                    val logged = if (from.weight == null && from.warmup) "Bar × $reps" else weightTimesReps(from.weight, from.unit, reps)
                     QalaText(logged, style = Wash.Body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = Wash.Text2)
                 }
-                QalaText(
-                    formatClock(remaining),
-                    Modifier
-                        .padding(top = 2.dp)
-                        .semantics { contentDescription = "${remaining / 60} minutes ${remaining % 60} seconds left" },
-                    QalaType.ticking.copy(fontSize = 104.sp, lineHeight = 96.sp, shadow = Wash.TextShadow),
-                    Wash.Text,
-                    maxLines = 1,
-                )
-                QalaText("of ${formatClock(timer.budgetSec)}", Modifier.padding(top = 6.dp), Wash.Kicker, Wash.Text2)
-                Box(
-                    Modifier
-                        .padding(top = 10.dp)
-                        .fillMaxWidth()
-                        .height(12.dp)
-                        .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
-                        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(remaining.toFloat(), 0f..timer.budgetSec.toFloat().coerceAtLeast(1f)) },
-                ) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(timer.fraction(now)).background(Wash.Ember, RoundedCornerShape(6.dp)))
-                }
+                RestCountdown(timer, now)
 
-                // A warm-up rest has no weight to change here: its next set is the first work set, not the warm-up step after it.
-                val weightEditable = next?.weight != null && rest.ramp == null
                 if (next != null) {
                     // A superset says which round just ended: the rest after it is the plan's own timer.
                     from?.round?.let { (round, rounds) -> QalaText("Round $round of $rounds done", Modifier.padding(top = 16.dp), Wash.Kicker, Wash.Ember, maxLines = 1) }
-                    WashCard(Modifier.padding(top = if (from?.round != null) 6.dp else 16.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            GroupLabel(if (next.newExercise) "Next · ${next.exerciseName}" else "Next · set ${next.setNumber}", Modifier.weight(1f, fill = false))
-                            QalaText(
-                                (if (next.weight != null && !weightEditable) "${formatWeight(next.weight)} ${unitLabel(next.unit)} × " else "") + next.reps,
-                                Modifier.padding(start = 8.dp),
-                                QalaType.figure.copy(fontSize = 22.sp, lineHeight = 28.sp),
-                                c.fg,
-                                maxLines = 1,
-                            )
-                        }
-                        if (next.newExercise) QalaText("Set ${next.setNumber} of ${next.setCount}", Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
-                        // The weight can be changed here as on Workout: the set after it follows, and so do the plates below.
-                        if (weightEditable) {
-                            Stepper(
-                                label = "Weight",
-                                value = formatWeight(next.weight),
-                                onStep = store::stepRestWeight,
-                                decreaseDescription = "Less weight",
-                                increaseDescription = "More weight",
-                                modifier = Modifier.padding(top = 6.dp),
-                                unit = unitLabel(next.unit),
-                                canDecrease = next.weight > 0,
-                                inlineLabel = "Weight",
-                            )
-                        }
-                        if (plates?.perSide != null) PerSide(plates.perSide, gym.plates.plates)
-                        // A weight the plates cannot make says what they do make, as the set rows do ("loads 205").
-                        plates?.loadsNote?.let {
-                            QalaText(it, Modifier.fillMaxWidth().padding(top = 6.dp), QalaType.hint, c.fgMuted, TextAlign.Center)
-                        }
-                        plates?.changeLine?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
-                    }
+                    // A warm-up rest has no weight to change here: its next set is the first work set, not the warm-up step after it.
+                    NextSetCard(next, plates, gym.plates.plates, weightEditable = rest.ramp == null, onStep = store::stepRestWeight, modifier = Modifier.padding(top = if (from?.round != null) 6.dp else 16.dp))
                 } else {
                     QalaText("That was the last set.", Modifier.padding(top = 16.dp), Wash.Body, Wash.Text2)
                 }
@@ -206,9 +158,75 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
         FlowBottomBar(onWash = true) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryButton("+30 s", { store.addRest(30) }, Modifier.weight(0.45f))
-                PrimaryButton("Ready early", ready, Modifier.weight(1f), large = true)
+                // The workout is already on the next set; ending the rest keeps what was taken and drops its alarm, and with no rest left this screen goes back.
+                PrimaryButton("Ready early", store::endRest, Modifier.weight(1f), large = true)
             }
         }
+    }
+}
+
+/** The ticking figure, the rest it is counting off and the bar that runs down: the part of the screen that changes every second. */
+@Composable
+private fun RestCountdown(timer: RestTimer, now: State<Long>) {
+    val remaining = timer.remainingSec(now.value)
+    QalaText(
+        formatClock(remaining),
+        Modifier
+            .padding(top = 2.dp)
+            .semantics { contentDescription = "${remaining / 60} minutes ${remaining % 60} seconds left" },
+        QalaType.ticking.copy(fontSize = 104.sp, lineHeight = 96.sp, shadow = Wash.TextShadow),
+        Wash.Text,
+        maxLines = 1,
+    )
+    QalaText("of ${formatClock(timer.budgetSec)}", Modifier.padding(top = 6.dp), Wash.Kicker, Wash.Text2)
+    Box(
+        Modifier
+            .padding(top = 10.dp)
+            .fillMaxWidth()
+            .height(12.dp)
+            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(remaining.toFloat(), 0f..timer.budgetSec.toFloat().coerceAtLeast(1f)) },
+    ) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(timer.fraction(now.value)).background(Wash.Ember, RoundedCornerShape(6.dp)))
+    }
+}
+
+/** The set the rest is for: its reps, its weight (on a stepper when [weightEditable]) and its plates. */
+@Composable
+private fun NextSetCard(next: RestNext, plates: RestPlatesView?, inventory: List<PlateEntry>, weightEditable: Boolean, onStep: (Int) -> Unit, modifier: Modifier) {
+    val c = Qala.colors
+    WashCard(modifier) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            GroupLabel(if (next.newExercise) "Next · ${next.exerciseName}" else "Next · set ${next.setNumber}", Modifier.weight(1f, fill = false))
+            QalaText(
+                if (weightEditable) next.reps else weightTimesReps(next.weight, next.unit, next.reps),
+                Modifier.padding(start = 8.dp),
+                QalaType.figure.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                c.fg,
+                maxLines = 1,
+            )
+        }
+        if (next.newExercise) QalaText("Set ${next.setNumber} of ${next.setCount}", Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
+        // The weight can be changed here as on Workout: the set after it follows, and so do the plates below.
+        if (weightEditable && next.weight != null) {
+            Stepper(
+                label = "Weight",
+                value = formatWeight(next.weight),
+                onStep = onStep,
+                decreaseDescription = "Less weight",
+                increaseDescription = "More weight",
+                modifier = Modifier.padding(top = 6.dp),
+                unit = unitLabel(next.unit),
+                canDecrease = next.weight > 0,
+                inlineLabel = "Weight",
+            )
+        }
+        if (plates?.perSide != null) PerSide(plates.perSide, inventory)
+        // A weight the plates cannot make says what they do make, as the set rows do ("loads 205").
+        plates?.loadsNote?.let {
+            QalaText(it, Modifier.fillMaxWidth().padding(top = 6.dp), QalaType.hint, c.fgMuted, TextAlign.Center)
+        }
+        plates?.changeLine?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
     }
 }
 
@@ -284,7 +302,7 @@ private fun Ledger(rest: RestState, modifier: Modifier) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             QalaText("Rest", style = QalaType.bodyStrong, color = c.fg)
-            QalaText(formatClock(rest.seconds), style = QalaType.log.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = c.fg)
+            QalaText(formatClock(rest.seconds), style = QalaType.log.copy(fontWeight = FontWeight.Medium), color = c.fg)
         }
     }
 }

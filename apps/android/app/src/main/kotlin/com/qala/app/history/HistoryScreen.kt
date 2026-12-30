@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,8 +46,8 @@ private object LastHistory {
  * History: every session from Room, newest first, grouped by week. Lift rows show the volume and
  * minutes the session recorded; marked-done sessions, which have no sets, say so instead of
  * reading as empty workouts. Reached from Today's History button, as on the web, and laid on the cream sheet under a wash head (S51).
+ * A row opens its session: a run through [onRun], a lift through [onLift].
  */
-/** A row opens its session: a run through [onRun], a lift through [onLift]. */
 @Composable
 fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Unit = {}, onLift: (String) -> Unit = {}) {
     val c = Qala.colors
@@ -59,7 +60,7 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Un
     val active by container.programs.active.collectAsState(initial = null)
     val picked by container.settings.activeProgram.collectAsState(initial = ActiveProgram())
     val exerciseData by container.settings.exerciseData.collectAsState(initial = JsonObject(emptyMap()))
-    val dayIndexes = lifts.mapNotNull { it.session.programDayIndex }.distinct()
+    val dayIndexes = remember(lifts) { lifts.mapNotNull { it.session.programDayIndex }.distinct() }
     val dayNames by produceState(LastHistory.dayNames, active, dayIndexes, snapshot.unit, exerciseData) {
         value = withContext(Dispatchers.Default) {
             val program = active ?: return@withContext emptyMap()
@@ -67,7 +68,7 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Un
             dayIndexes.mapNotNull { day -> QalaCore.dayName(evaluated.program, day)?.let { day to it } }.toMap()
         }.also { LastHistory.dayNames = it }
     }
-    val weeks = historyWeeks(lifts, runs, dayNames, snapshot.unit, picked.sinceMs)
+    val weeks = remember(lifts, runs, dayNames, snapshot.unit, picked.sinceMs) { historyWeeks(lifts, runs, dayNames, snapshot.unit, picked.sinceMs) }
 
     SheetPage(scroll, head = { ScreenHead("History", onBack = onBack) }) {
         if (weeks.isEmpty()) {

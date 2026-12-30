@@ -107,15 +107,18 @@ class RunRecording(
     val muted = MutableStateFlow(false)
 
     private sealed interface Cmd {
+        /** Completed when the command is through, for the commands a caller waits on. */
+        val done: CompletableDeferred<Unit>? get() = null
+
         class Start(
             val title: String,
             val opts: RunOpts?,
             val indoor: Boolean,
             val isPlanRun: Boolean,
             val isWalkRun: Boolean,
-            val done: CompletableDeferred<Unit>,
+            override val done: CompletableDeferred<Unit>,
         ) : Cmd
-        class Attach(val done: CompletableDeferred<Unit>) : Cmd
+        class Attach(override val done: CompletableDeferred<Unit>) : Cmd
         class Fix(val fix: RawFix) : Cmd
         class Tick(val tMs: Long) : Cmd
         data object Advance : Cmd
@@ -123,8 +126,8 @@ class RunRecording(
         data object Resume : Cmd
         data object Finish : Cmd
         data object FinishPain : Cmd
-        class Save(val srpe: Double?, val overrideDistanceM: Double?, val outcome: RunPlanOutcome?, val done: CompletableDeferred<Unit>) : Cmd
-        class Discard(val done: CompletableDeferred<Unit>) : Cmd
+        class Save(val srpe: Double?, val overrideDistanceM: Double?, val outcome: RunPlanOutcome?, override val done: CompletableDeferred<Unit>) : Cmd
+        class Discard(override val done: CompletableDeferred<Unit>) : Cmd
     }
 
     private val commands = Channel<Cmd>(Channel.UNLIMITED)
@@ -150,10 +153,7 @@ class RunRecording(
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "run command ${cmd::class.simpleName} failed", e)
-                    if (cmd is Cmd.Start) cmd.done.completeExceptionally(e)
-                    if (cmd is Cmd.Attach) cmd.done.completeExceptionally(e)
-                    if (cmd is Cmd.Save) cmd.done.completeExceptionally(e)
-                    if (cmd is Cmd.Discard) cmd.done.completeExceptionally(e)
+                    cmd.done?.completeExceptionally(e)
                 }
             }
         }

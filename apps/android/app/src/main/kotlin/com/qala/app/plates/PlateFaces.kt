@@ -1,12 +1,16 @@
 package com.qala.app.plates
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.qala.app.workout.PlateHint
 import com.qala.app.workout.PlateMath
@@ -57,4 +61,25 @@ fun rememberPlateHint(weight: Double?, setup: PlateSettings, enabled: Boolean): 
         value = if (!enabled || weight == null) null else withContext(Dispatchers.Default) { PlateMath.hint(weight, setup) }
     }
     return hint
+}
+
+/** One plate face at inventory-row size, whatever its weight, in the colour [inventory] gives it. */
+@Composable
+fun PlateFace(weight: Double, inventory: List<PlateEntry>, height: Float = FaceChipDp) {
+    val sprite = plateSprite("face", weight, inventory)
+    val bitmaps by rememberSprites(listOfNotNull(sprite?.file))
+    val bitmap = sprite?.let { bitmaps[it.file] }
+    if (sprite != null && bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            modifier = Modifier.size(width = (height * sprite.w / sprite.h).dp, height = height.dp),
+            contentScale = ContentScale.FillBounds,
+        )
+    } else if (sprite != null) {
+        // Hold the face's own width while it decodes, so the row does not jump when the image arrives.
+        Spacer(Modifier.size(width = (height * sprite.w / sprite.h).dp, height = height.dp))
+    } else {
+        Spacer(Modifier.size(height.dp))
+    }
 }

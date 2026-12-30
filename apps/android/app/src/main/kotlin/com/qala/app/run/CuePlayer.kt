@@ -16,8 +16,6 @@ import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-private const val MileM = 1609.344
-
 /**
  * What a run says for [event], or null for the events that stay quiet (a step ending, which the next step's start covers). Speech
  * only, one short line each: distance and time marks give the distance, the moving time and the average pace; a step start gives
@@ -45,20 +43,12 @@ private fun marker(distM: Double, movingSec: Double, avgPaceSecPerM: Double?, un
 
 private fun stepStart(step: RunExpandedStep, unit: WeightUnit): String {
     val conversational = step.intensity == RunStepIntensity.Conversational
-    val kind = when (step.kind) {
-        RunStepKind.Warmup -> "Warm-up"
-        RunStepKind.Work -> if (conversational) "Run" else "Work"
-        RunStepKind.Walk -> "Walk"
-        RunStepKind.Recover -> "Recover"
-        RunStepKind.Cooldown -> "Cool-down"
-    }
     val amount = step.seconds?.let { spokenDuration(it) } ?: step.distanceM?.let { spokenDistanceAmount(it, unit) }
     val target = step.targetMps?.takeIf { it > 0 }?.let { ", target pace ${spokenDuration(unitM(unit) / it)} per ${unitWord(unit)}" }
         ?: if (conversational && step.kind == RunStepKind.Work) ", conversational pace" else ""
-    return "$kind${amount?.let { ", $it" }.orEmpty()}$target."
+    return "${stepLabel(step.kind, step.intensity)}${amount?.let { ", $it" }.orEmpty()}$target."
 }
 
-private fun unitM(unit: WeightUnit) = if (unit == WeightUnit.Kg) 1000.0 else MileM
 private fun unitWord(unit: WeightUnit) = if (unit == WeightUnit.Kg) "kilometre" else "mile"
 
 private fun number(v: Double): String {

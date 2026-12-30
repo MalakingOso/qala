@@ -7,10 +7,6 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlinx.serialization.builtins.serializer
 import uniffi.qala_ffi.QalaException
 import uniffi.qala_ffi.hlcCompare
@@ -38,10 +34,11 @@ object QalaCore {
         return envelope.result
     }
 
-    /** Encodes [request] under `"v": 1` next to its own fields. */
+    /** Encodes [request], always a JSON object, with `"v": 1` ahead of its own fields. Straight to text: a request can hold the whole history. */
     internal fun <T> request(serializer: KSerializer<T>, request: T): String {
-        val body = QalaJson.encodeToJsonElement(serializer, request) as JsonObject
-        return JsonObject(body + ("v" to JsonPrimitive(API_VERSION))).toString()
+        val body = QalaJson.encodeToString(serializer, request)
+        val fields = body.substring(1)
+        return if (fields == "}") """{"v":$API_VERSION}""" else """{"v":$API_VERSION,$fields"""
     }
 
     internal fun <Req, Res> call(
@@ -91,7 +88,4 @@ object QalaCore {
             ClockedField.serializer(JsonElement.serializer()),
             MergeRequest(local, remote), ::hlcMergeField,
         )
-
-    /** An empty request body with only the version, for calls that take no fields. */
-    internal fun versionOnly(): String = buildJsonObject { put("v", API_VERSION) }.toString()
 }

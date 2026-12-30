@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +40,7 @@ import com.qala.design.QalaTextField
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.Stepper
+import com.qala.design.fadeEdges
 import kotlinx.coroutines.launch
 
 /** How many matches the list shows at once; the search narrows it. */
@@ -62,8 +64,7 @@ fun AddExerciseSheet(open: Boolean, onClose: () -> Unit, onAdded: () -> Unit) {
 
     val all = catalog?.exercises.orEmpty()
     val picked = all.firstOrNull { it.id == pickedId }
-    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    val matches = all.filter { ex -> words.all { it in ex.name.lowercase() } }.sortedBy { it.name }
+    val matches = remember(catalog, query) { all.matching(query).sortedBy { it.name } }
 
     QalaSheet(
         open = open,
@@ -97,13 +98,20 @@ fun AddExerciseSheet(open: Boolean, onClose: () -> Unit, onAdded: () -> Unit) {
     }
 }
 
+/** The exercises whose name has every word of [query]. */
+internal fun List<CatalogExercise>.matching(query: String): List<CatalogExercise> {
+    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    return filter { ex -> words.all { it in ex.name.lowercase() } }
+}
+
 /** The search box over a list of [matches] (the first [MaxShown]), the picked one marked: what Add exercise and Swap share. */
 @Composable
 internal fun ExercisePicker(catalog: ExerciseCatalog?, matches: List<CatalogExercise>, query: String, onQuery: (String) -> Unit, pickedId: String?, onPick: (CatalogExercise) -> Unit) {
     val c = Qala.colors
     QalaTextField(query, onQuery, "Search the exercises", "Search exercises", Modifier.fillMaxWidth())
+    val scroll = rememberScrollState()
     Column(
-        Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+        Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = 200.dp).fadeEdges(scroll).verticalScroll(scroll),
     ) {
         if (catalog == null) QalaText("Loading the exercises.", style = QalaType.hint, color = c.fgMuted)
         else if (matches.isEmpty()) QalaText("No exercise matches \"${query.trim()}\".", style = QalaType.hint, color = c.fgMuted)
@@ -113,7 +121,7 @@ internal fun ExercisePicker(catalog: ExerciseCatalog?, matches: List<CatalogExer
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
-                    .background(if (on) c.bgActive else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(QalaTokens.radiusMd))
+                    .background(if (on) c.bgActive else Color.Transparent, RoundedCornerShape(QalaTokens.radiusMd))
                     .clickable(role = Role.RadioButton, onClickLabel = "Pick ${ex.name}") { onPick(ex) }
                     .semantics { selected = on }
                     .padding(horizontal = 8.dp),

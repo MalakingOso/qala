@@ -1,5 +1,7 @@
 package com.qala.app.today
 
+import com.qala.data.model.RunPlanDay
+import com.qala.data.model.RunZone
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
 import java.time.Instant
@@ -87,8 +89,26 @@ fun unitName(unit: WeightUnit): String = if (unit == WeightUnit.Lb) "lb" else "k
 fun distanceUnit(unit: WeightUnit): String = if (unit == WeightUnit.Lb) "mi" else "km"
 
 /** Meters in the user's distance unit, to one decimal: "4.0". */
-fun distanceIn(unit: WeightUnit, meters: Double): String =
-    oneDecimal(meters / if (unit == WeightUnit.Lb) 1609.344 else 1000.0)
+fun distanceIn(unit: WeightUnit, meters: Double): String = oneDecimal(meters / unitMeters(unit))
+
+/** The meters in one of the user's distance unit. */
+fun unitMeters(unit: WeightUnit): Double = if (unit == WeightUnit.Lb) 1609.344 else 1000.0
+
+/** The minutes of a run planned by time (a walk-run); null for one planned by distance. */
+fun timedMinutes(run: RunPlanDay): Int? = run.targetSec?.takeIf { run.isWalkRun }?.let { (it / 60).coerceAtLeast(1) }
+
+/** How big a planned run is: "25 min" for a walk-run, "4.0 mi" for any other. */
+fun runSize(unit: WeightUnit, run: RunPlanDay): String =
+    timedMinutes(run)?.let { "$it min" } ?: "${distanceIn(unit, run.distanceM)} ${distanceUnit(unit)}"
+
+/** The effort a planned run asks for, in words. The plan holds a zone and a distance, not a pace. */
+fun effortText(zone: RunZone): String = when (zone) {
+    RunZone.Easy -> "Conversational pace"
+    RunZone.Steady -> "Even pace"
+    RunZone.Hard -> "Hard effort"
+}
+
+internal fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
 /** The short word for why a day is off ("sick"), as the web writes it on a struck day. */
 fun reasonWord(reason: SkipReason): String = when (reason) {

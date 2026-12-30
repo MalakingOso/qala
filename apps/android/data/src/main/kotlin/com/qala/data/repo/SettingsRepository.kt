@@ -25,6 +25,7 @@ import com.qala.data.model.WeightUnit
 import com.qala.data.model.toRunPlanDay
 import com.qala.data.sync.RecordType
 import com.qala.data.sync.RecordWriter
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -91,59 +92,39 @@ class SettingsRepository(
         .map { rows -> rows.associate { it.id.removePrefix("settings-") to leaves(it) } }
         .flowOn(Dispatchers.Default)
 
-    /** The settings the Rust core reads; leaves never written take the core's defaults. */
-    val settings: Flow<SettingsRecord> = groups
-        .map { g -> g[SettingsGroups.TRAINING]?.let { QalaJson.decodeFromJsonElement(SettingsRecord.serializer(), it) } ?: SettingsRecord() }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    /** One typed value read from the groups, emitted when it changes. */
+    private fun <T> value(read: (Map<String, JsonObject>) -> T): Flow<T> = groups.map { read(it) }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    val runPlan: Flow<RunPlan> = groups
-        .map { g ->
-            val days = g[SettingsGroups.RUN_PLAN]?.get("days")
-            if (days == null || days is JsonNull) RunPlan() else RunPlan(QalaJson.decodeFromJsonElement(ListSerializer(RunPlanDay.serializer()), days))
-        }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    /** The settings the Rust core reads; leaves never written take the core's defaults. */
+    val settings: Flow<SettingsRecord> = value { g ->
+        g[SettingsGroups.TRAINING]?.let { QalaJson.decodeFromJsonElement(SettingsRecord.serializer(), it) } ?: SettingsRecord()
+    }
+
+    val runPlan: Flow<RunPlan> = value { g ->
+        val days = g[SettingsGroups.RUN_PLAN]?.get("days")
+        if (days == null || days is JsonNull) RunPlan() else RunPlan(QalaJson.decodeFromJsonElement(ListSerializer(RunPlanDay.serializer()), days))
+    }
 
     /** The structured multi-week run plan (Track 1 walk-run or Track 2 10K/Marathon), null when none is active. */
-    val activeRunPlan: Flow<StructuredRunPlan?> = groups
-        .map { g ->
-            val raw = g[SettingsGroups.RUN_PLAN]?.get("active")
-            if (raw == null || raw is JsonNull) null
-            else try { QalaJson.decodeFromJsonElement(StructuredRunPlan.serializer(), raw) } catch (_: IllegalArgumentException) { null }
-        }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    val activeRunPlan: Flow<StructuredRunPlan?> = value { g ->
+        val raw = g[SettingsGroups.RUN_PLAN]?.get("active")
+        if (raw == null || raw is JsonNull) null
+        else try { QalaJson.decodeFromJsonElement(StructuredRunPlan.serializer(), raw) } catch (_: IllegalArgumentException) { null }
+    }
 
     /** Recorded pass/repeat/pain-exit outcomes keyed by run id. */
-    val runPlanOutcomes: Flow<Map<String, RunPlanOutcome>> = groups
-        .map { g ->
-            val raw = g[SettingsGroups.RUN_PLAN]?.get("outcomes")
-            if (raw == null || raw is JsonNull) emptyMap()
-            else try { QalaJson.decodeFromJsonElement(MapSerializer(String.serializer(), RunPlanOutcome.serializer()), raw) } catch (_: IllegalArgumentException) { emptyMap() }
-        }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    val runPlanOutcomes: Flow<Map<String, RunPlanOutcome>> = value { g -> outcomes(g[SettingsGroups.RUN_PLAN]) }
 
     /** Bars, plates, equipment, warm-up and rest settings; every leaf never written takes its default. */
-    val gym: Flow<GymSettings> = groups
-        .map { g -> GymSettings.from(g) }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    val gym: Flow<GymSettings> = value { GymSettings.from(it) }
 
     /** LS++ `exerciseData` (1RMs per exercise), an empty object until set. */
-    val exerciseData: Flow<JsonObject> = groups
-        .map { g -> (g[SettingsGroups.LSPP]?.get("exerciseData") as? JsonObject) ?: JsonObject(emptyMap()) }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    val exerciseData: Flow<JsonObject> = value { g -> (g[SettingsGroups.LSPP]?.get("exerciseData") as? JsonObject) ?: JsonObject(emptyMap()) }
 
-    val activeProgram: Flow<ActiveProgram> = groups
-        .map { g ->
-            val leaves = g[SettingsGroups.PROGRAM]
-            ActiveProgram((leaves?.get("activeId") as? JsonPrimitive)?.contentOrNull, (leaves?.get("since") as? JsonPrimitive)?.longOrNull)
-        }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
+    val activeProgram: Flow<ActiveProgram> = value { g ->
+        val leaves = g[SettingsGroups.PROGRAM]
+        ActiveProgram((leaves?.get("activeId") as? JsonPrimitive)?.contentOrNull, (leaves?.get("since") as? JsonPrimitive)?.longOrNull)
+    }
 
     suspend fun setUnit(unit: WeightUnit) =
         leaf(SettingsGroups.TRAINING, "unit", QalaJson.encodeToJsonElement(WeightUnit.serializer(), unit))
@@ -199,18 +180,11 @@ class SettingsRepository(
     suspend fun recordRunPlanOutcome(runId: String, outcome: RunPlanOutcome) = writes.withLock {
         withContext(env.work) {
             val row = db.settingsDao().row(SettingsGroups.id(SettingsGroups.RUN_PLAN))
-            val existing = row?.let { leaves(it)["outcomes"] }
-                ?.takeUnless { it is JsonNull }
-                ?.let {
-                    try { QalaJson.decodeFromJsonElement(MapSerializer(String.serializer(), RunPlanOutcome.serializer()), it) }
-                    catch (_: IllegalArgumentException) { emptyMap() }
-                }
-                .orEmpty()
-            val updated = existing + (runId to outcome)
+            val updated = outcomes(row?.let(::leaves)) + (runId to outcome)
             writer.put(
                 RecordType.SETTINGS,
                 SettingsGroups.id(SettingsGroups.RUN_PLAN),
-                mapOf("outcomes" to QalaJson.encodeToJsonElement(MapSerializer(String.serializer(), RunPlanOutcome.serializer()), updated)),
+                mapOf("outcomes" to QalaJson.encodeToJsonElement(Outcomes, updated)),
             )
         }
     }
@@ -268,7 +242,6 @@ class SettingsRepository(
 
     suspend fun setShowPlates(on: Boolean) = leaf(SettingsGroups.REST, "showPlates", JsonPrimitive(on))
 
-
     suspend fun setRestAlert(alert: RestAlert) = leaf(SettingsGroups.REST, "alert", JsonPrimitive(alert.wire))
 
     suspend fun setRestWarning(seconds: Int) {
@@ -313,6 +286,21 @@ class SettingsRepository(
         }
     }
 
-    private fun leaves(row: SettingsEntity): JsonObject =
-        (QalaJson.parseToJsonElement(row.valuesJson) as JsonObject)
+    /** The last text parsed for each row: every typed flow above reads all the groups, so one write would parse each row eight times. */
+    private val parsed = ConcurrentHashMap<String, Pair<String, JsonObject>>()
+
+    private fun leaves(row: SettingsEntity): JsonObject {
+        parsed[row.id]?.let { (text, leaves) -> if (text == row.valuesJson) return leaves }
+        return (QalaJson.parseToJsonElement(row.valuesJson) as JsonObject).also { parsed[row.id] = row.valuesJson to it }
+    }
+
+    private fun outcomes(runPlanGroup: JsonObject?): Map<String, RunPlanOutcome> {
+        val raw = runPlanGroup?.get("outcomes")
+        if (raw == null || raw is JsonNull) return emptyMap()
+        return try { QalaJson.decodeFromJsonElement(Outcomes, raw) } catch (_: IllegalArgumentException) { emptyMap() }
+    }
+
+    private companion object {
+        val Outcomes = MapSerializer(String.serializer(), RunPlanOutcome.serializer())
+    }
 }

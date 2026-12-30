@@ -13,6 +13,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -32,6 +33,7 @@ import uniffi.qala_ffi.qalaSettingsToLiftoscript as ffiQalaSettingsToLiftoscript
 import uniffi.qala_ffi.reasonOn as ffiReasonOn
 import uniffi.qala_ffi.readinessSummary as ffiReadinessSummary
 import uniffi.qala_ffi.runAllFinishDayScripts as ffiRunAllFinishDayScripts
+import uniffi.qala_ffi.runUpdateScriptForEntry as ffiRunUpdateScriptForEntry
 import uniffi.qala_ffi.shiftsPlan as ffiShiftsPlan
 import uniffi.qala_ffi.weekLoad as ffiWeekLoad
 import uniffi.qala_ffi.weightTrend as ffiWeightTrend
@@ -152,15 +154,11 @@ data class FinishDayResult(
     val exerciseData: JsonObject = JsonObject(emptyMap()),
 )
 
-private fun lspp(build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): String =
+private fun lspp(build: JsonObjectBuilder.() -> Unit): String =
     buildJsonObject {
         put("v", QalaCore.API_VERSION)
         build()
     }.toString()
-
-private fun uids(builder: kotlinx.serialization.json.JsonObjectBuilder, seed: Long) {
-    builder.put("uidSeed", seed)
-}
 
 /** LS++ `ISettings` for a unit pair (`lb`/`kg`, `mi`/`km`), before any 1RMs are added. */
 fun QalaCore.liftoscriptSettings(weightUnit: String, distanceUnit: String): JsonObject {
@@ -179,7 +177,7 @@ fun QalaCore.evaluateProgramText(text: String, name: String, settings: JsonObjec
         put("programText", text)
         put("name", name)
         put("settings", settings)
-        uids(this, uidSeed)
+        put("uidSeed", uidSeed)
     }
     return unwrap(ffiForceEvaluateText(request)).jsonObject
 }
@@ -215,7 +213,39 @@ fun QalaCore.nextEntry(
             put("index", index)
             put("stats", EmptyStats)
             put("settings", settings)
-            uids(this, uidSeed)
+            put("uidSeed", uidSeed)
+        },
+    ),
+).jsonObject
+
+/**
+ * Runs the update script of one exercise after the set at [setIndex] (0-based) of [entry] was completed, and returns
+ * the entry the script left: the same sets when the exercise has no update script or the set is not completed, else
+ * its sets with whatever the script changed (later weights and reps, a changed number of sets). [entry] must carry the
+ * completed set as `isCompleted`, `completedReps` and `completedWeight`. A script error surfaces as
+ * `QalaException.Evaluation`.
+ */
+fun QalaCore.runUpdateScript(
+    program: JsonObject,
+    day: Int,
+    exerciseKey: String,
+    entry: JsonObject,
+    setIndex: Int,
+    settings: JsonObject,
+    otherStates: JsonObject = JsonObject(emptyMap()),
+    uidSeed: Long = 0,
+): JsonObject = unwrap(
+    ffiRunUpdateScriptForEntry(
+        lspp {
+            put("program", program)
+            put("day", day)
+            put("exerciseKey", exerciseKey)
+            put("entry", entry)
+            put("otherStates", otherStates)
+            put("setIndex", setIndex)
+            put("stats", EmptyStats)
+            put("settings", settings)
+            put("uidSeed", uidSeed)
         },
     ),
 ).jsonObject
@@ -236,7 +266,7 @@ fun QalaCore.finishDay(
                 put("entries", JsonArray(entries))
                 put("stats", EmptyStats)
                 put("settings", settings)
-                uids(this, uidSeed)
+                put("uidSeed", uidSeed)
             },
         ),
     ).jsonObject

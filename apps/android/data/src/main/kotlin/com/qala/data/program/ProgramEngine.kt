@@ -6,14 +6,10 @@ import com.qala.data.core.dayCount
 import com.qala.data.core.dayName
 import com.qala.data.core.evaluateProgramText
 import com.qala.data.core.liftoscriptSettings
-import com.qala.data.core.nextEntry
 import com.qala.data.core.loadableFor
-import com.qala.data.core.programDay
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -22,60 +18,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-
-/** An evaluated program with the settings it was evaluated under; both go back into later LS++ calls untouched. */
-class EvaluatedProgram(
-    val program: JsonObject,
-    val settings: JsonObject,
-    /** Days over all weeks of the program: the length of the rotation. */
-    val dayCount: Int,
-) {
-    private val slices = ConcurrentHashMap<Int, JsonObject>()
-
-    /**
-     * [program] with the exercises of [day] alone, which is all a per-day call reads. Every call sends its program across to Rust, and a
-     * block of 72 days is half a megabyte. The weeks and days keep their places, so day numbers read the same.
-     */
-    fun only(day: Int): JsonObject = slices.getOrPut(day) {
-        var number = 0
-        val weeks = program.getValue("weeks").jsonArray.map { week ->
-            val days = week.jsonObject.getValue("days").jsonArray.map { d ->
-                if (++number == day) d else JsonObject(d.jsonObject + ("exercises" to JsonArray(emptyList())))
-            }
-            JsonObject(week.jsonObject + ("days" to JsonArray(days)))
-        }
-        JsonObject(program + ("weeks" to JsonArray(weeks)))
-    }
-
-    /** The days that are the second session of the training day before them ([afternoonDays]). Empty for a one-a-day program. */
-    val afternoons: Set<Int> by lazy { afternoonDays((1..dayCount).map { QalaCore.dayName(program, it).orEmpty() }) }
-
-    /** The days of the program week that holds [day]; the first week for a day the program lacks. */
-    fun weekOf(day: Int): IntRange {
-        var first = 1
-        val weeks = program.getValue("weeks").jsonArray.map { it.jsonObject.getValue("days").jsonArray.size }
-        for (size in weeks) {
-            if (day < first + size) return first until first + size
-            first += size
-        }
-        return 1..(weeks.firstOrNull() ?: 0)
-    }
-}
-
-private val Half = Regex("\\b(AM|PM)\\b")
-
-/** The name both sessions of a two-a-day share: "Legs A PM (deload)" is "Legs A (deload)". */
-fun trainingDayName(session: String): String = session.replace(Half, "").replace(Regex(" {2,}"), " ").trim()
-
-/**
- * The 1-based days that are a two-a-day's second session: a heading with "PM" straight after the same heading with "AM" (S70).
- * "Pull A AM" then "Pull A PM" is one training day with two sessions; [names] holds every day's heading in order.
- */
-fun afternoonDays(names: List<String>): Set<Int> = (2..names.size).filter { day ->
-    val am = names[day - 2]
-    val pm = names[day - 1]
-    Half.find(am)?.value == "AM" && Half.find(pm)?.value == "PM" && am.replace(Half, "") == pm.replace(Half, "")
-}.toSet()
 
 /**
  * The heaviest working set of a day's main lift. [weight] is null for a set with no weight (bodyweight work),
@@ -119,7 +61,11 @@ data class ExerciseOverview(
 /** The day with the sets of its barbell lifts at what the saved plates can load (D33). Rust: off the main thread. */
 fun DayOverview.roundedTo(setup: PlateSettings): DayOverview = copy(
     exercises = exercises.map { ex ->
-        fun round(s: PlannedSet) = s.weight?.let { s.copy(weight = QalaCore.loadableFor(it, s.unit, ex.equipment, setup)) } ?: s
+        // The sets of a lift mostly share one weight, and each new one is a Rust call.
+        val loadable = HashMap<Pair<Double, WeightUnit>, Double>()
+        fun round(s: PlannedSet) = s.weight?.let { w ->
+            s.copy(weight = loadable.getOrPut(w to s.unit) { QalaCore.loadableFor(w, s.unit, ex.equipment, setup) })
+        } ?: s
         ex.copy(sets = ex.sets.map(::round), warmups = ex.warmups.map(::round))
     },
 )
@@ -141,8 +87,8 @@ data class DayExercise(val key: String, val exerciseId: String, val index: Int, 
 
 /**
  * LS++ evaluation for the app: program text in, days and exercises out. Evaluation is the expensive call, so
- * the last few results are kept by (text, unit, 1RMs). Everything here is Rust and JSON work: call it off the
- * main thread. A program text with errors still evaluates; its `errors` stay in [EvaluatedProgram.program].
+ * the last few results are kept by (text, unit, 1RMs), each with the day calls already made on it. Everything
+ * here is Rust and JSON work: call it off the main thread. A program text with errors still evaluates; its `errors` stay in [EvaluatedProgram.program].
  */
 class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 4) {
     private data class Key(val text: String, val name: String, val unit: WeightUnit, val exerciseData: JsonObject)
@@ -162,13 +108,13 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
         synchronized(cache) { cache[key] }?.let { return it }
         val settings = settings(unit, exerciseData)
         val program = QalaCore.evaluateProgramText(text, name, settings, uidSeed)
-        val evaluated = EvaluatedProgram(program, settings, QalaCore.dayCount(program))
+        val evaluated = EvaluatedProgram(program, settings, QalaCore.dayCount(program), uidSeed)
         synchronized(cache) { cache[key] = evaluated }
         return evaluated
     }
 
     /** The exercises a day uses, in order: not marked unused, with a known exercise type. Empty for a missing day. */
-    fun usedExercises(p: EvaluatedProgram, day: Int): List<DayExercise> = exercisesOf(usedViews(p, day))
+    fun usedExercises(p: EvaluatedProgram, day: Int): List<DayExercise> = exercisesOf(p.usedViews(day))
 
     private fun exercisesOf(views: List<JsonObject>): List<DayExercise> =
         views.mapIndexed { index, e ->
@@ -189,16 +135,8 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
         return (sets as? JsonArray)?.isEmpty() == true
     }
 
-    private fun usedViews(p: EvaluatedProgram, day: Int): List<JsonObject> {
-        val view = QalaCore.programDay(p.only(day), day) ?: return emptyList()
-        return view.getValue("exercises").jsonArray
-            .map { it.jsonObject }
-            .filter { it["notused"]?.jsonPrimitive?.booleanOrNull != true && it["exerciseType"].let { t -> t != null && t !is JsonNull } }
-    }
-
     /** The history entry (working sets and warm-ups, weights resolved) a day prescribes for one exercise. */
-    fun entryFor(p: EvaluatedProgram, day: Int, exercise: DayExercise): JsonObject =
-        QalaCore.nextEntry(p.only(day), day, exercise.key, exercise.index, p.settings, uidSeed)
+    fun entryFor(p: EvaluatedProgram, day: Int, exercise: DayExercise): JsonObject = p.entryFor(day, exercise.key, exercise.index)
 
     /**
      * What a day plans, for the week load: per exercise its working-set count and, when the program
@@ -220,7 +158,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
      * for a caller that only wants the names.
      */
     fun dayOverview(p: EvaluatedProgram, day: Int, mainLifts: List<String>, unit: WeightUnit, withSets: Boolean = true): DayOverview? {
-        val views = usedViews(p, day)
+        val views = p.usedViews(day)
         if (views.isEmpty()) return null
         val used = exercisesOf(views)
         val main = mainIndex(used, mainLifts)
@@ -256,7 +194,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
      * an as-many-as-possible set closing the sets is the one shown. Null when the day has no exercise with sets.
      */
     fun liftHero(p: EvaluatedProgram, day: Int, mainLifts: List<String>, programName: String): LiftHero? {
-        val views = usedViews(p, day)
+        val views = p.usedViews(day)
         if (views.isEmpty()) return null
         val used = exercisesOf(views)
         val main = mainIndex(used, mainLifts)

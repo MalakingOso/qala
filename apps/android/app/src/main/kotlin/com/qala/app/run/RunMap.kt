@@ -1,9 +1,5 @@
 package com.qala.app.run
 
-import com.qala.design.LinkButton
-import com.qala.app.settings.SettingsSection
-import com.qala.app.Route
-import com.qala.app.LocalPush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,28 +8,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.qala.app.today.distanceUnit
+import com.qala.app.LocalPush
+import com.qala.app.Route
 import com.qala.app.charts.ChartCard
 import com.qala.app.charts.ChartSurface
+import com.qala.app.settings.SettingsSection
+import com.qala.app.today.distanceUnit
 import com.qala.data.core.RunPoint
 import com.qala.data.core.RunSplit
 import com.qala.data.model.WeightUnit
-import com.qala.design.Qala
+import com.qala.design.LinkButton
 import com.qala.design.QalaText
 import com.qala.design.QalaType
 import com.qala.design.Wash
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.maplibre.compose.camera.CameraFit
 import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.compose.expressions.dsl.Feature
+import org.maplibre.compose.expressions.dsl.case
+import org.maplibre.compose.expressions.dsl.const
+import org.maplibre.compose.expressions.dsl.switch
+import org.maplibre.compose.expressions.value.LineCap
+import org.maplibre.compose.expressions.value.LineJoin
 import org.maplibre.compose.layers.BackgroundLayer
 import org.maplibre.compose.layers.CircleLayer
 import org.maplibre.compose.layers.LineLayer
@@ -43,19 +44,8 @@ import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.sources.GeoJsonData
 import org.maplibre.compose.sources.rememberGeoJsonSource
 import org.maplibre.compose.style.BaseStyle
-import org.maplibre.compose.expressions.dsl.Feature
-import org.maplibre.compose.expressions.dsl.case
-import org.maplibre.compose.expressions.dsl.const
-import org.maplibre.compose.expressions.dsl.switch
-import org.maplibre.compose.expressions.value.LineCap
-import org.maplibre.compose.expressions.value.LineJoin
 import org.maplibre.compose.util.DpPadding
 import org.maplibre.spatialk.geojson.BoundingBox
-import org.maplibre.spatialk.geojson.FeatureCollection
-import org.maplibre.spatialk.geojson.Feature as GeoFeature
-import org.maplibre.spatialk.geojson.Geometry
-import org.maplibre.spatialk.geojson.LineString
-import org.maplibre.spatialk.geojson.Point
 import org.maplibre.spatialk.geojson.Position
 
 /**
@@ -85,11 +75,10 @@ fun RunMap(
     val initial = remember(geometry) {
         CameraPosition(center = geometry?.center ?: Position(latitude = 42.2808, longitude = -83.7430), zoom = 12.0)
     }
-    val g = geometry
     val state = rememberMapState(baseStyle = style, initialCameraPosition = initial) {
         if (!styled) BackgroundLayer(id = "plain", color = const(PlainGround))
-        if (g != null) {
-            val route = rememberGeoJsonSource(GeoJsonData.Features(g.lines))
+        if (geometry != null) {
+            val route = rememberGeoJsonSource(GeoJsonData.Features(geometry.lines))
             LineLayer(
                 id = "route",
                 source = route,
@@ -98,7 +87,7 @@ fun RunMap(
                 cap = const(LineCap.Round),
                 join = const(LineJoin.Round),
             )
-            val marks = rememberGeoJsonSource(GeoJsonData.Features(g.marks))
+            val marks = rememberGeoJsonSource(GeoJsonData.Features(geometry.marks))
             CircleLayer(
                 id = "splits",
                 source = marks,
@@ -112,7 +101,7 @@ fun RunMap(
                 strokeColor = const(PaceRing),
                 strokeWidth = const(2.dp),
             )
-            val starts = rememberGeoJsonSource(GeoJsonData.Features(g.start))
+            val starts = rememberGeoJsonSource(GeoJsonData.Features(geometry.start))
             CircleLayer(
                 id = "start",
                 source = starts,
@@ -121,7 +110,7 @@ fun RunMap(
                 strokeColor = const(PaceRing),
                 strokeWidth = const(2.dp),
             )
-            val ends = rememberGeoJsonSource(GeoJsonData.Features(g.finish))
+            val ends = rememberGeoJsonSource(GeoJsonData.Features(geometry.finish))
             CircleLayer(
                 id = "finish",
                 source = ends,
@@ -165,7 +154,7 @@ fun RunMap(
             "© OpenStreetMap contributors · Protomaps",
             Modifier.padding(top = 6.dp),
             QalaType.hint,
-            Qala.colors.fgMuted,
+            Wash.Text2,          // on the wash, where the sheet's inks are dark on dark
         )
         if (!styled) {
             val push = LocalPush.current
@@ -173,7 +162,7 @@ fun RunMap(
                 if (!archive.exists()) "Map not downloaded. Get it in Settings, Running."
                 else "Outside the downloaded map. See Settings, Running.",
                 onClick = { push(Route.SettingsPage(SettingsSection.Running.name)) },
-                color = Qala.colors.fgSecondary,
+                color = Wash.Text,
             )
         }
     }
@@ -192,88 +181,6 @@ private val PaceSlow = Wash.ChartEmber
 private val PaceRing = Wash.Night
 
 private val MapPad = DpPadding(left = 28.dp, top = 28.dp, right = 28.dp, bottom = 28.dp)
-
-/** Everything the map draws, or null when there is no line (under 2 points). */
-internal data class RouteGeometry(
-    val lines: FeatureCollection<Geometry, JsonObject?>,
-    val marks: FeatureCollection<Geometry, JsonObject?>,
-    val start: FeatureCollection<Geometry, JsonObject?>,
-    val finish: FeatureCollection<Geometry, JsonObject?>,
-    /** minLon, minLat, maxLon, maxLat. */
-    val bounds: DoubleArray,
-    val center: Position,
-    val last: Position,
-)
-
-private fun posOf(p: RunPoint): Position = Position(latitude = p.lat, longitude = p.lon)
-
-/** The line broken at `gap` points, one pace-coloured circle per split, start and finish dots. */
-internal fun routeGeometry(points: List<RunPoint>, splits: List<RunSplit>): RouteGeometry? {
-    if (points.size < 2) return null
-    val segments = mutableListOf<MutableList<Position>>()
-    var current = mutableListOf(posOf(points[0]))
-    segments.add(current)
-    for (p in points.drop(1)) {
-        if (p.gap) {
-            current = mutableListOf()
-            segments.add(current)
-        }
-        current.add(posOf(p))
-    }
-    val lines = segments.filter { it.size >= 2 }
-    if (lines.isEmpty()) return null
-    val avgSecPerM = splits.lastOrNull()?.let { if (it.cumDistM > 0) it.cumSec / it.cumDistM else null }
-    val marks = splits.filter { it.distM > 0 }.mapNotNull { s ->
-        val at = points.firstOrNull { it.distM >= s.cumDistM } ?: return@mapNotNull null
-        val pace = if (s.distM > 0) s.sec / s.distM else null
-        val bucket = if (avgSecPerM != null && pace != null && avgSecPerM > 0) {
-            when {
-                pace < avgSecPerM * 0.97 -> 0
-                pace > avgSecPerM * 1.03 -> 2
-                else -> 1
-            }
-        } else 1
-        GeoFeature<Geometry, JsonObject?>(
-            Point(posOf(at)),
-            buildJsonObject { put("bucket", bucket) },
-        )
-    }
-    var minLon = Double.MAX_VALUE
-    var minLat = Double.MAX_VALUE
-    var maxLon = -Double.MAX_VALUE
-    var maxLat = -Double.MAX_VALUE
-    for (p in points) {
-        if (p.lon < minLon) minLon = p.lon
-        if (p.lat < minLat) minLat = p.lat
-        if (p.lon > maxLon) maxLon = p.lon
-        if (p.lat > maxLat) maxLat = p.lat
-    }
-    // A route shorter than a tile still needs a frame the camera can fit.
-    val pad = 0.002
-    if (maxLon - minLon < pad) {
-        val mid = (minLon + maxLon) / 2
-        minLon = mid - pad / 2
-        maxLon = mid + pad / 2
-    }
-    if (maxLat - minLat < pad) {
-        val mid = (minLat + maxLat) / 2
-        minLat = mid - pad / 2
-        maxLat = mid + pad / 2
-    }
-    return RouteGeometry(
-        lines = FeatureCollection<Geometry, JsonObject?>(lines.map { GeoFeature(LineString(it), buildJsonObject { }) }),
-        marks = FeatureCollection<Geometry, JsonObject?>(marks),
-        start = FeatureCollection<Geometry, JsonObject?>(listOf(GeoFeature(Point(posOf(points.first())), buildJsonObject { }))),
-        finish = FeatureCollection<Geometry, JsonObject?>(listOf(GeoFeature(Point(posOf(points.last())), buildJsonObject { }))),
-        bounds = doubleArrayOf(minLon, minLat, maxLon, maxLat),
-        center = Position(latitude = (minLat + maxLat) / 2, longitude = (minLon + maxLon) / 2),
-        last = posOf(points.last()),
-    )
-}
-
-/** Whether the route's bounds touch the region, so tiles exist under at least part of it. */
-internal fun regionCovers(region: DoubleArray, route: DoubleArray): Boolean =
-    route[0] <= region[2] && route[2] >= region[0] && route[1] <= region[3] && route[3] >= region[1]
 
 private fun routeSummary(points: List<RunPoint>, splits: List<RunSplit>, unit: WeightUnit): String {
     val last = points.lastOrNull() ?: return "No route"

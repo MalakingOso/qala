@@ -82,6 +82,13 @@ fun MapRegionRow(container: AppContainer) {
             region = Region.Missing
         }
     }
+    fun tap() {
+        when (region) {
+            is Region.Present -> if (confirmRemove) remove() else confirmRemove = true
+            is Region.Fetching -> Unit
+            else -> download()
+        }
+    }
     val (summary, action) = when (val r = region) {
         Region.Missing -> "Not downloaded" to "Get"
         is Region.Present -> if (confirmRemove) "Remove this map?" to "Yes" else "${MapSetup.REGION_NAME} · ${sizeText(r.bytes)}" to "Remove"
@@ -90,13 +97,7 @@ fun MapRegionRow(container: AppContainer) {
     }
     GroupRow(
         Modifier
-            .clickable(role = Role.Button, onClickLabel = if (action.isEmpty()) summary else "$action offline map") {
-                when (region) {
-                    is Region.Present -> if (confirmRemove) remove() else confirmRemove = true
-                    is Region.Fetching -> Unit
-                    else -> download()
-                }
-            }
+            .clickable(role = Role.Button, onClickLabel = if (action.isEmpty()) summary else "$action offline map") { tap() }
             .semantics { contentDescription = "Offline map, $summary" },
         last = true,
     ) {
@@ -105,13 +106,7 @@ fun MapRegionRow(container: AppContainer) {
         if (action.isNotEmpty()) {
             LinkButton(
                 action,
-                onClick = {
-                    when (region) {
-                        is Region.Present -> if (confirmRemove) remove() else confirmRemove = true
-                        is Region.Fetching -> Unit
-                        else -> download()
-                    }
-                },
+                onClick = ::tap,
                 Modifier.semantics { contentDescription = "$action the offline map" },
             )
         }

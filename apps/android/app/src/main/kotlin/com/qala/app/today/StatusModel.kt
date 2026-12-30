@@ -1,7 +1,9 @@
 package com.qala.app.today
 
 import com.qala.app.skip.spanLine
+import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.SkipReason
+import com.qala.data.program.VacationProgram
 import com.qala.data.today.DayStatus
 import com.qala.data.today.StatusSpan
 
@@ -45,11 +47,38 @@ class StatusCard(
     val undoDescription: String,
     /** The question, when this is a sick span past its first day. It is still shown only until it is answered this session. */
     val ask: FeelingBetterAsk?,
-    /** True when the status is a one-day skip (Undo is `undoSkip`) and false for a span (Undo ends it). */
-    val oneDay: Boolean,
     /** On-demand bodyweight workout action when on vacation with bodyweight workouts opted in. */
     val vacationWorkout: VacationAction? = null,
-) {}
+)
+
+/** The bodyweight workout offered today: resumed, started or done; null when the vacation has not opted in. */
+internal fun vacationActionFor(
+    snapshot: EngineSnapshot,
+    use24h: Boolean,
+    resume: Boolean,
+    resumeWarmup: Boolean,
+    isVacationDraft: Boolean,
+): VacationAction? {
+    if (snapshot.status?.vacationWorkout != true) return null
+    val nextDay = snapshot.vacationNextDay ?: return null
+    val done = snapshot.vacationDoneToday
+    if (done != null) {
+        val doneName = VacationProgram.dayName(done.programDayIndex ?: nextDay)
+        return VacationAction(
+            dayName = doneName,
+            startLabel = null,
+            startTo = Destination.Workout,
+            showWarmup = false,
+            doneLine = "Done at ${formatClock(done.startedAtMs, done.offsetMin, use24h)}.",
+        )
+    }
+    val dayName = VacationProgram.dayName(nextDay)
+    return when {
+        resume && isVacationDraft && resumeWarmup -> VacationAction(dayName, "Resume warm-up", Destination.WarmUp, showWarmup = false, doneLine = null)
+        resume && isVacationDraft -> VacationAction(dayName, "Resume $dayName", Destination.Workout, showWarmup = false, doneLine = null)
+        else -> VacationAction(dayName, "Start $dayName", Destination.Workout, showWarmup = true, doneLine = null)
+    }
+}
 
 internal fun statusHead(reason: SkipReason, muscle: String?): String = when (reason) {
     SkipReason.Sick -> "Sick"
@@ -85,7 +114,6 @@ fun statusCard(status: DayStatus?, today: String, vacation: VacationAction? = nu
             is StatusSpan.Range -> "Undo ${reasonWord(status.reason)} status"
         },
         ask = if (since != null && since < today) FeelingBetterAsk(since) else null,
-        oneDay = status.span == StatusSpan.OneDay,
         vacationWorkout = if (status.reason == SkipReason.Vacation && status.vacationWorkout) vacation else null,
     )
 }

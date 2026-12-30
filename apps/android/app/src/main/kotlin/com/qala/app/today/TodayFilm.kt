@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
@@ -48,10 +49,10 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import com.qala.app.R
 import com.qala.design.animationsEnabled
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
 
 /**
  * Today's film (DECISIONS S48): a muted loop behind the whole screen with a 1960s Super 8 look. The colour grade is baked into
@@ -210,7 +211,10 @@ private val GrainStep = listOf(0f to 0f, -31f to 17f, 23f to -29f, -17f to -41f)
 private val Flick = Color(0xFFFFE2AA)
 
 /** 256 px of monochrome noise whose alpha follows how far each pixel is from mid grey: soft, and the same tile every launch. */
-internal fun grainTile(): androidx.compose.ui.graphics.ImageBitmap {
+internal fun grainTile(): ImageBitmap = GrainTile
+
+/** Built once: the film and the wash share it, and coming back to Today does not make 65,536 pixels again. */
+private val GrainTile by lazy {
     val size = 256
     val random = java.util.Random(8)
     val pixels = IntArray(size * size) {
@@ -219,7 +223,7 @@ internal fun grainTile(): androidx.compose.ui.graphics.ImageBitmap {
         val grey = if (v >= 128) 255 else 0
         (alpha shl 24) or (grey shl 16) or (grey shl 8) or grey
     }
-    return android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 private fun Modifier.filmOverlays(clock: FilmClock, extraScrim: () -> Float): Modifier = drawWithCache {

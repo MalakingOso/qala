@@ -60,9 +60,6 @@ class SeedData(
 ) {
     val program: ProgramEntity get() = ProgramEntity(programId, programName, programText, deleted = false)
 
-    /** The program day of the last seeded lift: the next one in the rotation is what Today shows. */
-    val lastProgramDay: Int get() = sessions.last().programDay
-
     /** Everything as [com.qala.data.engine.EngineCompute] takes it, as the repositories would hand it out. */
     fun engineInput(): EngineInput = EngineInput(
         liftSessions = sessions.map { it.bundle.asRows() },

@@ -1,8 +1,5 @@
 package com.qala.app.workout
 
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,22 +9,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +61,7 @@ import com.qala.design.RailWidth
 import com.qala.design.StageDotState
 import com.qala.design.Wash
 import com.qala.design.WashCard
+import com.qala.design.fadeEdges
 import kotlinx.coroutines.launch
 
 private sealed interface WarmupLoad {
@@ -88,7 +88,6 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
     LaunchedEffect(day, vacation) {
         if (day != null) load = container.workout.warmup(day, vacation)?.let { WarmupLoad.Ready(it) } ?: WarmupLoad.Empty
     }
-    val c = Qala.colors
     val state by container.workout.state.collectAsState()
     val draft = state?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
     val ticked = remember(draft?.warmupTicked) { draft?.warmupTicked.orEmpty().toSet() }
@@ -114,11 +113,13 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
                 GlassButton(onSkip, label = "Skip")
             }
         }
+        val scroll = rememberScrollState()
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .fadeEdges(scroll)
+                .verticalScroll(scroll)
                 .padding(top = 16.dp, bottom = 16.dp),
         ) {
             when (load) {
@@ -158,7 +159,9 @@ private class WarmupStep(val kind: BlockKind, val block: WarmupBlock, val done: 
 private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) -> Unit, cardio: RestTimer?, onCardio: (Int) -> Unit, onAddCardio: (Int) -> Unit, onStart: () -> Unit) {
     val plan = view.plan
     val container = LocalAppContainer.current
-    val now by rememberNow(container.env.clock, cardio?.startedAtMs ?: 0L)
+    // Only the moment the countdown ends matters here; the figure itself ticks in [CardioCountdown].
+    val now = rememberNow(container.env.clock, cardio?.startedAtMs ?: 0L)
+    val cardioDone by remember(cardio) { derivedStateOf { cardio != null && cardio.isUp(now.value) } }
 
     if (view.blocksOff) {
         WashNote("Your warm-up is off in Settings, so there is no cardio, soft tissue or mobility. The ramp sets stay, above the sets in the workout.")
@@ -167,7 +170,7 @@ private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) ->
     // The steps in the order of the page; the first one not done is the open one, and the lift is open once they all are.
     val steps = listOf(BlockKind.General, BlockKind.SoftTissue, BlockKind.Mobility).mapNotNull { kind ->
         plan.block(kind)?.let { block ->
-            val done = if (kind == BlockKind.General) cardio != null && cardio.isUp(now) else block.items.isNotEmpty() && block.items.all { it.id in ticked }
+            val done = if (kind == BlockKind.General) cardioDone else block.items.isNotEmpty() && block.items.all { it.id in ticked }
             WarmupStep(kind, block, done)
         }
     }

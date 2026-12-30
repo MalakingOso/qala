@@ -5,17 +5,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.qala.app.coach.CoachClient
+import com.qala.app.coach.CoachStore
+import com.qala.app.coach.HttpCoachClient
+import com.qala.app.run.RunRecording
+import com.qala.app.workout.AndroidRestAlarm
+import com.qala.app.workout.AndroidWorkoutNotifier
+import com.qala.app.workout.RestAlarm
+import com.qala.app.workout.WorkoutNotifier
+import com.qala.app.workout.WorkoutStore
 import com.qala.data.QalaJson
 import com.qala.data.core.QalaCore
-import com.qala.data.db.MetaKeys
 import com.qala.data.core.shiftsPlan
-import com.qala.data.model.SkipReason
+import com.qala.data.db.MetaKeys
 import com.qala.data.db.QalaDatabase
 import com.qala.data.engine.EngineCompute
 import com.qala.data.engine.EngineRepository
+import com.qala.data.model.SkipReason
+import com.qala.data.plan.PlanCompute
 import com.qala.data.program.LiftService
 import com.qala.data.program.PlanStarter
-import com.qala.data.plan.PlanCompute
 import com.qala.data.program.ProgramEngine
 import com.qala.data.program.upgradeExcitingLift
 import com.qala.data.program.upgradeExcitingLiftToSixDays
@@ -28,15 +37,6 @@ import com.qala.data.repo.RunRepository
 import com.qala.data.repo.SessionRepository
 import com.qala.data.repo.SettingsRepository
 import com.qala.data.repo.WorkoutDraftStore
-import com.qala.app.coach.CoachClient
-import com.qala.app.coach.CoachStore
-import com.qala.app.coach.HttpCoachClient
-import com.qala.app.run.RunRecording
-import com.qala.app.workout.AndroidRestAlarm
-import com.qala.app.workout.AndroidWorkoutNotifier
-import com.qala.app.workout.RestAlarm
-import com.qala.app.workout.WorkoutNotifier
-import com.qala.app.workout.WorkoutStore
 import com.qala.data.seed.DebugSeeder
 import com.qala.data.sync.RecordWriter
 import com.qala.data.sync.RoomTransactor
@@ -44,10 +44,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.coroutines.launch
 
 /**
  * Hand-written dependency injection (docs/archive/completed.md, M2 as built): constructor injection and no library. The
@@ -83,8 +83,10 @@ class AppContainer(
 
     val programEngine = ProgramEngine()
 
+    private val drafts = WorkoutDraftStore(database, env)
+
     /** Picks a plan from the built-ins (Plan's picker). Its writes run on [scope], so leaving the screen cannot cut them short. */
-    val planStarter = PlanStarter(programs, settings, WorkoutDraftStore(database, env), env)
+    val planStarter = PlanStarter(programs, settings, drafts, env)
 
     /**
      * The workout in progress and everything around it: the program's day, the update script, the finish. Process-wide, so
@@ -92,7 +94,7 @@ class AppContainer(
      */
     val workout = WorkoutStore(
         LiftService(programs, settings, sessions, programEngine, env),
-        WorkoutDraftStore(database, env),
+        drafts,
         checkIns,
         settings,
         env,
@@ -112,8 +114,12 @@ class AppContainer(
     val runRecording = RunRecording(database, runs, scope, now = { env.clock.nowMs() }, settings = settings)
 
     /** The heart-rate strap the lifter picked, or null; this install's, in the meta table. */
-    suspend fun strapAddress(): String? =
-        database.metaDao().get(MetaKeys.RUN_STRAP)?.let { (QalaJson.parseToJsonElement(it) as? JsonObject)?.get("address")?.jsonPrimitive?.contentOrNull }
+    suspend fun strapAddress(): String? = strapField("address")
+
+    suspend fun strapName(): String? = strapField("name")
+
+    private suspend fun strapField(key: String): String? =
+        database.metaDao().get(MetaKeys.RUN_STRAP)?.let { (QalaJson.parseToJsonElement(it) as? JsonObject)?.get(key)?.jsonPrimitive?.contentOrNull }
 
     /** The conversation with the coach (A6). Process-wide, so the thread survives a visit to another tab. */
     val coach = CoachStore(coachClient, scope)
@@ -136,17 +142,16 @@ class AppContainer(
         compute = EngineCompute(programEngine),
     )
 
-    private val seeder = DebugSeeder(database, sessions, runs, checkIns, weights, availability, settings, programs, env)
-
     /**
      * Runs the debug seed in a debug build, once per install, unless [seed] is false. Safe to call again. [seed] only
      * ever turns the seed off: a container built without it (a release build) stays empty. Every build also upgrades an
      * Exciting Lift started by an earlier one.
      */
     fun start(seed: Boolean = true) {
-        if (seedInDebug && seed) scope.launch { seeder.seedIfEmpty() }
+        if (seedInDebug && seed) {
+            scope.launch { DebugSeeder(database, sessions, runs, checkIns, weights, availability, settings, programs, env).seedIfEmpty() }
+        }
         scope.launch {
-            val drafts = WorkoutDraftStore(database, env)
             upgradeExcitingLift(programs, settings, drafts, programEngine)
             upgradeExcitingLiftToSixDays(programs, settings, drafts, programEngine, env.clock.nowMs())
         }

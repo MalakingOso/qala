@@ -5,51 +5,44 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,93 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-
-/**
- * The lifting flow's look over the frosted still (DECISIONS S49): colours that do not follow the theme, because the wash behind them
- * is the same in Light and Dark. White text, an ember for the one thing that is happening, a teal for what is done, dark glass
- * for controls and a near-opaque card for anything that has to be read at length.
- */
-object Wash {
-    /** Under the wash image, so a decode that is late never flashes light. */
-    val Ground = Color(0xFF140A04)
-    val Ember = Color(0xFFFB923C)
-    val EmberInk = Color(0xFF1B0E05)
-    val Teal = Color(0xFF2DD4BF)
-    val TealInk = Color(0xFF0B1B19)
-
-    /** The quiet rail and card of the workout (S67), which leave ember to the log button. */
-    val Cream = Color(0xFFF7F0E5)
-    val Sand = Color(0xFFE8D9C4)
-    val TealQuiet = Color(0xFF8FBFB6)
-    val Text = Color.White
-    val Text2 = Color.White.copy(alpha = 0.92f)
-    val Line = Color.White.copy(alpha = 0.34f)
-    val GlassFill = Color(24, 14, 8, 128)
-    val GlassBorder = Color.White.copy(alpha = 0.24f)
-    val NodeFill = Color(24, 14, 8, 153)
-    val NodeRing = Color.White.copy(alpha = 0.7f)
-    val CardShadow = QalaShadow(dx = 2.dp, dy = 4.dp, color = Color(0, 0, 0, 71), ringWidth = 0.dp, ringColor = Color.Transparent)
-
-    /** text-shadow: 0 2px 10px rgba(0,0,0,.5), what keeps white text readable over the lightest part of the wash. */
-    val TextShadow = Shadow(Color(0x80000000), Offset(0f, 2f), 10f)
-    val Kicker = QalaType.groupLabel.copy(shadow = TextShadow)
-    val Title = QalaType.stageTitle.copy(fontSize = 30.sp, lineHeight = 34.sp, shadow = TextShadow)
-    val Body = QalaType.log.copy(fontSize = 12.5.sp, lineHeight = 18.sp, shadow = TextShadow)
-    val Small = QalaType.log.copy(fontSize = 12.sp, lineHeight = 16.sp, shadow = TextShadow)
-
-    /** The chart language's fixed colours (S51): the film's ember for now, the night card under every chart, and its small mono labels. */
-    val Night = Color(0xFF1C120C)
-    val ChartEmber = Color(0xFFE0652B)
-    val ChartLabel = QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, color = Color.White.copy(alpha = 0.7f))
-}
-
-/**
- * A translucent dark control for the wash: a flat fill and a hairline, 8 dp radius. Square (44 dp) with only an [icon], else a pill with
- * a [label] and an optional icon. It carries no shadow, which would show through the glass, and no blur.
- */
-@Composable
-fun GlassButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    label: String? = null,
-    description: String? = null,
-    size: Dp = 44.dp,
-    iconSize: Dp = 22.dp,
-    enabled: Boolean = true,
-) {
-    val shape = RoundedCornerShape(QalaTokens.radiusLg)
-    val square = label == null
-    Row(
-        modifier
-            .alpha(if (enabled) 1f else 0.4f)
-            .then(if (square) Modifier.size(size) else Modifier.height(size).widthIn(min = size))
-            .background(Wash.GlassFill, shape)
-            .border(1.dp, Wash.GlassBorder, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = description ?: label, onClick = onClick)
-            .padding(horizontal = if (square) 0.dp else 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) QalaIcon(icon, if (square) description else null, size = iconSize, tint = Wash.Text)
-        if (label != null) QalaText(label, style = QalaType.log.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = Wash.Text, maxLines = 1)
-    }
-}
-
-/** A white card over the wash: 95% of the theme's surface, a hairline, an 8 dp radius and a hard shadow dark enough to read on the wash. */
-@Composable
-fun WashCard(modifier: Modifier = Modifier, contentPadding: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit) {
-    val c = Qala.colors
-    Column(
-        modifier
-            .fillMaxWidth()
-            .beamerSurface(c.bgSurface.copy(alpha = 0.95f), c.border, QalaTokens.radiusLg, Wash.CardShadow)
-            .padding(QalaTokens.borderWidth + contentPadding),
-        content = content,
-    )
-}
-
-// ---- the rail ----
+import kotlinx.coroutines.delay
 
 /** The rail's column: its line and nodes are centred 42 dp from the screen's edge, and the content starts at its right. */
 val RailWidth = 80.dp
@@ -228,18 +135,21 @@ private fun RailLabel(label: String, modifier: Modifier) {
     QalaText(
         label,
         modifier.width(RailLabelWidth).clearAndSetSemantics { },
-        QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, shadow = Shadow(Color(0x99000000), Offset(0f, 1f), 6f)),
+        RailLabelStyle,
         Wash.Text2,
         TextAlign.Center,
         maxLines = 3,
     )
 }
 
-private val RailLabelWidth = 76.dp
+private val RailLabelWidth = 70.dp          // narrow enough to keep clear of the screen's edge
+private val RailLabelStyle =
+    QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, shadow = Shadow(Color(0x99000000), Offset(0f, 1f), 6f))
 
 private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color, width: Dp = 2.dp) {
     if (to <= from) return
-    drawRoundRect(color, Offset(x.toPx() - width.toPx() / 2, from), Size(width.toPx(), to - from), CornerRadius(width.toPx() / 2))
+    // Square ends: each slot draws its own share, and two rounded ends left a notch where the shares meet.
+    drawRect(color, Offset(x.toPx() - width.toPx() / 2, from), Size(width.toPx(), to - from))
 }
 
 /** The line between two nodes: the plain one, or a thick cream bracket when the pair is a superset. */
@@ -307,11 +217,15 @@ fun FlowRail(
         val slot = maxOf(MinSlot, if (nodes.isEmpty()) MinSlot else maxHeight / nodes.size)
         // Scrolling only when the slots no longer fit: a scroll modifier takes every vertical drag, even with nothing to scroll, and the step gesture would never see one.
         val overflow = MinSlot * nodes.size > maxHeight
+        // How tall each node's name came out, so the line can stop above it and carry on below instead of running through the words.
+        val labelPx = remember { mutableStateMapOf<Int, Int>() }
         Column(if (overflow) Modifier.verticalScroll(scroll) else Modifier) {
             nodes.forEachIndexed { i, node ->
                 val d = railDotSize(node.state)
                 val centreY = slot * 0.42f
-                val waiting = node.state == StageDotState.Now && i > 0 && nodes[i - 1].filled && pours[i - 1].value < 0.98f
+                // Derived, so the rail recomposes when the pour lands and not on every frame of it.
+                val pourAbove = if (node.state == StageDotState.Now && i > 0 && nodes[i - 1].filled) pours[i - 1] else null
+                val waiting by remember(pourAbove) { derivedStateOf { pourAbove != null && pourAbove.value < 0.98f } }
                 val swell by animateFloatAsState(if (waiting) 0.7f else 1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow), label = "rail node")
                 Box(
                     Modifier
@@ -320,15 +234,22 @@ fun FlowRail(
                         .drawBehind {
                             val cy = centreY.toPx()
                             val r = d.toPx() / 2
+                            // Where the line may start under the node at [n]: below its name, when it has one.
+                            fun underName(n: Int): Float {
+                                val dot = cy + railDotSize(nodes[n].state).toPx() / 2
+                                val name = if (nodes[n].label != null) labelPx[n] ?: 0 else 0
+                                return if (name > 0) dot + 6.dp.toPx() + name else dot - 2.dp.toPx()
+                            }
                             // A line's lower share is in its node's slot, its upper share in the next one's.
                             if (i > 0) {
                                 val end = cy - r + 2.dp.toPx()
                                 val above = size.height - (cy + railDotSize(nodes[i - 1].state).toPx() / 2 - 2.dp.toPx())
-                                railSegment(RailCentre, 0f, end, nodes[i - 1].joinNext)
-                                pour(RailCentre, 0f, minOf(end, pours[i - 1].value * (above + end) - above))
+                                val top = maxOf(0f, underName(i - 1) - size.height)       // a name of three lines reaches into this slot
+                                railSegment(RailCentre, top, end, nodes[i - 1].joinNext)
+                                pour(RailCentre, top, minOf(end, pours[i - 1].value * (above + end) - above) - top)
                             }
                             if (i < nodes.lastIndex) {
-                                val start = cy + r - 2.dp.toPx()
+                                val start = underName(i)
                                 val below = cy - railDotSize(nodes[i + 1].state).toPx() / 2 + 2.dp.toPx()
                                 railSegment(RailCentre, start, size.height, node.joinNext)
                                 pour(RailCentre, start, minOf(size.height - start, pours[i].value * (size.height - start + below)))
@@ -345,7 +266,9 @@ fun FlowRail(
                         ),
                 ) {
                     RailDot(node.state, Modifier.offset(RailCentre - d / 2, centreY - d / 2).graphicsLayer { scaleX = swell; scaleY = swell }, node.text, node.icon, quiet = true)
-                    if (node.label != null) RailLabel(node.label, Modifier.offset(RailCentre - RailLabelWidth / 2, centreY + d / 2 + 3.dp))
+                    if (node.label != null) {
+                        RailLabel(node.label, Modifier.offset(RailCentre - RailLabelWidth / 2, centreY + d / 2 + 3.dp).onSizeChanged { labelPx[i] = it.height })
+                    }
                 }
             }
         }

@@ -26,7 +26,8 @@ import com.qala.app.LocalAppContainer
 import com.qala.app.charts.ChartCard
 import com.qala.app.charts.ChartSurface
 import com.qala.app.charts.LineChart
-import com.qala.app.today.trimNumber
+import com.qala.app.stats.dayLabel
+import com.qala.app.stats.fig
 import com.qala.app.workout.formatWeight
 import com.qala.app.workout.lastTimeLine
 import com.qala.app.workout.unitLabel
@@ -45,8 +46,6 @@ import com.qala.design.SecondaryButton
 import com.qala.design.glassInk
 import com.qala.design.glassLine
 import com.qala.design.glassMuted
-import java.time.LocalDate
-import java.util.Locale
 import kotlinx.coroutines.flow.map
 
 /** How many past sessions the list under the chart shows. */
@@ -67,7 +66,7 @@ fun ExerciseScreen(ref: ExerciseRef, scroll: ScrollState, onBack: () -> Unit) {
     val exercise = catalog?.exercises?.firstOrNull { it.id == ref.id }
     val equipment = ref.equipment ?: exercise?.defaultEquipment
     val equipmentName = equipment?.let { catalog?.equipmentNames?.get(it) }
-    val sessions = remember(history, ref, equipment, unit) { if (catalog == null) emptyList() else exerciseSessions(history, liftKey(ref.id, equipment), unit) }
+    val sessions = remember(history, ref, catalog, equipment, unit) { if (catalog == null) emptyList() else exerciseSessions(history, liftKey(ref.id, equipment), unit) }
     val uri = LocalUriHandler.current
     GlassPage(
         scroll,
@@ -179,9 +178,3 @@ internal fun sessionLine(s: ExerciseSession): String {
         else -> lastTimeLine(s.sets) ?: ""
     }
 }
-
-private fun dayLabel(date: String): String =
-    LocalDate.parse(date.take(10)).let { "${it.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)} ${it.dayOfMonth}" }
-
-/** [v] to a tenth, without a trailing ".0": one rounding for every figure on the screen. */
-private fun fig(v: Double): String = trimNumber(Math.round(v * 10) / 10.0)

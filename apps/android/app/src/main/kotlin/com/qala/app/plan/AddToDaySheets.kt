@@ -1,13 +1,10 @@
 package com.qala.app.plan
 
-import com.qala.design.LinkButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -28,12 +25,15 @@ import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.app.today.Destination
 import com.qala.app.today.distanceUnit
+import com.qala.app.today.unitMeters
 import com.qala.app.workout.Opened
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.EvaluatedProgram
 import com.qala.data.repo.NewRun
 import com.qala.design.InkButton
+import com.qala.design.LinkButton
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
@@ -41,16 +41,15 @@ import com.qala.design.QalaSheet
 import com.qala.design.QalaText
 import com.qala.design.QalaTextField
 import com.qala.design.QalaType
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import java.time.LocalDate
-
-private const val MileM = 1609.344
 
 /** Noon of the local [date] (an ISO day): where a workout or run logged afterwards for that day is stamped. */
-private fun noonOf(date: String, zone: java.time.ZoneId): Long = LocalDate.parse(date).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+private fun noonOf(date: String, zone: ZoneId): Long = LocalDate.parse(date).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
 /** The sheets of [AddToDayButtons]; the state lives in the caller so the sheets can sit over the whole page. */
 enum class AddSheet { None, Workout, Run }
@@ -86,15 +85,21 @@ private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount
     val ui = rememberCoroutineScope()
     val active by container.programs.active.collectAsState(initial = null)
     val exerciseData by container.settings.exerciseData.collectAsState(initial = JsonObject(emptyMap()))
-    var numbered by remember { mutableStateOf(true) }
-    val days by produceState<List<Pair<Int, String>>>(emptyList(), active, dayCount, near, unit, exerciseData) {
+    // Rust and JSON work, off the main thread. [offered] is worked out apart from the names, so picking another day on Plan does not ask for
+    // the names again unless it moves to another week of the block.
+    val evaluated by produceState<EvaluatedProgram?>(null, active, unit, exerciseData) {
         value = withContext(Dispatchers.Default) {
-            val program = active ?: return@withContext emptyList()
-            val evaluated = container.programEngine.evaluate(program.text, program.name, unit, exerciseData)
-            // A two-a-day block repeats its headings week after week, so it offers the week the plan is on.
-            numbered = evaluated.afternoons.isEmpty()
-            val offered = if (evaluated.afternoons.isEmpty()) 1..dayCount else evaluated.weekOf(near ?: 1)
-            offered.map { day -> day to (QalaCore.dayName(evaluated.program, day) ?: "Day $day") }
+            // The afternoons are asked for here so that they are not worked out while composing.
+            active?.let { container.programEngine.evaluate(it.text, it.name, unit, exerciseData) }?.also { it.afternoons }
+        }
+    }
+    // A two-a-day block repeats its headings week after week, so it offers the week the plan is on.
+    val numbered = evaluated?.afternoons.isNullOrEmpty()
+    val offered = remember(evaluated, dayCount, near) { if (numbered) 1..dayCount else evaluated!!.weekOf(near ?: 1) }
+    val days by produceState<List<Pair<Int, String>>>(emptyList(), evaluated, offered) {
+        val program = evaluated?.program
+        value = withContext(Dispatchers.Default) {
+            if (program == null) emptyList() else offered.map { day -> day to (QalaCore.dayName(program, day) ?: "Day $day") }
         }
     }
     var message by remember(open) { mutableStateOf<String?>(null) }
@@ -140,7 +145,7 @@ private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () 
     val c = Qala.colors
     var distance by rememberSaveable(date) { mutableStateOf("") }
     var minutes by rememberSaveable(date) { mutableStateOf("") }
-    val meters = distance.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { it * (if (unit == WeightUnit.Lb) MileM else 1000.0) }
+    val meters = distance.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { it * unitMeters(unit) }
     val mins = minutes.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     QalaSheet(
         open = open,

@@ -40,9 +40,10 @@ data class BodyStats(val readiness: List<DatedValue>, val weights: List<DatedVal
 object Stats {
     const val RunWeeks = 8
     private const val KgToLb = 2.2046226218
+    private val WordBreak = Regex("([a-z0-9])([A-Z])")
 
     /** "benchPress" as "Bench Press". */
-    fun liftName(id: String): String = id.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replaceFirstChar { it.uppercase() }
+    fun liftName(id: String): String = id.replace(WordBreak, "$1 $2").replaceFirstChar { it.uppercase() }
 
     /** The e1RM series of each main lift the engine has seen, the last [limit] of each, in the engine's lift order. */
     fun lifts(snapshot: EngineSnapshot, limit: Int = 12): List<LiftTrend> {
@@ -88,19 +89,25 @@ object Stats {
      * only the sessions and check-ins before that moment go in. A Rust call per day, so off the main thread.
      */
     fun readiness(input: EngineInput, today: String, zone: ZoneId, nowMs: Long, days: Int = 7): List<DatedValue> {
+        // The records are converted once and cut to each day by time.
+        val lifts = input.liftSessions.map { it.session.startedAtMs to it.toRecord() }
+        val runs = input.runs.map { it.startedAtMs to it.toRecord() }
+        val checkIns = input.checkIns.filter { !it.deleted }.map { it.atMs to it.toRecord() }
         return (days - 1 downTo 0).mapNotNull { back ->
             val day = IsoTime.addDays(today, -back.toLong())
             val at = if (back == 0) nowMs else java.time.LocalDate.parse(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
             val offset = IsoTime.offsetMinAt(zone, at)
-            val records: List<SessionRecord> =
-                input.liftSessions.filter { it.session.startedAtMs <= at }.map { it.toRecord() } + input.runs.filter { it.startedAtMs <= at }.map { it.toRecord() }
-            val checkins = input.checkIns.filter { !it.deleted && it.atMs <= at }.map { it.toRecord() }
+            val records: List<SessionRecord> = lifts.upTo(at) + runs.upTo(at)
+            val checkins = checkIns.upTo(at)
             runCatching {
                 val summary = QalaCore.readinessSummary(ReadinessSummaryRequest(records, checkins, input.settings, IsoTime.format(at, offset), offset, null))
                 DatedValue(day, summary.today.score * 100.0)
             }.getOrNull()
         }
     }
+
+    /** The records at or before [ms], each paired with its time. */
+    private fun <T> List<Pair<Long, T>>.upTo(ms: Long): List<T> = filter { it.first <= ms }.map { it.second }
 
     /** Everything Progress shows. Rust calls inside: off the main thread. */
     fun progress(snapshot: EngineSnapshot, nowMs: Long, zone: ZoneId): ProgressStats {
