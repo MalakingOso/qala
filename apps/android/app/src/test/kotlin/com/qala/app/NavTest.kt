@@ -23,12 +23,11 @@ class NavTest {
         // Tab back -> Today -> null.
         assertEquals(root, selectTab(Route.Body).back())
         assertNull(root.back())
-        // A pushed screen counts as Today on the bar, a tab as itself.
-        assertEquals(Route.Today, Route.Settings.tab)
-        assertEquals(Route.Plan, Route.Plan.tab)
-        // A run detail is pushed over History and counts as Today; Back returns to History.
+        // The bar keeps the tab a screen was opened from.
+        assertEquals(Route.Today, root.push(Route.Settings).tab)
+        assertEquals(Route.Plan, selectTab(Route.Plan).push(Route.History).push(Route.LiftDetail("l1")).tab)
+        // A run detail is pushed over History; Back returns to History.
         assertTrue(detail.isPushed)
-        assertEquals(Route.Today, detail.tab)
         assertEquals(root + Route.History + detail, root.push(Route.History).push(detail))
         assertEquals(root + Route.History, root.push(Route.History).push(detail).back())
     }
@@ -40,8 +39,10 @@ class NavTest {
         assertEquals(selectTab(Route.Plan) + Route.History, selectTab(Route.Plan).push(Route.History).push(Route.Settings).back())
         // Settings, then Plates, then Back lands on Settings.
         assertEquals(root + Route.Settings, root.push(Route.Settings).push(Route.Plates).back())
-        // Plates' Edit plates goes to the Settings already under it.
-        assertEquals(root + Route.Settings, root.push(Route.Settings).push(Route.Plates).push(Route.Settings))
+        // Settings, calculator, Edit plates: Back returns to the calculator, and the page's Calculator button returns to it too.
+        val edit = root.push(Route.Settings).push(Route.Plates).push(Route.SettingsPage("Plates"))
+        assertEquals(root + Route.Settings + Route.Plates, edit.back())
+        assertEquals(root + Route.Settings + Route.Plates, edit.push(Route.Plates))
     }
 
     @Test

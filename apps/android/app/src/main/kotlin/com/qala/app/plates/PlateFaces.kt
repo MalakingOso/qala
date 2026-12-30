@@ -1,7 +1,7 @@
 package com.qala.app.plates
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PlateFaces(perSide: List<Double>, inventory: List<PlateEntry>, modifier: Modifier = Modifier, height: Float = SmallFaceDp) {
     if (perSide.isEmpty()) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+    // A stack too long for the room it is given wraps, rather than squeezing what sits beside it.
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         perSide.forEach { PlateFace(it, inventory, height) }
     }
 }

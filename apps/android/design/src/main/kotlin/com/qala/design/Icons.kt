@@ -530,4 +530,55 @@ object QalaIcons {
             "M 12 10 v 4",
         )
     }
+
+    /** Lucide `volume-x`. */
+    val VolumeX: ImageVector by lazy {
+        qalaIcon(
+            "volume-x",
+            "M 11 4.702 a .7 .7 0 0 0 -1.203 -.498 L 6.413 7.587 A 1.4 1.4 0 0 1 5.416 8 H 3 a 1 1 0 0 0 -1 1 v 6 a 1 1 0 0 0 1 1 h 2.416 a 1.4 1.4 0 0 1 .997 .413 l 3.383 3.384 A .7 .7 0 0 0 11 19.298 Z",
+            "m 16.5 14.5 l 5 -5",
+            "m 16.5 9.5 l 5 5",
+        )
+    }
+
+    /** Lucide `locate-fixed`. */
+    val LocateFixed: ImageVector by lazy {
+        qalaIcon(
+            "locate-fixed",
+            "M 2 12 L 5 12",
+            "M 19 12 L 22 12",
+            "M 12 2 L 12 5",
+            "M 12 19 L 12 22",
+            "M 5 12 A 7 7 0 1 0 19 12 A 7 7 0 1 0 5 12 Z",
+            "M 9 12 A 3 3 0 1 0 15 12 A 3 3 0 1 0 9 12 Z",
+        )
+    }
+
+    /** Lucide `flag`. */
+    val Flag: ImageVector by lazy {
+        qalaIcon(
+            "flag",
+            "M 4 22 V 4 a 1 1 0 0 1 .4 -.8 A 6 6 0 0 1 8 2 c 3 0 5 2 7.333 2 q 2 0 3.067 -.8 A 1 1 0 0 1 20 4 v 10 a 1 1 0 0 1 -.4 .8 A 6 6 0 0 1 16 16 c -3 0 -5 -2 -8 -2 a 6 6 0 0 0 -4 1.528",
+        )
+    }
+
+    /** Lucide `skip-forward`. */
+    val SkipForward: ImageVector by lazy {
+        qalaIcon(
+            "skip-forward",
+            "M 21 4 v 16",
+            "M 6.029 4.285 A 2 2 0 0 0 3 6 v 12 a 2 2 0 0 0 3.029 1.715 l 9.997 -5.998 a 2 2 0 0 0 .003 -3.432 Z",
+        )
+    }
+
+    /** Lucide `footprints`. */
+    val Footprints: ImageVector by lazy {
+        qalaIcon(
+            "footprints",
+            "M 4 16 v -2.38 C 4 11.5 2.97 10.5 3 8 c .03 -2.72 1.49 -6 4.5 -6 C 9.37 2 10 3.8 10 5.5 c 0 3.11 -2 5.66 -2 8.68 V 16 a 2 2 0 1 1 -4 0 Z",
+            "M 20 20 v -2.38 c 0 -2.12 1.03 -3.12 1 -5.62 c -.03 -2.72 -1.49 -6 -4.5 -6 C 14.63 6 14 7.8 14 9.5 c 0 3.11 2 5.66 2 8.68 V 20 a 2 2 0 1 0 4 0 Z",
+            "M 16 17 h 4",
+            "M 4 13 h 4",
+        )
+    }
 }

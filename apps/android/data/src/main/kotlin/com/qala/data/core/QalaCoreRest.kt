@@ -9,10 +9,6 @@ import uniffi.qala_ffi.planWarmup as ffiPlanWarmup
 // ---- rest and warm-up planning (qala-core rest.rs and warmup.rs, DECISIONS D32) ----
 // The plans carry structure, numbers and reason codes; the app words them. `class` is `main`, `secondary` or `isolation`.
 
-/** One past rest, as the learned pace reads it. All seconds except [hit]. */
-@Serializable
-data class RestObservation(val taken: Double, val base: Double, val adjust: Double, val planned: Double, val hit: Boolean)
-
 /** The exercise's first work set today, which later sets are compared with for rep drift. */
 @Serializable
 data class RestFirstSet(val reps: Double, val rpe: Double? = null, val weight: Double? = null)
@@ -37,8 +33,6 @@ data class RestRequest(
     val soreness: Int? = null,
     val prs: Double? = null,
     val fatigueLocal: Double? = null,
-    val exerciseHistory: List<RestObservation> = emptyList(),
-    val classHistory: List<RestObservation> = emptyList(),
 )
 
 /** Why a row of the "Why" ledger is there; [RestRowDto.value] and [RestRowDto.other] carry the numbers its words need. */
@@ -49,7 +43,6 @@ enum class RestCode {
     @SerialName("REST_BASE_MAIN") BaseMain,
     @SerialName("REST_BASE_SECOND") BaseSecond,
     @SerialName("REST_BASE_ISOLATION") BaseIsolation,
-    @SerialName("REST_PACE") Pace,
     @SerialName("REST_FAILURE") Failure,
     @SerialName("REST_EFFORT_HIGH") EffortHigh,
     @SerialName("REST_EFFORT_LOW") EffortLow,
@@ -86,7 +79,6 @@ data class RestPlanDto(
     val seconds: Int,
     val base: Int,
     val adjust: Int,
-    val multiplier: Double,
     val rows: List<RestRowDto>,
     val grind: Boolean = false,
     val autoreg: AutoregDto? = null,

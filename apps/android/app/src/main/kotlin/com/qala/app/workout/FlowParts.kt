@@ -29,8 +29,7 @@ internal fun railName(name: String): String =
  * exercise, the open one big. [hourglass] puts the hourglass on the open one, for Rest. Node `i` is exercise `i - 1`; node 0 is the warm-up.
  */
 fun flowNodes(state: WorkoutState, hourglass: Boolean): List<FlowNode> = buildList {
-    // Rest's rail is a display, so there the first node only names the warm-up; on Workout it opens it.
-    add(FlowNode(StageDotState.Done, if (hourglass) "Warm-up" else "Warm-up, open it"))
+    add(FlowNode(StageDotState.Done, "Warm-up, open it", filled = true))
     state.exercises.forEachIndexed { i, ex ->
         val current = i == state.current
         add(
@@ -46,6 +45,7 @@ fun flowNodes(state: WorkoutState, hourglass: Boolean): List<FlowNode> = buildLi
                 icon = if (current && hourglass) QalaIcons.Hourglass else null,
                 label = if (current || ex.complete) null else railName(ex.name),
                 joinNext = ex.superset != null && state.exercises.getOrNull(i + 1)?.superset == ex.superset,
+                filled = ex.complete,
             ),
         )
     }

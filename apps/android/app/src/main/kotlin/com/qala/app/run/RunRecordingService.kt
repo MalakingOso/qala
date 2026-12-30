@@ -108,7 +108,7 @@ class RunRecordingService : Service() {
         val unit = container.settings.settings.first().unit
         val speaker = CuePlayer(this)
         cues = speaker
-        scope.launch { recording.events.collect { event -> cueText(event, unit)?.let(speaker::speak) } }
+        scope.launch { recording.events.collect { event -> if (!recording.muted.value) cueText(event, unit)?.let(speaker::speak) } }
         container.strapAddress()?.let { address ->
             strap = HeartRateClient(this, address) { recording.heartRate(it) }.also { it.start() }
         }

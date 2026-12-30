@@ -99,7 +99,6 @@ class SettingsModelTest {
             listOf(SettingsSection.Running, SettingsSection.Appearance),
             SettingsHub.first { it.first == SettingsCategory.RunningApp }.second,
         )
-        assertEquals(SettingsSection.Plates, SettingsFocus.Plates.section)
     }
 
     @Test

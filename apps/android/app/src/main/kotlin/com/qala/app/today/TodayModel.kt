@@ -12,6 +12,7 @@ import com.qala.data.model.RunZone
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.VacationProgram
+import com.qala.data.program.trainingDayName
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayStatus
 import com.qala.data.today.DayStage
@@ -31,7 +32,7 @@ import kotlin.math.roundToInt
  */
 
 /** Where a button on Today goes. The shell turns each into a route or a tab. */
-enum class Destination { CheckIn, WarmUp, Workout, Run, Plan, RunPlanPicker, Body, Settings, History, Skip }
+enum class Destination { CheckIn, WarmUp, Workout, Run, Plan, RunPlanPicker, Body, Settings, History, Progress, Skip }
 
 /** A button's icon, named here so this file needs no Compose. */
 enum class CtaIcon { None, CircleCheck, Flame, Dumbbell, SportShoe }
@@ -192,8 +193,12 @@ val StageId.label: String
         StageId.CHECK_IN -> "Check-in"
         StageId.WARM_UP -> "Warm-up"
         StageId.LIFT -> "Lift"
+        StageId.SECOND_LIFT -> "PM lift"
         StageId.RUN -> "Run"
     }
+
+/** A stage's name on the day [plan]: a two-a-day's first lift is the AM one. */
+fun TodayPlan.label(id: StageId): String = if (id == StageId.LIFT && secondDay != null) "AM lift" else id.label
 
 /** The rail's id for a stage: stable across days, so a preview survives the list changing shape. */
 val StageId.railId: String
@@ -201,6 +206,7 @@ val StageId.railId: String
         StageId.CHECK_IN -> "check-in"
         StageId.WARM_UP -> "warm-up"
         StageId.LIFT -> "lift"
+        StageId.SECOND_LIFT -> "pm-lift"
         StageId.RUN -> "run"
     }
 
@@ -208,7 +214,7 @@ val StageId.railId: String
 fun railStages(plan: TodayPlan, use24h: Boolean): List<RailStage> = plan.stages.map { s ->
     RailStage(
         id = s.id.railId,
-        label = s.id.label,
+        label = plan.label(s.id),
         state = when (s.state) {
             StageState.DONE -> StageDotState.Done
             StageState.NOW -> StageDotState.Now
@@ -227,6 +233,8 @@ fun headEyebrow(snapshot: EngineSnapshot, plan: TodayPlan): String {
     val day = weekdayName(plan.date)
     val hero = snapshot.liftHero
     return when {
+        // A two-a-day names the training day alone: with the program's name in front, the day was cut off the line.
+        plan.liftDay && hero != null && plan.secondDay != null -> "$day · ${trainingDayName(hero.dayName)}"
         plan.liftDay && hero != null -> "$day · ${hero.programName} ${hero.dayName.replaceFirstChar { it.lowercase() }}"
         plan.liftDay && plan.programDay == null -> "$day · No program yet"
         plan.liftDay -> "$day · Lift day"
@@ -255,7 +263,7 @@ fun heroFor(
 ): Hero {
     val stage = plan.stages[viewing.coerceIn(0, plan.stages.lastIndex)]
     val isNow = viewing == nowIndex
-    val kicker = kicker(stage, isNow)
+    val kicker = kicker(stage, plan.label(stage.id), isNow)
     val live = isNow
     val done = doneLine(stage, use24h)
     val hero = when (stage.id) {
@@ -299,14 +307,15 @@ fun heroFor(
             }
         }
 
-        StageId.LIFT -> when (stage.state) {
+        StageId.LIFT, StageId.SECOND_LIFT -> when (stage.state) {
             StageState.DONE -> Hero(
-                stage.id, HeroLayout.Lift, kicker, "Lift done",
-                subtitle = snapshot.liftHero?.let { "${it.dayName}, ${it.exerciseName.lowercase()} day" },
+                stage.id, HeroLayout.Lift, kicker, "${plan.label(stage.id)} done",
+                // The snapshot's hero is the session that is up, which on a two-a-day need not be this one.
+                subtitle = snapshot.liftHero?.takeIf { plan.secondDay == null }?.let { "${it.dayName}, ${it.exerciseName.lowercase()} day" },
                 lines = listOfNotNull(done),
             )
-            StageState.SKIPPED -> skipped(stage.id, HeroLayout.Lift, kicker)
-            else -> liftHero(snapshot, plan, kicker, live)
+            StageState.SKIPPED -> Hero(stage.id, HeroLayout.Lift, kicker, "${plan.label(stage.id)} skipped", lines = listOf("Not logged today. The plan carries on."))
+            else -> liftHero(snapshot, plan, stage.id, kicker, live)
         }
 
         StageId.RUN -> when (stage.state) {
@@ -319,7 +328,7 @@ fun heroFor(
     // A half-logged workout is waiting (D34): the Warm-up stage counts as done only once a session is saved, so the button
     // on either stage that is now takes the lifter back into it. While the warm-up is unfinished and no set is logged (the draft
     // holds only the warm-up, S46) it leads back to the warm-up.
-    val resuming = resume && isNow && open && (stage.id == StageId.WARM_UP || stage.id == StageId.LIFT) && hero.cta != null
+    val resuming = resume && isNow && open && (stage.id == StageId.WARM_UP || stage.id == StageId.LIFT || stage.id == StageId.SECOND_LIFT) && hero.cta != null
     val resumed = when {
         !resuming -> hero
         resumeWarmup -> hero.copy(cta = Cta("Resume warm-up", Destination.WarmUp, CtaIcon.Dumbbell))
@@ -327,11 +336,11 @@ fun heroFor(
     }
     return resumed.copy(
         now = isNow && stage.state != StageState.DONE && stage.state != StageState.SKIPPED,
-        skip = if (isNow && open && (plan.liftDay || plan.hasRun) && snapshot.status == null) Cta("Skip today", Destination.Skip) else null,
+        skip = if (isNow && open && stage.id != StageId.SECOND_LIFT && (plan.liftDay || plan.hasRun) && snapshot.status == null) Cta("Skip today", Destination.Skip) else null,
     )
 }
 
-private fun kicker(stage: DayStage, isNow: Boolean): String {
+private fun kicker(stage: DayStage, label: String, isNow: Boolean): String {
     if (stage.id == StageId.CHECK_IN) {
         return when {
             stage.state == StageState.DONE -> "Done"
@@ -340,7 +349,8 @@ private fun kicker(stage: DayStage, isNow: Boolean): String {
             else -> "Preview"
         }
     }
-    val name = stage.id.label.lowercase()
+    // "AM" and "PM" keep their capitals mid-line.
+    val name = if (label.startsWith("AM") || label.startsWith("PM")) label else label.lowercase()
     return when {
         stage.state == StageState.DONE -> "Done · $name"
         stage.state == StageState.SKIPPED -> "Skipped · $name"
@@ -400,18 +410,18 @@ private fun checkInLine(plan: TodayPlan): String = when {
     else -> "Check in to set today's loads."
 }
 
-private fun liftHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, live: Boolean): Hero {
-    val hero = snapshot.liftHero
-    if (plan.programDay == null) return noProgram(StageId.LIFT, HeroLayout.Lift, kicker, "Lift", live)
+private fun liftHero(snapshot: EngineSnapshot, plan: TodayPlan, id: StageId, kicker: String, live: Boolean): Hero {
+    val hero = if (id == StageId.SECOND_LIFT) snapshot.secondHero ?: snapshot.liftHero else snapshot.liftHero
+    if (plan.programDay == null) return noProgram(id, HeroLayout.Lift, kicker, "Lift", live)
     if (hero == null) {
         return Hero(
-            StageId.LIFT, HeroLayout.Lift, kicker, "Lift",
+            id, HeroLayout.Lift, kicker, "Lift",
             lines = listOf("The program has nothing prescribed for this day."),
         )
     }
     val top = hero.topSet
     return Hero(
-        StageId.LIFT, HeroLayout.Lift, kicker, hero.dayName,
+        id, HeroLayout.Lift, kicker, hero.dayName,
         subtitle = "${hero.exerciseName} day",
         figure = if (top.weight == null) {
             HeroFigure("Your top set", trimNumber(top.reps), "reps")

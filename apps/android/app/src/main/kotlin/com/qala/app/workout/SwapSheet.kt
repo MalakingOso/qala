@@ -1,5 +1,6 @@
 package com.qala.app.workout
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -92,7 +93,7 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
     QalaSheet(
         open = open,
         title = "Swap",
-        onClose = { if (!busy) onClose() },
+        onClose = { if (!busy) { reset(); onClose() } },
         hint = if (step == 0) "Same sets and reps, for today or for good." else "The plan's weights start from it.",
         footer = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,4 +151,6 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
         }
         Spacer(Modifier.height(12.dp))
     }
+    // Back goes one step. Composed after the sheet's own handler, so it is asked first.
+    if (open && step == 1) BackHandler(enabled = !busy) { step = 0 }
 }

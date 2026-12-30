@@ -10,10 +10,13 @@ import com.qala.data.model.CueEvery
 import com.qala.data.model.EquipmentItem
 import com.qala.data.model.GymSettings
 import com.qala.data.model.PlateSettings
+import com.qala.data.model.Chime
 import com.qala.data.model.RestAlert
 import com.qala.data.model.RestSettings
 import com.qala.data.model.RunPlan
 import com.qala.data.model.RunPlanDay
+import com.qala.data.model.RunnerOutfit
+import com.qala.data.model.RunnerSkin
 import com.qala.data.model.SettingsRecord
 import com.qala.data.model.ThemeMode
 import com.qala.data.model.TitleFont
@@ -60,10 +63,10 @@ object SettingsGroups {
     /** `enabled`, `softTissue`, `preferPercussion`, `minutes`: how the warm-up is built. */
     const val WARMUP = "warmup"
 
-    /** `auto` (logging a set opens Rest), `showPlates` (plate hints are shown), `alert` (vibrate, sound or both), `learn` (the rest plan learns the lifter's pace), `warnSec` (the warning before a rest ends, 0 off) and `adjustLoad` (a grind lowers the sets to come). */
+    /** `auto` (logging a set opens Rest), `showPlates` (plate hints are shown), `alert` (vibrate, sound or both), `warnSec` (the warning before a rest ends, 0 off) and `adjustLoad` (a grind lowers the sets to come). */
     const val REST = "rest"
 
-    /** `cues` (speak cues), `cueEvery` (half, one or time) and `autopause`: what a run does. */
+    /** `cues` (speak cues), `cueEvery` (half, one or time) and `autopause`: what a run does. `outfit` and `skin`: its runner on the map. */
     const val RUNNING = "running"
 
     /** `theme` (light, dark, system) and `titleFont` (qalaTest, faustina). */
@@ -265,7 +268,6 @@ class SettingsRepository(
 
     suspend fun setShowPlates(on: Boolean) = leaf(SettingsGroups.REST, "showPlates", JsonPrimitive(on))
 
-    suspend fun setLearnFromTaps(on: Boolean) = leaf(SettingsGroups.REST, "learn", JsonPrimitive(on))
 
     suspend fun setRestAlert(alert: RestAlert) = leaf(SettingsGroups.REST, "alert", JsonPrimitive(alert.wire))
 
@@ -273,6 +275,10 @@ class SettingsRepository(
         require(seconds in RestSettings.WarnChoices) { "the rest warning is off, 10, 15 or 30 seconds" }
         leaf(SettingsGroups.REST, "warnSec", JsonPrimitive(seconds))
     }
+
+    suspend fun setWarnChime(chime: Chime) = leaf(SettingsGroups.REST, "warnChime", JsonPrimitive(chime.wire))
+
+    suspend fun setStartChime(chime: Chime) = leaf(SettingsGroups.REST, "startChime", JsonPrimitive(chime.wire))
 
     suspend fun setAdjustLoad(on: Boolean) = leaf(SettingsGroups.REST, "adjustLoad", JsonPrimitive(on))
 
@@ -283,6 +289,10 @@ class SettingsRepository(
     suspend fun setCueEvery(every: CueEvery) = leaf(SettingsGroups.RUNNING, "cueEvery", JsonPrimitive(every.wire))
 
     suspend fun setAutopause(on: Boolean) = leaf(SettingsGroups.RUNNING, "autopause", JsonPrimitive(on))
+
+    suspend fun setRunnerOutfit(outfit: RunnerOutfit) = leaf(SettingsGroups.RUNNING, "outfit", JsonPrimitive(outfit.wire))
+
+    suspend fun setRunnerSkin(skin: RunnerSkin) = leaf(SettingsGroups.RUNNING, "skin", JsonPrimitive(skin.wire))
 
     // ---- appearance ----
 

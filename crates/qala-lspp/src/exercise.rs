@@ -750,7 +750,7 @@ pub fn exercise_get_volume_multiplier(t: &ExerciseType, settings: &dyn ExerciseS
     match t.id.as_str() {
         "arnoldPress" | "overheadPress" | "shoulderPress" | "shoulderPressParallelGrip" | "lateralRaise"
         | "frontRaise" | "seatedFrontRaise" | "reverseFly" | "uprightRow" | "benchPress" | "inclineBenchPress"
-        | "declineBenchPress" | "inclineChestPress" | "chestFly" | "inclineChestFly" | "aroundTheWorld"
+        | "declineBenchPress" | "inclineChestPress" | "chestFly" | "inclineChestFly" | "aroundTheWorld" | "floorPress" | "supinatedRow"
         | "bentOverRow" | "chestSupportedRow" | "inclineRow" | "renegadeRow" | "deadlift" | "romanianDeadlift"
         | "straightLegDeadlift" | "stiffLegDeadlift" | "shrug" | "skullcrusher" | "lunge" | "reverseLunge"
         | "splitSquat" | "bulgarianSplitSquat" | "stepUp" => 2.0,
@@ -964,7 +964,7 @@ mod tests {
         assert!(!exercise_exists("Gone", &custom));
         assert!(exercise_exists("Bench Press", &custom));
         let all = exercise_all(&custom);
-        assert_eq!((all[0].id.as_str(), all.len()), ("c2", 212));
+        assert_eq!((all[0].id.as_str(), all.len()), ("c2", 222));
         assert_eq!(exercise_get_by_id("c1", &custom).default_warmup, Some(45));
     }
 }

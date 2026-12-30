@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +39,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,7 +49,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -70,7 +66,6 @@ import com.qala.app.today.effortText
 import com.qala.data.core.ProcessedRun
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunLive
-import com.qala.data.core.RunPoint
 import com.qala.data.core.RunLiveStep
 import com.qala.data.core.RunPlanOutcome
 import com.qala.data.core.RunStepIntensity
@@ -107,10 +102,11 @@ import com.qala.design.beamerSurface
 import kotlinx.coroutines.launch
 
 /*
- * Run (DESIGN 7.14): Start, Live and Summary over the run state in [RunRecording], all on the wash (DECISIONS S51). Start shows the
- * planned run, the GPS, the cues switch and asks for what the run needs, with Start run in a bar at the bottom; Live draws miles
- * largest with time and pace straight on the wash, a square ember pause and Finish run in the bar; Summary draws six figures and the
- * run's charts on the wash, then the splits and the effort pick on cards, then Save. Live outdoors swipes to a Map page. No
+ * Run (DESIGN 7.14): Start, Live and Summary over the run state in [RunRecording], on the wash (DECISIONS S51) but for an outdoor
+ * Live, which is a full-screen map ([LiveMapRun]). Start shows the
+ * planned run, the GPS, the cues switch and asks for what the run needs, with Start run in a bar at the bottom; the treadmill Live draws the
+ * time largest, a square ember pause and Finish run in the bar; Summary draws six figures and the
+ * run's charts on the wash, then the splits and the effort pick on cards, then Save.  No
  * rTSS, climb or "for tomorrow", and the guided run is not built (DECISIONS S40).
  */
 
@@ -127,7 +123,7 @@ fun RunRoute(snapshot: EngineSnapshot, onBack: () -> Unit) {
     val gym by container.settings.gym.collectAsState(initial = GymSettings())
     when (val s = state) {
         RunState.Idle -> StartRun(snapshot, gym, onBack)
-        is RunState.Active -> LiveRun(s, snapshot.unit)
+        is RunState.Active -> if (s.run.indoor) LiveRun(s, snapshot.unit) else LiveMapRun(s, snapshot.unit)
         is RunState.Finished -> RunSummary(s, snapshot.unit, onBack)
     }
 }
@@ -203,6 +199,8 @@ private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> U
             blocked = true        // approximate-only is not enough to record an outdoor run
         }
     }
+    // Asking from the status line starts nothing; the line is read again when the dialog closes.
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     fun start() {
         if (indoor) {
             blocked = false
@@ -232,7 +230,11 @@ private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> U
                 }
             }
             WashCard(contentPadding = 0.dp) {
-                GroupRow {
+                val unallowed = !indoor && !granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                GroupRow(
+                    // The status line that asks for location asks for it when tapped.
+                    if (unallowed) Modifier.clickable(role = Role.Button, onClickLabel = "Allow location") { allow.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) } else Modifier,
+                ) {
                     QalaIcon(QalaIcons.SignalHigh, null, size = 18.dp, tint = if (indoor || gps.good) c.progress else c.fgMuted)
                     QalaText(
                         if (indoor) "Treadmill timer — no GPS needed" else gps.text,
@@ -281,6 +283,11 @@ private fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> U
                         Modifier.padding(16.dp),
                         QalaType.hint,
                         c.accent,
+                    )
+                    LinkButton(
+                        "Open app settings",
+                        onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) },
+                        Modifier.padding(start = 16.dp),
                     )
                 }
             }
@@ -364,15 +371,11 @@ private fun rememberGpsStatus(indoor: Boolean): GpsStatus {
 private val StartButton = 64.dp
 private val LiveControl = 72.dp
 
-/** The page dots under the Live pager: one row, each dot a 24 dp tap target. */
-private val PagerDots = 24.dp
-
-/** What the Map page spends beside the map: the figures row, the card's header and the attribution lines. Tuned on the emulator. */
-private val MapPageChrome = 190.dp
 
 /** The Live head's height, over-reserved (the status gap, two title lines under the kicker, the page's top padding) so centring the figures never makes the page scroll. */
 private val LiveHeadReserve = 12.dp + 84.dp + 16.dp
 
+/** A treadmill run: no map, so the numbers have the screen. An outdoor run is [LiveMapRun]. */
 @Composable
 private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
     val container = LocalAppContainer.current
@@ -381,25 +384,15 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
     val c = Qala.colors
     val live = state.live
     val paused = state.run.paused
-    val indoor = state.run.indoor
     val step = live?.step
     val steps = state.run.opts?.workout?.steps.orEmpty()
     val nextStep = step?.let { steps.getOrNull(it.step.index + 1) }
-    val pager = rememberPagerState { 2 }
-    val scope = rememberCoroutineScope()
-    // The Live map follows the accepted fixes. Points only carry position: the line and the
-    // start/finish dots need nothing else, and there are no splits yet.
-    val track by container.runRecording.track.collectAsState()
-    val trackPoints = remember(track) {
-        track.map { RunPoint(t = 0.0, lat = it.lat, lon = it.lon, speedMps = 0.0, distM = 0.0, acc = 0.0) }
-    }
-
     // Keep screen awake & speak cues locally when indoor without the foreground service.
-    DisposableEffect(indoor) {
-        if (indoor) view.keepScreenOn = true
-        onDispose { if (indoor) view.keepScreenOn = false }
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
     }
-    val localCues = indoor && !granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+    val localCues = !granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
     if (localCues) {
         val player = remember(context) { CuePlayer(context) }
         DisposableEffect(player) { onDispose { player.shutdown() } }
@@ -410,40 +403,18 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
         }
     }
 
-    val figures = if (indoor) {
-        listOfNotNull(
-            "Elapsed" to elapsedText(live?.elapsedSec ?: 0.0),
-            step?.let { "Step" to "${it.step.index + 1} / ${steps.size.coerceAtLeast(1)}" },
-            state.hr?.let { "HR" to it.toString() },
-        )
-    } else if (state.run.isWalkRun) {
-        listOfNotNull(
-            "Elapsed" to elapsedText(live?.elapsedSec ?: 0.0),
-            "Distance" to "${distanceText(live?.distM ?: 0.0, unit)} ${distanceUnit(unit)}",
-            state.hr?.let { "HR" to it.toString() },
-        )
-    } else {
-        listOfNotNull(
-            "Time" to elapsedText(live?.elapsedSec ?: 0.0),
-            "Pace" to paceText(live?.current?.paceSecPerM, unit),
-            "Avg" to paceText(live?.avg?.paceSecPerM, unit),
-            state.hr?.let { "HR" to it.toString() },
-        )
-    }
+    val figures = listOfNotNull(
+        "Elapsed" to elapsedText(live?.elapsedSec ?: 0.0),
+        step?.let { "Step" to "${it.step.index + 1} / ${steps.size.coerceAtLeast(1)}" },
+        state.hr?.let { "HR" to it.toString() },
+    )
 
-    val heroValue = when {
-        step != null && (indoor || state.run.isWalkRun) ->
-            step.remaining.sec?.let(::elapsedText)
-                ?: step.remaining.distM?.let { distanceText(it, unit) }
-                ?: elapsedText(live?.elapsedSec ?: 0.0)
-        indoor -> elapsedText(live?.elapsedSec ?: 0.0)
-        else -> distanceText(live?.distM ?: 0.0, unit)
-    }
+    val heroValue = step?.let { s -> s.remaining.sec?.let(::elapsedText) ?: s.remaining.distM?.let { distanceText(it, unit) } }
+        ?: elapsedText(live?.elapsedSec ?: 0.0)
     val heroLabel = when {
-        step != null && (indoor || state.run.isWalkRun) ->
-            if (step.remaining.sec != null) "${stepLabel(step.step.kind, step.step.intensity)} remaining" else "${distanceUnit(unit)} left"
-        indoor -> "treadmill time"
-        else -> if (unit == WeightUnit.Kg) "kilometres" else "miles"
+        step == null -> "treadmill time"
+        step.remaining.sec != null -> "${stepLabel(step.step.kind, step.step.intensity)} remaining"
+        else -> "${distanceUnit(unit)} left"
     }
 
     // The figures sit centred between the head and the bar. The page scrolls, so its content has no height to centre in: the screen's own
@@ -453,7 +424,7 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
         WashPage(
             scroll = rememberScrollState(),
             scrim = WashScrim.Soft,
-            head = { LiveHead(state.run.title, paused, indoor) },
+            head = { LiveHead(state.run.title, paused) },
             pinned = {
                 PinnedBar {
                     // A square ember button, the DESIGN 7.14 pause. 72 dp so a thumb finds it with a hand that is moving.
@@ -508,46 +479,14 @@ private fun LiveRun(state: RunState.Active, unit: WeightUnit) {
                 }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     LinkButton(
-                        "Stop — something hurts",
+                        "Stop, something hurts",
                         onClick = { container.runRecording.finishWithPain() },
                         color = Wash.Text2,
                     )
                 }
             }
             }
-            if (indoor) {
-                numbers(room)
-            } else {
-                val pageRoom = room - PagerDots
-                HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, beyondViewportPageCount = 1) { page ->
-                    if (page == 0) {
-                        numbers(pageRoom)
-                    } else {
-                        Column(Modifier.fillMaxWidth().height(pageRoom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                WashFigure("Distance", "${distanceText(live?.distM ?: 0.0, unit)} ${distanceUnit(unit)}", 34, Modifier.weight(1f), TextAlign.Center)
-                                WashFigure("Time", elapsedText(live?.elapsedSec ?: 0.0), 34, Modifier.weight(1f), TextAlign.Center)
-                                WashFigure("Pace", paceText(live?.current?.paceSecPerM, unit), 34, Modifier.weight(1f), TextAlign.Center)
-                            }
-                            RunMap(trackPoints, emptyList(), unit, Modifier.fillMaxWidth(), followLast = true, mapHeight = (pageRoom - MapPageChrome).coerceAtLeast(120.dp))
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().height(PagerDots), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    listOf("Numbers", "Map").forEachIndexed { i, name ->
-                        val here = pager.currentPage == i
-                        Box(
-                            Modifier
-                                .size(PagerDots)
-                                .clickable(role = Role.Tab, onClickLabel = "Show $name") { scope.launch { pager.animateScrollToPage(i) } }
-                                .semantics { contentDescription = name; selected = here },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(8.dp).background(if (here) Color.White else Color.White.copy(alpha = 0.4f), CircleShape))
-                        }
-                    }
-                }
-            }
+            numbers(room)
             Spacer(Modifier.height(LiveControl))          // the pinned bar is this tall over the last row
         }
     }
@@ -592,7 +531,7 @@ private fun GuidedStepBanner(
     }
 }
 
-private fun stepLabel(kind: RunStepKind, intensity: RunStepIntensity?): String = when (kind) {
+internal fun stepLabel(kind: RunStepKind, intensity: RunStepIntensity?): String = when (kind) {
     RunStepKind.Warmup -> "Warm-up"
     RunStepKind.Work -> if (intensity == RunStepIntensity.Conversational) "Run" else "Work"
     RunStepKind.Walk -> "Walk"
@@ -605,15 +544,11 @@ private fun stepLabel(kind: RunStepKind, intensity: RunStepIntensity?): String =
  * 30 sp title the board has, in the same faces. A paused run's dot goes quiet.
  */
 @Composable
-private fun LiveHead(title: String, paused: Boolean, indoor: Boolean = false) {
+private fun LiveHead(title: String, paused: Boolean) {
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.padding(end = 8.dp).size(8.dp).background(if (paused) Wash.Line else Wash.ChartEmber, CircleShape))
-            val tag = when {
-                paused -> "Paused"
-                indoor -> "Indoor · treadmill"
-                else -> "Recording"
-            }
+            val tag = if (paused) "Paused" else "Indoor · treadmill"
             QalaText(tag.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 1)
         }
         QalaText(title, Modifier.semantics { heading() }, Wash.Title, Wash.Text, maxLines = 2)

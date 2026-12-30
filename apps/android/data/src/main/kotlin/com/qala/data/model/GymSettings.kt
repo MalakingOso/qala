@@ -121,6 +121,22 @@ enum class RestAlert(val wire: String) {
     }
 }
 
+/** A sound the rest timer can play. [Default] is the phone's notification sound, or the soft tick for the warning. */
+enum class Chime(val wire: String, val label: String) {
+    Default("default", "Default"),
+    Pips("pips", "Pips"),
+    Bell("bell", "Bell"),
+    Marimba("marimba", "Marimba"),
+    Rise("rise", "Rise"),
+    Bowl("bowl", "Bowl"),
+    Buzzer("buzzer", "Buzzer"),
+    ;
+
+    companion object {
+        fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: Default
+    }
+}
+
 /** What logging a set does. */
 data class RestSettings(
     /** Logging a set opens Rest. Off, the logger just moves to the next set. */
@@ -128,12 +144,13 @@ data class RestSettings(
     /** The plates for a set show on its row, on Rest and on the warm-up's ramp steps. */
     val showPlates: Boolean = true,
     val alert: RestAlert = RestAlert.Vibrate,
-    /** The rest plan learns the lifter's pace from the rests taken (D32). Off, every rest is planned at the base. */
-    val learn: Boolean = true,
     /** Seconds before the end of a rest that a short buzz and a soft tick say it is nearly over; 0 is off (S45). */
     val warnSec: Int = 10,
     /** A grind lowers or drops the sets still to come when the rest would run past its cap or it is the second in a row (S47). */
     val adjustLoad: Boolean = true,
+    /** The sound of the warning, and of the end of a rest (time to start), when [alert] has sound. */
+    val warnChime: Chime = Chime.Default,
+    val startChime: Chime = Chime.Default,
 ) {
     companion object {
         /** What the warning can be set to: off, then seconds before the end. */
@@ -176,8 +193,43 @@ enum class CueEvery(val wire: String) {
     }
 }
 
-/** What a run does: speak cues and how often, pause itself when you stop. */
-data class RunningSettings(val cues: Boolean = true, val cueEvery: CueEvery = CueEvery.Half, val autopause: Boolean = true)
+/** What the runner on the run map wears. */
+enum class RunnerOutfit(val wire: String, val label: String) {
+    Ember("ember", "Ember"),
+    Dune("dune", "Dune"),
+    Night("night", "Night"),
+    Tide("tide", "Tide"),
+    ;
+
+    companion object {
+        fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: Ember
+    }
+}
+
+/** The runner's skin. [Stone], a blue grey, is the default, so the app assumes nothing about anyone. */
+enum class RunnerSkin(val wire: String, val label: String) {
+    Stone("stone", "Stone"),
+    Porcelain("porcelain", "Porcelain"),
+    Light("light", "Light"),
+    Medium("medium", "Medium"),
+    Tan("tan", "Tan"),
+    Brown("brown", "Brown"),
+    Deep("deep", "Deep"),
+    ;
+
+    companion object {
+        fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: Stone
+    }
+}
+
+/** What a run does (speak cues and how often, pause itself when you stop) and how its runner looks on the map. */
+data class RunningSettings(
+    val cues: Boolean = true,
+    val cueEvery: CueEvery = CueEvery.Half,
+    val autopause: Boolean = true,
+    val outfit: RunnerOutfit = RunnerOutfit.Ember,
+    val skin: RunnerSkin = RunnerSkin.Stone,
+)
 
 data class AppearanceSettings(val theme: ThemeMode = ThemeMode.Light, val titleFont: TitleFont = TitleFont.QalaTest)
 
@@ -226,14 +278,17 @@ data class GymSettings(
                     auto = rest.leaf("auto", Boolean.serializer(), auto.auto),
                     showPlates = rest.leaf("showPlates", Boolean.serializer(), auto.showPlates),
                     alert = RestAlert.of(rest.leaf("alert", String.serializer(), auto.alert.wire)),
-                    learn = rest.leaf("learn", Boolean.serializer(), auto.learn),
                     warnSec = rest.leaf("warnSec", Int.serializer(), auto.warnSec).takeIf { it in RestSettings.WarnChoices } ?: auto.warnSec,
                     adjustLoad = rest.leaf("adjustLoad", Boolean.serializer(), auto.adjustLoad),
+                    warnChime = Chime.of(rest.leaf("warnChime", String.serializer(), auto.warnChime.wire)),
+                    startChime = Chime.of(rest.leaf("startChime", String.serializer(), auto.startChime.wire)),
                 ),
                 running = RunningSettings(
                     cues = running.leaf("cues", Boolean.serializer(), true),
                     cueEvery = CueEvery.of(running.leaf("cueEvery", String.serializer(), CueEvery.Half.wire)),
                     autopause = running.leaf("autopause", Boolean.serializer(), true),
+                    outfit = RunnerOutfit.of(running.leaf("outfit", String.serializer(), RunnerOutfit.Ember.wire)),
+                    skin = RunnerSkin.of(running.leaf("skin", String.serializer(), RunnerSkin.Stone.wire)),
                 ),
                 appearance = AppearanceSettings(
                     theme = ThemeMode.of(look.leaf("theme", String.serializer(), ThemeMode.Light.wire)),

@@ -1,5 +1,6 @@
 package com.qala.app.plan
 
+import com.qala.design.LinkButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import com.qala.data.core.dayName
 import com.qala.data.model.WeightUnit
 import com.qala.data.repo.NewRun
 import com.qala.design.InkButton
-import com.qala.design.LocalBarClearance
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
@@ -73,24 +73,28 @@ fun AddToDayButtons(isToday: Boolean, dayCount: Int, onSheet: (AddSheet) -> Unit
  * lifting screens with the sets typed in and is saved on that day. A past run is a distance and a time.
  */
 @Composable
-fun AddToDaySheets(sheet: AddSheet, date: String, today: String, dayCount: Int, unit: WeightUnit, onClose: () -> Unit, onGo: (Destination) -> Unit) {
+fun AddToDaySheets(sheet: AddSheet, date: String, today: String, dayCount: Int, near: Int?, unit: WeightUnit, onClose: () -> Unit, onGo: (Destination) -> Unit) {
     val container = LocalAppContainer.current
-    WorkoutSheet(sheet == AddSheet.Workout, date, date == today, dayCount, unit, onClose = onClose, onGo = { onClose(); onGo(Destination.Workout) })
+    WorkoutSheet(sheet == AddSheet.Workout, date, date == today, dayCount, near, unit, onClose = onClose, onGo = { onClose(); onGo(Destination.Workout) })
     RunSheet(sheet == AddSheet.Run, date, unit, onClose = onClose, noonMs = noonOf(date, container.env.clock.zone))
 }
 
 @Composable
-private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount: Int, unit: WeightUnit, onClose: () -> Unit, onGo: () -> Unit) {
+private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount: Int, near: Int?, unit: WeightUnit, onClose: () -> Unit, onGo: () -> Unit) {
     val container = LocalAppContainer.current
     val c = Qala.colors
     val ui = rememberCoroutineScope()
     val active by container.programs.active.collectAsState(initial = null)
     val exerciseData by container.settings.exerciseData.collectAsState(initial = JsonObject(emptyMap()))
-    val days by produceState<List<Pair<Int, String>>>(emptyList(), active, dayCount, unit, exerciseData) {
+    var numbered by remember { mutableStateOf(true) }
+    val days by produceState<List<Pair<Int, String>>>(emptyList(), active, dayCount, near, unit, exerciseData) {
         value = withContext(Dispatchers.Default) {
             val program = active ?: return@withContext emptyList()
             val evaluated = container.programEngine.evaluate(program.text, program.name, unit, exerciseData)
-            (1..dayCount).map { day -> day to (QalaCore.dayName(evaluated.program, day) ?: "Day $day") }
+            // A two-a-day block repeats its headings week after week, so it offers the week the plan is on.
+            numbered = evaluated.afternoons.isEmpty()
+            val offered = if (evaluated.afternoons.isEmpty()) 1..dayCount else evaluated.weekOf(near ?: 1)
+            offered.map { day -> day to (QalaCore.dayName(evaluated.program, day) ?: "Day $day") }
         }
     }
     var message by remember(open) { mutableStateOf<String?>(null) }
@@ -110,7 +114,7 @@ private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount
                             val at = if (isToday) null else noonOf(date, container.env.clock.zone)
                             when (container.workout.open(day, picked = true, backdatedMs = at)) {
                                 Opened.Ready -> onGo()
-                                Opened.Busy -> message = "Finish or discard the workout in progress first."
+                                Opened.Busy -> message = BusyMessage
                                 Opened.NoDay -> message = "That day has nothing prescribed."
                             }
                         }
@@ -119,14 +123,16 @@ private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // A program whose days are just numbered ("Day 3") has nothing to add to the name.
-                if (name != "Day $day") QalaText("Day $day", Modifier.width(56.dp), QalaType.hint, c.fgMuted)
+                if (numbered && name != "Day $day") QalaText("Day $day", Modifier.width(56.dp), QalaType.hint, c.fgMuted)
                 QalaText(name, style = QalaType.bodyStrong, color = c.fg)
             }
         }
         message?.let { QalaText(it, Modifier.padding(top = 10.dp), QalaType.bodyStrong, c.danger) }
-        Spacer(Modifier.height(LocalBarClearance.current))
+        if (message == BusyMessage) LinkButton("Go to the workout", onClick = onGo)
     }
 }
+
+private const val BusyMessage = "Finish or discard the workout in progress first."
 
 @Composable
 private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () -> Unit, noonMs: Long) {
@@ -156,7 +162,6 @@ private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () 
                 large = true,
                 enabled = meters != null && mins != null,
             )
-            Spacer(Modifier.height(LocalBarClearance.current))
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

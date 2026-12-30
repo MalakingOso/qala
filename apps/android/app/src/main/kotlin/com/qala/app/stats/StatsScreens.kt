@@ -123,6 +123,8 @@ private fun Empty(text: String) {
 
 // ---- Progress ----
 
+private var lastProgress: ProgressStats? = null
+
 /**
  * Progress on the Glass carrier: a chip per main lift under the head, the picked lift's e1RM as the hero card, then this week's sets by
  * muscle and the weeks of running. The picked lift is kept across a rotation.
@@ -130,8 +132,10 @@ private fun Empty(text: String) {
 @Composable
 fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (ExerciseRef) -> Unit = {}) {
     val container = LocalAppContainer.current
-    val stats by produceState<ProgressStats?>(null, snapshot) {
+    // The last figures, so a Progress come back to is as long as it was at once and keeps its place.
+    val stats by produceState(lastProgress, snapshot) {
         value = withContext(container.env.work) { Stats.progress(snapshot, container.env.clock.nowMs(), container.env.clock.zone) }
+        lastProgress = value
     }
     val unit = snapshot.unit
     val s = stats
@@ -573,7 +577,7 @@ private fun TableRows(rows: List<Pair<String, String>>) {
  * on it, and Done is pinned. [saveError] is the message when the save failed and the workout was kept.
  */
 @Composable
-fun SessionCompleteScreen(scroll: ScrollState, onDone: () -> Unit) {
+fun SessionCompleteScreen(scroll: ScrollState, onDone: () -> Unit, onToday: () -> Unit = onDone) {
     val container = LocalAppContainer.current
     val summary by container.workout.summary.collectAsState()
     val saveError by container.workout.saveError.collectAsState()
@@ -582,7 +586,7 @@ fun SessionCompleteScreen(scroll: ScrollState, onDone: () -> Unit) {
         scroll,
         WashScrim.Board3,
         head = { ScreenHead(if (saveError != null) "Not saved" else "Session complete", eyebrow = s?.dayName) },
-        pinned = { PinnedBar { PrimaryButton(if (saveError != null) "Back to Today" else "Done", onDone, large = true) } },
+        pinned = { PinnedBar { PrimaryButton(if (saveError != null) "Back to Today" else "Done", if (saveError != null) onToday else onDone, large = true) } },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             saveError?.let { WashCard(contentPadding = 16.dp) { QalaText(it, style = QalaType.body, color = Qala.colors.fg) } }

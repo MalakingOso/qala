@@ -269,8 +269,10 @@ private fun TodayContent(
     Layer(Slot.Sheet, Modifier.clearAndSetSemantics { }) { Box(Modifier.fillMaxSize().sheetSurface(sheetColor()) { 0.3f * drawer.q1 + 0.2f * drawer.q2 }) }
     Layer(Slot.Peek, Modifier.clearAndSetSemantics { }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PeekTile(model.nextRun, Modifier.weight(1f))
-            PeekTile(model.readiness, Modifier.weight(1f))
+            // A closed drawer's cards open it.
+            val open = Modifier.clickable(interactionSource = null, indication = null) { drawer.settle(DrawerStop.Half) }
+            PeekTile(model.nextRun, Modifier.weight(1f).then(open))
+            PeekTile(model.readiness, Modifier.weight(1f).then(open))
         }
     }
     Layer(Slot.List, Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }) {
@@ -285,10 +287,10 @@ private fun TodayContent(
             // The cards flow like a river of different sizes (Photos): each is as tall as its contents, and only the last card of the
             // shorter column grows, so the two columns end together. SheetCard carries its own 12 dp of air below, which the readiness tile has to as well.
             RiverColumns {
-                ReadinessTile(model.readiness, onGo, Modifier.padding(bottom = 12.dp))
-                SheetCard { InfoContent(model.weight, onGo) }
-                SheetCard { InfoContent(model.nextRun, onGo) }
-                SheetCard { WeekContent(model.week, onGo) }
+                ReadinessTile(model.readiness, onGo, Modifier.padding(bottom = 12.dp).opens("Open Progress") { onGo(Destination.Progress) })
+                SheetCard(Modifier.opens("Open Body") { onGo(Destination.Body) }) { InfoContent(model.weight, onGo) }
+                SheetCard(Modifier.opens("Open the run") { onGo(model.nextRun.action?.to ?: Destination.Plan) }) { InfoContent(model.nextRun, onGo) }
+                SheetCard(Modifier.opens("Open Progress") { onGo(Destination.Progress) }) { WeekContent(model.week, onGo) }
             }
         }
     }
@@ -354,10 +356,10 @@ private fun TodayCompact(model: TodayModel, hero: Hero, viewing: Int, ui: TodayU
             ActionBlock(hero, saveError, { 0f }, onGo)
             Spacer(Modifier.height(16.dp))
             model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
-            SheetCard { InfoContent(model.readiness, onGo) }
-            SheetCard { InfoContent(model.nextRun, onGo) }
-            SheetCard { WeekContent(model.week, onGo) }
-            SheetCard { InfoContent(model.weight, onGo) }
+            SheetCard(Modifier.opens("Open Progress") { onGo(Destination.Progress) }) { InfoContent(model.readiness, onGo) }
+            SheetCard(Modifier.opens("Open the run") { onGo(model.nextRun.action?.to ?: Destination.Plan) }) { InfoContent(model.nextRun, onGo) }
+            SheetCard(Modifier.opens("Open Progress") { onGo(Destination.Progress) }) { WeekContent(model.week, onGo) }
+            SheetCard(Modifier.opens("Open Body") { onGo(Destination.Body) }) { InfoContent(model.weight, onGo) }
         }
         TodayIcons(onGo, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp))
     }
@@ -433,6 +435,10 @@ private fun PeekTile(card: InfoCard, modifier: Modifier = Modifier) {
         card.lines.firstOrNull()?.let { QalaText(it, Modifier.padding(top = 4.dp), QalaType.body.copy(fontSize = 12.sp, lineHeight = 16.sp), c.fgSecondary, maxLines = 3) }
     }
 }
+
+/** A whole card as one tap target, without a ripple, as the links on it are. */
+private fun Modifier.opens(label: String, open: () -> Unit): Modifier =
+    clickable(interactionSource = null, indication = null, onClickLabel = label, role = Role.Button, onClick = open)
 
 @Composable
 private fun PlainNote(load: TodayLoad) {

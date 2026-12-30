@@ -9,6 +9,7 @@ import com.qala.data.core.evaluateRunPlan
 import com.qala.data.core.injuredOn
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftSetEntity
+import com.qala.data.db.LiftStage
 import com.qala.data.engine.EngineInput
 import com.qala.data.model.RunPlan
 import com.qala.data.model.RunPlanDay
@@ -31,6 +32,7 @@ import com.qala.data.today.Schedule
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlinx.serialization.json.jsonArray
 
 /*
  * The Plan screen's data (DESIGN 7.2): any week laid out on the same footing as Today's. The week comes from the same
@@ -71,10 +73,12 @@ data class PlanLift(
     val stub: Boolean = false,
     /** For a logged lift: the note left on the session. */
     val notes: String? = null,
+    /** For a logged lift: its session, to open it. */
+    val sessionId: String? = null,
 )
 
 /** A run the plan puts on a day. [off] is true when the day is skipped, so the run goes with it. */
-data class PlanRun(val plan: RunPlanDay, val logged: Boolean, val off: Boolean = false)
+data class PlanRun(val plan: RunPlanDay, val logged: Boolean, val off: Boolean = false, /** The logged run's id, to open it. */ val id: String? = null)
 
 /** One day of a planned week: the schedule's own [day] (what Today's strip reads), and what the Plan adds to it. */
 data class PlanDay(
@@ -89,6 +93,8 @@ data class PlanDay(
     val movesTo: String?,
     /** The muscle an injury guards on a lift day (at most one): the day still lifts, around it. */
     val injured: List<String>,
+    /** The second session of a two-a-day; [lift] is then the first. */
+    val secondLift: PlanLift? = null,
 ) {
     val date: String get() = day.date
 }
@@ -109,6 +115,8 @@ data class PlanWeekData(
     val runPlanName: String? = null,
     val runPlanWeekLabel: String? = null,
     val runPlanNote: String? = null,
+    /** How many weeks the program's two-a-days run before they start over; null for a one-a-day program. */
+    val twoADayWeeks: Int? = null,
 )
 
 /** The weeks the arrows reach, as offsets from this week: [minOffset] is zero or negative, [maxOffset] zero or more. */
@@ -139,7 +147,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val rules = RustDayRules(input.availability, skips)
         val evaluated: EvaluatedProgram? = input.program?.let { programs.evaluate(it.text, it.name, input.settings.unit, input.exerciseData) }
         val dayCount = evaluated?.dayCount ?: 0
-        val schedule = Schedule(input.settings.trainingWeekdays.toSet(), dayCount, input.liftSessions.map { it.session }, rules, input.programStart(zone))
+        val schedule = Schedule(input.settings.trainingWeekdays.toSet(), dayCount, input.liftSessions.map { it.session }, rules, input.programStart(zone), evaluated?.afternoons.orEmpty())
 
         val runPlanStatus = input.activeRunPlan?.let { active ->
             val logEntries = input.runs.map { r ->
@@ -181,28 +189,39 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val days = week.days.map { day ->
             val date = day.date
             val shifts = day.reason?.let { rules.shiftsPlan(it) } ?: false
-            val programDay = day.programDay
-            val lift = if (day.kind == DayKind.LIFT && programDay != null) {
-                val logged = if (day.logged) schedule.liftedOn(date)?.let { entity -> input.liftSessions.firstOrNull { it.session.id == entity.id } } else null
-                if (logged != null) {
-                    // A lift from before this program was picked keeps its sets but not a day name: that index is an earlier program's.
-                    loggedLift(logged, programDay, evaluated.takeIf { day.inProgram }, overview(programDay, sets = false).takeIf { day.inProgram }, vacation = day.vacation)
-                } else {
-                    overview(programDay, sets = true)?.let { o -> PlanLift(programDay, o.dayName, o.mainExerciseName, LiftSource.PLANNED, o.exercises) }
-                }
-            } else {
-                null
+            // The logged session of [slot]: on a two-a-day each session is found by its own program day, else the day's last one.
+            fun loggedOn(slot: Int): LiftSessionWithEntries? {
+                if (!day.logged) return null
+                if (day.secondDay == null) return schedule.liftedOn(date)?.let { entity -> input.liftSessions.firstOrNull { it.session.id == entity.id } }
+                return input.liftSessions.filter {
+                    it.session.stage != LiftStage.WARMUP && it.session.programDayIndex == slot && schedule.inProgram(it.session) &&
+                        IsoTime.localDateKey(it.session.startedAtMs, it.session.offsetMin) == date
+                }.maxByOrNull { it.session.startedAtMs }
             }
+            fun liftOf(slot: Int): PlanLift? {
+                val logged = loggedOn(slot)
+                // A lift from before this program was picked keeps its sets but not a day name: that index is an earlier program's.
+                return if (logged != null) {
+                    loggedLift(logged, slot, evaluated.takeIf { day.inProgram }, overview(slot, sets = false).takeIf { day.inProgram }, vacation = day.vacation)
+                } else {
+                    overview(slot, sets = true)?.let { o -> PlanLift(slot, o.dayName, o.mainExerciseName, LiftSource.PLANNED, o.exercises) }
+                }
+            }
+            val programDay = day.programDay.takeIf { day.kind == DayKind.LIFT }
+            val lift = programDay?.let(::liftOf)
+            val secondLift = day.secondDay?.takeIf { day.kind == DayKind.LIFT }?.let(::liftOf)
             val runDay = effectiveRunPlan.on(day.weekday)
-            val ranOn = runDay != null && day.reason == null && input.runs.any { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == date }
+            val ran = if (runDay != null && day.reason == null) input.runs.firstOrNull { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) == date } else null
+            val ranOn = ran != null
             PlanDay(
                 day = day,
                 training = schedule.isTrainingWeekday(date),
                 lift = lift,
-                run = runDay?.let { PlanRun(it, ranOn, off = day.reason != null) },
+                run = runDay?.let { PlanRun(it, ranOn, off = day.reason != null, id = ran?.id) },
                 status = day.reason?.let { DayStatuses.of(date, input.availability, skips, it, emptyList(), shifts) },
                 movesTo = if (shifts && schedule.isTrainingWeekday(date)) nextLiftAfter(schedule, date, today, input) else null,
                 injured = if (day.kind == DayKind.LIFT && day.reason == null) QalaCore.injuredOn(date, input.availability, skips) else emptyList(),
+                secondLift = secondLift,
             )
         }
         val runWeekLabel = runPlanStatus?.viewedWeek?.let { w -> "Week $w of ${runPlanStatus.totalWeeks}" }
@@ -217,6 +236,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             runPlanName = input.activeRunPlan?.name,
             runPlanWeekLabel = runWeekLabel,
             runPlanNote = runPlanStatus?.viewedWeekNote,
+            twoADayWeeks = evaluated?.takeIf { it.afternoons.isNotEmpty() }?.program?.getValue("weeks")?.jsonArray?.size,
         )
     }
 
@@ -255,6 +275,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             dayName = if (vacation) "Vacation · ${VacationProgram.dayName(programDay)}" else evaluated?.let { QalaCore.dayName(it.program, programDay) },
             mainExerciseName = if (vacation) "Bodyweight" else names?.mainExerciseName,
             source = LiftSource.LOGGED,
+            sessionId = session.session.id,
             exercises = exercises,
             doneAtMs = session.session.startedAtMs,
             doneOffsetMin = session.session.offsetMin,

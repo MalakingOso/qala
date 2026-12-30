@@ -1,5 +1,7 @@
 package com.qala.design
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -56,6 +58,9 @@ private const val OpenMs = 240
 private const val CloseMs = 200
 private val SheetRadius = 12.dp
 
+/** A sheet tells the shell it is up (+1) and gone (-1), so the tab bar does not draw over it. */
+val LocalSheetCover = staticCompositionLocalOf<(Int) -> Unit> { {} }
+
 /**
  * A bottom sheet over the screen it is composed over (the scrim covers what it is placed over, so compose it once, in
  * the shell, above the tab bar). [open] drives it; every way out ends in [onClose]: the scrim, the system Back (a
@@ -95,6 +100,11 @@ fun QalaSheet(
     }
     BackHandler(enabled = open, onBack = onClose)
     if (!open && !settled) return
+    val cover = LocalSheetCover.current
+    DisposableEffect(cover) {
+        cover(1)
+        onDispose { cover(-1) }
+    }
 
     val c = Qala.colors
     val rail = railColors()

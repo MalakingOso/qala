@@ -91,7 +91,7 @@ class BuiltinsTest {
     }
 
     @Test
-    fun excitingLiftSupersetsLabelsAndOptionalStartingWeights() {
+    fun excitingLiftIsSixTwoADaysAndADeload() {
         val plan = Builtins.ExcitingLift
         assertTrue(plan.startsOptional)
         assertEquals(plan.startingLifts.size, plan.startingLifts.map { it.name }.toSet().size)
@@ -99,22 +99,39 @@ class BuiltinsTest {
 
         val data60 = StartingWeights.merge(plan, JsonObject(emptyMap()), plan.startingLifts.associate { it.key to 60.0 }, WeightUnit.Lb)!!
         val p = engine.evaluate(plan.text, plan.programName, WeightUnit.Lb, data60)
-        assertEquals(listOf("Upper A", "Lower A", "Upper B", "Lower B"), (1..4).map { engine.liftPlan(p, it, plan.programName, WeightUnit.Lb)!!.dayName })
-        for (d in 1..4) {
-            val ex = engine.liftPlan(p, d, plan.programName, WeightUnit.Lb)!!.exercises
-            assertEquals(6, ex.size)
-            assertEquals(listOf("A", "A"), ex.takeLast(2).map { it.superset })
-            assertEquals(emptyList<String?>(), ex.dropLast(2).mapNotNull { it.superset })
-            assertEquals(listOf(60, 60), ex.takeLast(2).map { it.sets.last().timerSec })
-        }
-        // Labels name exercises (e.g., Supinated Row), dumbbell starts above 40lb aren't capped, partial entry leaves defaults positive.
-        assertEquals("Supinated Row", engine.liftPlan(p, 3, plan.programName, WeightUnit.Lb)!!.exercises[1].name)
-        val dbs = (1..4).flatMap { engine.liftPlan(p, it, plan.programName, WeightUnit.Lb)!!.exercises }.filter { it.equipment == "dumbbell" }
+        assertEquals(72, p.dayCount)
+        assertEquals((2..72 step 2).toSet(), p.afternoons)
+        assertEquals(61..72, p.weekOf(61))
+        fun day(d: Int, of: EvaluatedProgram = p) = engine.liftPlan(of, d, plan.programName, WeightUnit.Lb)!!
+        assertEquals("Pull A AM", day(1).dayName)
+        assertEquals("Legs B PM (deload)", day(72).dayName)
+
+        // 105 working sets a week and three of pass-throughs; the deload halves each exercise, rounding up.
+        fun sets(d: Int) = day(d).exercises.map { it.sets.size }
+        assertEquals(108, (1..12).sumOf { sets(it).sum() })
+        (1..12).forEach { assertEquals(sets(it).map { n -> (n + 1) / 2 }, sets(it + 60)) }
+        val dbs = (1..12).flatMap { day(it).exercises }.filter { it.equipment == "dumbbell" }
         assertTrue(dbs.isNotEmpty() && dbs.all { kotlin.math.abs(it.sets.first().weight!! - 60.0) < 0.01 })
 
-        val partial = StartingWeights.merge(plan, JsonObject(emptyMap()), mapOf("squat_barbell" to 200.0), WeightUnit.Lb)!!
-        val lower = engine.liftPlan(engine.evaluate(plan.text, plan.programName, WeightUnit.Lb, partial), 2, plan.programName, WeightUnit.Lb)!!.exercises
-        assertEquals(200.0, lower.first().sets.first().weight!!, 2.5)
-        assertTrue(lower.drop(1).all { (it.sets.first().weight ?: 0.0) > 0.0 })
+        // Week 1's progress reaches the deload, and finishing a deload day moves nothing.
+        val moved = finishDay(plan, p, data60, 1, WeightUnit.Lb)
+        assertTrue(day(61, moved).exercises.first { it.name == "Bent Over Row" }.sets.first().reps > day(61).exercises.first { it.name == "Bent Over Row" }.sets.first().reps)
+        val rested = finishDay(plan, p, data60, 61, WeightUnit.Lb)
+        assertEquals((1..12).map { d -> day(d).exercises.map { it.sets } }, (1..12).map { d -> day(d, rested).exercises.map { it.sets } })
+    }
+
+    @Test
+    fun theFourDayPlanHandsItsWeightsToTheSixDayOne() {
+        val old = engine.evaluate(
+            "# Week 1\n## Upper A\nBent Over Row, Barbell / 4x9 / 135lb / 90s / progress: dp(5lb, 8, 10)\n## Lower A\nLeg Press / 3x10 / 270lb / 60s\n",
+            "old.md", WeightUnit.Lb, JsonObject(emptyMap()),
+        )
+        assertTrue(isFourDay("## Upper A"))
+        val data = carryWeights(engine, old, JsonObject(emptyMap()))
+        // The row carries its weight; the leg press left the plan.
+        assertEquals(setOf("bentOverRow_barbell"), data.keys)
+        val six = engine.evaluate(Builtins.ExcitingLift.text, Builtins.ExcitingLift.programName, WeightUnit.Lb, data)
+        val row = engine.liftPlan(six, 1, "x", WeightUnit.Lb)!!.exercises.first { it.name == "Bent Over Row" }
+        assertEquals(135.0, row.sets.first().weight!!, 0.01)
     }
 }

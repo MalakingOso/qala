@@ -165,18 +165,19 @@ object Builtins {
     )
 
     /**
-     * Berkley's own four-day upper/lower split. Every exercise is a double progression off the bottom of its rep range, and each day ends in a
-     * dumbbell superset. The starting weight of an exercise is the weight for the bottom of its range, entered as it is: its 1RM slot holds
-     * that number and the text asks for 100% of it ([ownWeight]).
+     * Berkley's own six-day pull, push and legs split with two short sessions a day (S70). A day heading ending in AM and the next ending in PM
+     * are one training day ([afternoonDays]). Five weeks of double progression, then a deload: the same weights, half the sets, and nothing
+     * moves. The starting weight of an exercise is the weight for the bottom of its range, entered as it is: its 1RM slot holds that number and
+     * the text asks for 100% of it ([ownWeight]).
      */
     val ExcitingLift = BuiltinPlan(
         id = "program-berkleys-exciting-lift",
         name = "Berkley's Exciting Lift",
         programName = "Berkley's Exciting Lift.md",
-        daysPerWeek = 4,
-        defaultWeekdays = listOf(0, 1, 3, 4),
-        audience = "Intermediates who like to finish with arms and shoulders",
-        blurb = "Upper A, Lower A, Upper B, Lower B. Heavy compounds first, machines next, and a dumbbell superset to close. Hit the top of every rep range to add weight.",
+        daysPerWeek = 6,
+        defaultWeekdays = listOf(0, 1, 2, 3, 4, 5),
+        audience = "Intermediates with time to train twice a day",
+        blurb = "Pull, push and legs twice a week, each day a heavy morning session and a shorter afternoon one. Hit the top of every rep range to add weight. Every sixth week is a deload.",
         startingLifts = excitingLiftStarts(),
         text = excitingLiftText(),
         stateInText = true,
@@ -593,68 +594,129 @@ Leg Curl / 3x8 / 65% / 90s / warmup: none
 Standing Calf Raise, Leverage Machine / 5x8 / 65% / 60s / warmup: none
 """
 
-    /** One exercise of [ExcitingLift]: its text line, and the starting weight it asks for. */
-    private class Lift(val line: String, val key: String, val name: String, val reps: Int)
+    /** One exercise of [ExcitingLift]. [key] is null for work with no weight to ask for, [progress] null for work that does not move. */
+    private class Lift(
+        val exercise: String,
+        val key: String?,
+        val name: String,
+        val sets: Int,
+        val reps: Int,
+        val rest: Int,
+        val progress: String?,
+        val superset: String? = null,
+        val plain: Boolean = false,
+        val weight: String = ownWeight,
+    ) {
+        /** The line in [week]. Week 1 states the progression for every week; the deload halves the sets and turns it off. */
+        fun line(week: Int): String {
+            val deload = week == ExcitingLiftWeeks
+            val parts = mutableListOf(exercise, "${if (deload) (sets + 1) / 2 else sets}x$reps", weight, "${rest}s")
+            if (superset != null) parts += "superset: $superset"
+            if (plain) parts += "warmup: none"
+            if (deload) parts += "progress: none" else if (week == 1 && progress != null) parts += "progress: $progress"
+            return parts.joinToString(" / ")
+        }
+    }
 
     /** The weight line of an exercise that holds its own starting weight: 100% of the number the lifter entered for it. */
     private const val ownWeight = "100%"
 
+    /** The length of [ExcitingLift]'s block; its last week is the deload. */
+    private const val ExcitingLiftWeeks = 6
+
+    /** One week of sessions: each a heading and its lines, a [Lift] or a comment. */
     private fun excitingLiftDays(): List<Pair<String, List<Any>>> {
         fun lift(
-            nameInText: String, key: String, name: String, sets: Int, lo: Int, hi: Int?, rest: Int, step: String,
+            exercise: String, key: String, name: String, sets: Int, lo: Int, hi: Int, rest: Int, step: String,
             superset: String? = null, plain: Boolean = false,
-        ): Lift {
-            val parts = mutableListOf(nameInText, "${sets}x$lo", ownWeight, "${rest}s")
-            if (superset != null) parts += "superset: $superset"
-            if (plain) parts += "warmup: none"
-            parts += if (hi != null) "progress: dp($step, $lo, $hi)" else "progress: lp($step, 1, 0, 10%, 3, 0)"
-            return Lift(parts.joinToString(" / "), key, name, lo)
-        }
+        ) = Lift(exercise, key, name, sets, lo, rest, "dp($step, $lo, $hi)", superset, plain)
+
+        fun lateralRaise(superset: String) =
+            lift("Lateral Raise, Dumbbell", "lateralRaise_dumbbell", "Lateral Raise", 3, 14, 16, 60, "5lb", superset)
+
+        fun crunch(superset: String) =
+            lift("Crunch, Leverage Machine", "crunch_leverageMachine", "Crunch", 3, 12, 15, 60, "5lb", superset, plain = true)
+
+        fun legCurl() = lift("Leg Curl, Leverage Machine", "legCurl_leverageMachine", "Leg Curl", 3, 12, 14, 60, "5lb", "A", plain = true)
+
+        fun calfRaise() =
+            lift("Standing Calf Raise, Dumbbell", "standingCalfRaise_dumbbell", "Standing Calf Raise", 3, 12, 15, 60, "5lb", "A", plain = true)
+
         return listOf(
-            "Upper A" to listOf(
-                lift("Incline Bench Press, Barbell", "inclineBenchPress_barbell", "Incline Bench Press", 4, 6, 8, 90, "5lb"),
-                lift("Bent Over Row, Barbell", "bentOverRow_barbell", "Bent Over Row and Supinated Row", 4, 8, 10, 90, "5lb"),
-                lift("Chest Press, Leverage Machine", "chestPress_leverageMachine", "Chest Press", 3, 10, 12, 60, "5lb", plain = true),
-                lift("Lat Pulldown, Cable", "latPulldown_cable", "Lat Pulldown", 3, 10, 12, 60, "5lb", plain = true),
-                lift("Lateral Raise, Dumbbell", "lateralRaise_dumbbell", "Lateral Raise", 3, 14, 16, 60, "5lb", "A", plain = true),
+            "Pull A AM" to listOf(
+                "// For speed, not fatigue: start light and stop the set if the bar slows or your form slips. Never to failure.",
+                Lift("Power Clean, Barbell", "powerClean_barbell", "Power Clean", 5, 3, 150, "lp(5lb, 1, 0, 10%, 3, 0)"),
+                lift("Bent Over Row, Barbell", "bentOverRow_barbell", "Bent Over Row", 4, 8, 10, 120, "5lb"),
+                lift("Lat Pulldown, Cable", "latPulldown_cable", "Lat Pulldown", 3, 10, 12, 90, "5lb", plain = true),
+            ),
+            "Pull A PM" to listOf(
+                "// Reps are per side.",
+                lift("Bent Over One Arm Row, Dumbbell", "bentOverOneArmRow_dumbbell", "Bent Over One Arm Row", 3, 8, 10, 90, "5lb"),
+                lift("Reverse Fly, Leverage Machine", "reverseFly_leverageMachine", "Reverse Fly", 3, 12, 15, 60, "5lb", plain = true),
                 lift("Bicep Curl, Dumbbell", "bicepCurl_dumbbell", "Bicep Curl", 3, 10, 12, 60, "5lb", "A", plain = true),
+                crunch("A"),
             ),
-            "Lower A" to listOf(
-                lift("Squat, Barbell", "squat_barbell", "Squat", 4, 6, 8, 90, "10lb"),
-                lift("Romanian Deadlift, Barbell", "romanianDeadlift_barbell", "Romanian Deadlift (barbell)", 4, 8, 10, 90, "10lb"),
-                lift("Leg Press, Leverage Machine", "legPress_leverageMachine", "Leg Press", 3, 10, 12, 60, "10lb", plain = true),
-                lift("Leg Curl, Leverage Machine", "legCurl_leverageMachine", "Leg Curl", 3, 12, 14, 60, "5lb", plain = true),
-                "// Walking lunges, 10 per leg.",
-                lift("Lunge, Dumbbell", "lunge_dumbbell", "Lunge", 3, 10, null, 60, "5lb", "A", plain = true),
-                lift("Standing Calf Raise, Dumbbell", "standingCalfRaise_dumbbell", "Standing Calf Raise", 3, 12, 15, 60, "5lb", "A", plain = true),
+            "Push A AM" to listOf(
+                lift("Incline Bench Press, Barbell", "inclineBenchPress_barbell", "Incline Bench Press", 4, 6, 8, 150, "5lb"),
+                lift("Chest Press, Leverage Machine", "chestPress_leverageMachine", "Chest Press", 3, 10, 12, 90, "5lb", plain = true),
             ),
-            "Upper B" to listOf(
-                lift("Overhead Press, Barbell", "overheadPress_barbell", "Overhead Press", 4, 6, 8, 90, "5lb"),
-                lift("Supinated Row: Bent Over Row, Barbell", "bentOverRow_barbell", "Bent Over Row", 4, 8, 10, 90, "5lb"),
-                lift("Pec Deck, Leverage Machine", "pecDeck_leverageMachine", "Pec Deck", 3, 12, 15, 60, "5lb", plain = true),
-                lift("Chest Supported Row: Seated Row, Leverage Machine", "seatedRow_leverageMachine", "Chest Supported Row", 3, 10, 12, 60, "5lb", plain = true),
-                lift("Floor Press: Bench Press, Dumbbell", "benchPress_dumbbell", "Floor Press", 3, 10, 12, 60, "5lb", "A", plain = true),
-                "// 8-10 per side.",
-                lift("Bent Over One Arm Row, Dumbbell", "bentOverOneArmRow_dumbbell", "Bent Over One Arm Row", 3, 8, 10, 60, "5lb", "A", plain = true),
+            "Push A PM" to listOf(
+                lateralRaise("A"),
+                lift("Triceps Extension, Dumbbell", "tricepsExtension_dumbbell", "Overhead Triceps Extension", 3, 10, 12, 60, "5lb", "A", plain = true),
             ),
-            "Lower B" to listOf(
-                lift("Trap Bar Deadlift, Trap Bar", "trapBarDeadlift_trapbar", "Trap Bar Deadlift", 4, 5, 6, 90, "10lb"),
-                "// 8-10 per leg.",
-                lift("Bulgarian Split Squat, Dumbbell", "bulgarianSplitSquat_dumbbell", "Bulgarian Split Squat", 3, 8, 10, 90, "5lb", plain = true),
-                lift("Hip Thrust, Leverage Machine", "hipThrust_leverageMachine", "Hip Thrust", 3, 10, 12, 60, "10lb", plain = true),
+            "Legs A AM" to listOf(
+                lift("Squat, Barbell", "squat_barbell", "Squat", 4, 6, 8, 180, "10lb"),
+                lift("Romanian Deadlift, Barbell", "romanianDeadlift_barbell", "Romanian Deadlift", 4, 8, 10, 150, "10lb"),
+            ),
+            "Legs A PM" to listOf(
+                lift("Belt Squat, Leverage Machine", "beltSquat_leverageMachine", "Belt Squat", 3, 10, 12, 120, "10lb"),
+                legCurl(),
+                calfRaise(),
+            ),
+            "Pull B AM" to listOf(
+                lift("Chest-Supported Row, Leverage Machine", "chestSupportedRow_leverageMachine", "Chest-Supported Row", 4, 8, 10, 120, "5lb"),
+                lift("Reverse Lat Pulldown, Cable", "reverseLatPulldown_cable", "Reverse Lat Pulldown", 3, 10, 12, 90, "5lb", plain = true),
+            ),
+            "Pull B PM" to listOf(
+                "// Chest down on an incline bench, thumbs up, slow and light.",
+                lift("Incline Y Raise, Dumbbell", "inclineYRaise_dumbbell", "Incline Y Raise", 3, 12, 15, 60, "2.5lb", "A"),
+                "// Mobility: straight arms, hands closer as it gets easier. It should never hurt or feel hard.",
+                Lift("Shoulder Pass Through, Band", null, "Shoulder Pass Through", 3, 10, 60, null, "A", plain = true, weight = "0lb"),
+                lift("Incline Curl, Dumbbell", "inclineCurl_dumbbell", "Incline Curl", 3, 10, 12, 60, "5lb", "B", plain = true),
+                crunch("B"),
+            ),
+            "Push B AM" to listOf(
+                lift("Overhead Press, Barbell", "overheadPress_barbell", "Overhead Press", 4, 6, 8, 150, "5lb"),
+                lift("Bench Press, Dumbbell", "benchPress_dumbbell", "Dumbbell Bench Press", 3, 10, 12, 120, "5lb", plain = true),
+            ),
+            "Push B PM" to listOf(
+                lift("Chest Fly, Dumbbell", "chestFly_dumbbell", "Chest Fly", 3, 12, 15, 60, "5lb"),
+                lateralRaise("A"),
+                lift("Skullcrusher, Barbell", "skullcrusher_barbell", "Skullcrusher", 3, 10, 12, 60, "5lb", "A", plain = true),
+            ),
+            "Legs B AM" to listOf(
+                lift("Trap Bar Deadlift, Trap Bar", "trapBarDeadlift_trapbar", "Trap Bar Deadlift", 4, 5, 6, 180, "10lb"),
+                "// Reps are per leg.",
+                lift("Bulgarian Split Squat, Dumbbell", "bulgarianSplitSquat_dumbbell", "Bulgarian Split Squat", 3, 8, 10, 120, "5lb", plain = true),
+            ),
+            "Legs B PM" to listOf(
+                lift("Hip Thrust, Leverage Machine", "hipThrust_leverageMachine", "Hip Thrust", 3, 10, 12, 90, "10lb"),
                 lift("Leg Extension, Leverage Machine", "legExtension_leverageMachine", "Leg Extension", 3, 12, 15, 60, "5lb", plain = true),
-                lift("Goblet Squat, Dumbbell", "gobletSquat_dumbbell", "Goblet Squat", 3, 10, 12, 60, "5lb", "A", plain = true),
-                lift("Romanian Deadlift, Dumbbell", "romanianDeadlift_dumbbell", "Romanian Deadlift (dumbbell)", 3, 10, 12, 60, "5lb", "A", plain = true),
+                legCurl(),
+                calfRaise(),
             ),
         )
     }
 
     private fun excitingLiftStarts(): List<StartingLift> =
-        excitingLiftDays().flatMap { it.second }.filterIsInstance<Lift>().distinctBy { it.key }.map { StartingLift(it.key, it.name, it.reps, 1.0) }
+        excitingLiftDays().flatMap { it.second }.filterIsInstance<Lift>().distinctBy { it.exercise }
+            .mapNotNull { lift -> lift.key?.let { StartingLift(it, lift.name, lift.reps, 1.0) } }
 
-    private fun excitingLiftText(): String =
-        "# Week 1\n" + excitingLiftDays().joinToString("\n") { (day, rows) ->
-            "## $day\n" + (if (day == "Upper A") "// Double progression: reach the top of every range on every set, then add weight and start again at the bottom.\n" else "") +
-                rows.joinToString("\n") { if (it is Lift) it.line else it as String } + "\n"
+    private fun excitingLiftText(): String = (1..ExcitingLiftWeeks).joinToString("\n") { week ->
+        val deload = week == ExcitingLiftWeeks
+        "# Week $week\n" + excitingLiftDays().joinToString("\n") { (day, rows) ->
+            "## $day${if (deload) " (deload)" else ""}\n" +
+                rows.joinToString("\n") { if (it is Lift) it.line(week) else it as String } + "\n"
         }
+    }
 }

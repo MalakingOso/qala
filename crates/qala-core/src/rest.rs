@@ -1,8 +1,9 @@
 //! How long to rest after a set (PLAN 6.6, DECISIONS D32). Pure: no clock, no storage.
 //!
-//! The rest is a base for the lift's class and rep range (or the program's own), times the lifter's learned pace, plus the
-//! adjustments the set earned (effort, a miss, a late set or rep drift, low readiness), rounded to 15 s and kept inside the
-//! class's range. The result carries reason codes and numbers, never prose: the app words each row of the "Why" ledger.
+//! The rest is the program's own, or a base for the lift's class and rep range when it names none, plus the adjustments the
+//! set earned (effort, a miss, a late set or rep drift, low readiness), rounded to 15 s. A base of ours is kept inside the
+//! class's range; a program's rest is never raised to it. The result carries reason codes and numbers, never prose: the app
+//! words each row of the "Why" ledger. Nothing is learned from the rests taken (S71).
 //!
 //! The class's top is a cap the rows are summed against, in order: a row that crosses it counts only the part that fit and the
 //! rows after it count nothing (`applied`), so the applied rows always add up to the rest. A program's own rest raises the cap
@@ -28,21 +29,6 @@ pub struct FirstSet {
     pub reps: f64,
     pub rpe: Option<f64>,
     pub weight: Option<f64>,
-}
-
-/// One rest the lifter took, seen again after the set that followed it. All seconds except `hit`.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Observation {
-    /// The rest actually taken.
-    pub taken: f64,
-    /// The plan's base for the exercise and the sum of its adjustments, both without the learned pace.
-    pub base: f64,
-    pub adjust: f64,
-    /// The rest the plan asked for: a rest shorter than this was started early.
-    pub planned: f64,
-    /// The set after it reached its reps and its RPE target (within half a point).
-    pub hit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -77,11 +63,6 @@ pub struct RestInput {
     pub soreness: Option<u8>,
     pub prs: Option<f64>,
     pub fatigue_local: Option<f64>,
-    /// Past rests of this exercise and of its class, oldest first. Empty turns the learned pace off.
-    #[serde(default)]
-    pub exercise_history: Vec<Observation>,
-    #[serde(default)]
-    pub class_history: Vec<Observation>,
 }
 
 fn one() -> u32 {
@@ -97,8 +78,6 @@ pub enum RestCode {
     RestBaseMain,
     RestBaseSecond,
     RestBaseIsolation,
-    /// The lifter's own pace: `value` is the multiplier.
-    RestPace,
     /// A grind or a miss at RPE 9.5 and up: `value` is the logged RPE.
     RestFailure,
     /// Effort over or under the target: `value` is the logged RPE, `other` the target.
@@ -159,9 +138,8 @@ pub struct Autoreg {
 pub struct RestPlan {
     pub seconds: i32,
     pub base: i32,
-    /// The sum of the adjustments, without the learned pace: what a later observation subtracts from the rest taken.
+    /// The sum of the adjustments.
     pub adjust: i32,
-    pub multiplier: f64,
     pub rows: Vec<RestRow>,
     /// The set was a grind: RPE 9.5 or more, or reps under the bottom of the range with no lower RPE logged. Never for an AMRAP.
     pub grind: bool,
@@ -192,31 +170,6 @@ pub fn round15(seconds: f64) -> i32 {
 
 /// No rest is planned past this, whatever the program asks for.
 pub const HARD_CAP: i32 = 300;
-
-const ALPHA: f64 = 0.1;
-const M_MIN: f64 = 0.75;
-const M_MAX: f64 = 1.5;
-/// After this many rests of one exercise, its own pace replaces the class's.
-const OWN_AFTER: usize = 20;
-
-/// The learned pace after [history], oldest first, from a start of 1 (PLAN 6.6). A rest that was taken early before a set
-/// that missed teaches nothing; one taken in full before a set that missed pushes the pace up.
-pub fn learned_multiplier(history: &[Observation]) -> f64 {
-    let mut m = 1.0_f64;
-    for o in history {
-        if o.base <= 0.0 {
-            continue;
-        }
-        let early = o.taken < o.planned;
-        let observed = ((o.taken - o.adjust) / o.base).clamp(M_MIN, M_MAX);
-        if o.hit {
-            m += ALPHA * (observed - m);
-        } else if !early {
-            m += ALPHA * ((1.15 * m).min(M_MAX) - m);
-        }
-    }
-    m.clamp(M_MIN, M_MAX)
-}
 
 fn base_code(class: RestClass, strength: bool, explicit: bool) -> RestCode {
     match (explicit, class, strength) {
@@ -266,13 +219,6 @@ pub fn plan_rest(input: &RestInput) -> RestPlan {
     let mut ledger = Ledger { rows: vec![], sum: 0, cap };
     ledger.add(base_code(input.class, strength, input.explicit_base.is_some()), base, None, None);
 
-    let history = if input.exercise_history.len() >= OWN_AFTER { &input.exercise_history } else { &input.class_history };
-    let m = learned_multiplier(history);
-    let paced = js_round(base as f64 * m) as i32;
-    if paced != base {
-        ledger.add(RestCode::RestPace, paced - base, Some(m), None);
-    }
-
     let mut adjust = 0;
     let rpe = input.logged_rpe;
     let failed = rpe.is_some_and(|r| r >= 10.0 || (input.logged_reps < input.target_reps && !input.amrap && r >= 9.5));
@@ -303,14 +249,15 @@ pub fn plan_rest(input: &RestInput) -> RestPlan {
 
     let overflow = ledger.rows.iter().any(|r| r.applied < r.seconds);
     let total = ledger.sum;
-    // Rounded up past the cap goes back to it; below the class's shortest rest goes up to that.
+    // Rounded up past the cap goes back to it; below the shortest rest goes up to that, which a program's shorter rest lowers.
     let rounded = round15(total as f64).min(cap);
     if rounded != total {
         ledger.add(RestCode::RestRound, rounded - total, None, None);
     }
-    let seconds = rounded.max(cell.min);
+    let floor = input.explicit_base.map_or(cell.min, |e| e.min(cell.min));
+    let seconds = rounded.max(floor);
     if seconds != rounded {
-        ledger.add(RestCode::RestFloor, seconds - rounded, Some(cell.min as f64), None);
+        ledger.add(RestCode::RestFloor, seconds - rounded, Some(floor as f64), None);
     }
 
     let (grind, missed) = grind_of(input);
@@ -323,7 +270,7 @@ pub fn plan_rest(input: &RestInput) -> RestPlan {
             Autoreg { action: AutoregAction::Lower, percent: if hard { 10 } else { 5 }, why }
         }
     });
-    RestPlan { seconds, base, adjust, multiplier: m, rows: ledger.rows, grind, autoreg }
+    RestPlan { seconds, base, adjust, rows: ledger.rows, grind, autoreg }
 }
 
 /// Reps fell 20% or more against the first set at the same load (hypertrophy), or RPE rose a full point (strength).
@@ -350,7 +297,6 @@ mod tests {
             logged_rpe: None, target_rpe: None, set_number: 1, amrap: false, min_reps: None,
             prev_grind: false, lowered: false, explicit_base: None, weight: Some(100.0),
             first: None, soreness: None, prs: None, fatigue_local: None,
-            exercise_history: vec![], class_history: vec![],
         }
     }
 
@@ -413,7 +359,7 @@ mod tests {
         assert_eq!(top.autoreg.map(|a| (a.action, a.percent, a.why)), Some((AutoregAction::Lower, 10, AutoregWhy::CapOverflow)));
         assert_eq!(plan_rest(&RestInput { explicit_base: Some(270), logged_rpe: Some(10.0), ..input(RestClass::Main, 5.0, 5.0) }).rows[1].applied, 30);
         let short = plan_rest(&RestInput { explicit_base: Some(60), ..input(RestClass::Main, 5.0, 5.0) });
-        assert_eq!((short.seconds, codes(&short)), (120, vec![RestCode::RestBaseProgram, RestCode::RestFloor]));
+        assert_eq!((short.seconds, codes(&short)), (60, vec![RestCode::RestBaseProgram]));
 
         let rpe = |r: f64| RestInput { logged_rpe: Some(r), ..input(RestClass::Main, 5.0, 5.0) };
         let again = |r: RestInput| RestInput { prev_grind: true, ..r };
@@ -428,24 +374,4 @@ mod tests {
         assert!(!plan_rest(&RestInput { amrap: true, logged_rpe: Some(10.0), ..miss }).grind);
     }
 
-    #[test]
-    fn learned_pace_ema_and_exercise_threshold() {
-        let tap = Observation { taken: 90.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: true };
-        let m = learned_multiplier(&[tap; 10]);
-        assert!((m - (0.75 + 0.25 * 0.9_f64.powi(10))).abs() < 1e-9);
-        let p = plan_rest(&RestInput { class_history: vec![tap; 10], ..input(RestClass::Secondary, 10.0, 10.0) });
-        assert_eq!((p.seconds, p.rows.iter().map(|r| r.applied).sum::<i32>()), (105, 105));
-        assert!(codes(&p).contains(&RestCode::RestPace));
-
-        let early_miss = Observation { taken: 60.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: false };
-        assert_eq!(learned_multiplier(&[early_miss; 5]), 1.0);
-        let full_miss = Observation { taken: 120.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: false };
-        assert!((learned_multiplier(&[full_miss; 200]) - 1.5).abs() < 1e-9);
-        assert!((learned_multiplier(&[Observation { taken: 150.0, base: 120.0, adjust: 30.0, planned: 150.0, hit: true }]) - 1.0).abs() < 1e-9);
-
-        let slow = Observation { taken: 180.0, base: 120.0, adjust: 0.0, planned: 120.0, hit: true };
-        let class_only = RestInput { class_history: vec![slow; 30], exercise_history: vec![tap; 19], ..input(RestClass::Secondary, 10.0, 10.0) };
-        assert!(plan_rest(&class_only).multiplier > 1.0);
-        assert!(plan_rest(&RestInput { exercise_history: vec![tap; 20], ..class_only }).multiplier < 1.0);
-    }
 }

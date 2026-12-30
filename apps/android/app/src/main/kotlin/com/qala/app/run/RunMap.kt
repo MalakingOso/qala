@@ -1,5 +1,9 @@
 package com.qala.app.run
 
+import com.qala.design.LinkButton
+import com.qala.app.settings.SettingsSection
+import com.qala.app.Route
+import com.qala.app.LocalPush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,7 +62,7 @@ import org.maplibre.spatialk.geojson.Position
  * The route map: the run's line over the downloaded region, or over a plain background when the
  * region is missing or the route falls outside it. The line breaks at `gap` points, start and
  * finish get their own dots, and one circle per split is coloured by its pace against the run's
- * average. Gestures are off: the camera fits the route (or follows the latest fix live).
+ * average. Gestures are off: the camera fits the route. The run in progress has its own map ([LiveMapRun]).
  *
  * Hidden by the callers for indoor runs and runs under 2 points.
  */
@@ -68,8 +72,6 @@ fun RunMap(
     splits: List<RunSplit>,
     unit: WeightUnit,
     modifier: Modifier = Modifier,
-    followLast: Boolean = false,
-    mapHeight: Dp = MapHeight,
 ) {
     val context = LocalContext.current
     val geometry = remember(points, splits) { routeGeometry(points, splits) }
@@ -80,10 +82,8 @@ fun RunMap(
         if (styled) MapSetup.baseStyle(context, archive)
         else BaseStyle.Empty
     }
-    val initial = remember(geometry, followLast) {
-        val center = (if (followLast) geometry?.last else geometry?.center)
-            ?: Position(latitude = 42.2808, longitude = -83.7430)
-        CameraPosition(center = center, zoom = if (followLast) 15.0 else 12.0)
+    val initial = remember(geometry) {
+        CameraPosition(center = geometry?.center ?: Position(latitude = 42.2808, longitude = -83.7430), zoom = 12.0)
     }
     val g = geometry
     val state = rememberMapState(baseStyle = style, initialCameraPosition = initial) {
@@ -132,16 +132,12 @@ fun RunMap(
             )
         }
     }
-    LaunchedEffect(state, geometry, followLast) {
+    LaunchedEffect(state, geometry) {
         val g = geometry ?: return@LaunchedEffect
-        if (followLast) {
-            state.setCameraPosition(CameraPosition(center = g.last, zoom = 15.0))
-        } else {
-            state.cameraForBounds(
-                BoundingBox(g.bounds[0], g.bounds[1], g.bounds[2], g.bounds[3]),
-                CameraFit(fitPadding = MapPad),
-            )?.let { state.setCameraPosition(it) }
-        }
+        state.cameraForBounds(
+            BoundingBox(g.bounds[0], g.bounds[1], g.bounds[2], g.bounds[3]),
+            CameraFit(fitPadding = MapPad),
+        )?.let { state.setCameraPosition(it) }
     }
     val hasRoute = geometry != null
     Column(modifier) {
@@ -152,7 +148,7 @@ fun RunMap(
             surface = ChartSurface.Wash,
         ) {
             if (hasRoute) {
-                Box(Modifier.fillMaxWidth().height(mapHeight)) {
+                Box(Modifier.fillMaxWidth().height(MapHeight)) {
                     MaplibreMap(
                         modifier = Modifier.matchParentSize(),
                         state = state,
@@ -160,13 +156,8 @@ fun RunMap(
                         overlay = {},
                     )
                     // Gestures are off, so the native view has nothing to do with touches. This sibling takes
-                    // the stream first and leaves it for the Live pager, which would otherwise lose a drag that
-                    // starts on the map.
+                    // the stream first, so a drag that starts on the map scrolls the page.
                     Box(Modifier.matchParentSize().pointerInput(Unit) {})
-                }
-            } else if (followLast) {
-                Box(Modifier.fillMaxWidth().height(mapHeight), contentAlignment = Alignment.Center) {
-                    QalaText("Waiting for a GPS fix", style = QalaType.hint, color = Color.White)
                 }
             }
         }
@@ -177,12 +168,12 @@ fun RunMap(
             Qala.colors.fgMuted,
         )
         if (!styled) {
-            QalaText(
+            val push = LocalPush.current
+            LinkButton(
                 if (!archive.exists()) "Map not downloaded. Get it in Settings, Running."
                 else "Outside the downloaded map. See Settings, Running.",
-                Modifier.padding(top = 2.dp),
-                QalaType.hint,
-                Qala.colors.fgMuted,
+                onClick = { push(Route.SettingsPage(SettingsSection.Running.name)) },
+                color = Qala.colors.fgSecondary,
             )
         }
     }

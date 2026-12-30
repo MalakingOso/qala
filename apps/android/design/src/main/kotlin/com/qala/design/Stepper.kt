@@ -85,7 +85,8 @@ fun Stepper(
                 // The number and its unit are two texts either side of the middle: the number ends where the unit begins, so a
                 // figure that gains a digit (95 to 100) grows to the left and the unit stays put, instead of the pair re-centring.
                 Row(Modifier.weight(1f).defaultMinSize(minHeight = button).then(describe), verticalAlignment = Alignment.CenterVertically) {
-                    QalaText(value, Modifier.weight(1f), figure, c.fg, TextAlign.End, maxLines = 1)
+                    // The inline row is narrow: the figure takes the larger share, or "102.5" is cut off.
+                    QalaText(value, Modifier.weight(if (inlineLabel != null) 2.2f else 1f), figure, c.fg, TextAlign.End, maxLines = 1)
                     QalaText(unit, Modifier.weight(1f).padding(start = 5.dp), QalaType.figure.copy(fontSize = 13.sp, lineHeight = 46.sp), c.fgMuted, TextAlign.Start, maxLines = 1)
                 }
             }

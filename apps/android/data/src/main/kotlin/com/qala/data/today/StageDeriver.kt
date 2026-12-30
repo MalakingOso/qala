@@ -12,6 +12,8 @@ enum class StageId {
     CHECK_IN,
     WARM_UP,
     LIFT,
+    /** The afternoon lift of a two-a-day. */
+    SECOND_LIFT,
     RUN,
 }
 
@@ -37,13 +39,15 @@ data class TodayPlan(
     val liftDay: Boolean,
     /** Why a training weekday is a rest day today (a skip or status), null otherwise. An injury is not one. */
     val skipReason: SkipReason?,
-    /** The 1-based LS++ program day to lift today, null on a rest day. */
+    /** The 1-based LS++ program day to lift now, null on a rest day. On a two-a-day it is the session that is up. */
     val programDay: Int?,
     val stages: List<DayStage>,
     /** The first stage that is not done or skipped; null when the day's work is done. */
     val now: StageId?,
     /** A training weekday with nothing to lift because there is no program, and the hero says so. */
     val noProgram: Boolean = false,
+    /** On a two-a-day, the program day of the second session. */
+    val secondDay: Int? = null,
 ) {
     /** True when a run is scheduled today (and today is not skipped), so Run appears on the rail. */
     val hasRun: Boolean get() = stages.any { it.id == StageId.RUN }
@@ -64,6 +68,8 @@ class TodayInput(
     val warmupEnabled: Boolean = true,
     /** When the program in use was picked, null when it never was (or no program). See [Schedule]. */
     val programStart: ProgramStart? = null,
+    /** The program days that are a second session (S70). */
+    val afternoons: Set<Int> = emptySet(),
 )
 
 /**
@@ -83,13 +89,14 @@ class TodayInput(
  *   or a real session (which includes it). Lift: a real session or a lift stub. Run: a run, stub or real.
  * - A check-in, warm-up or lift that is not done while a later one of the three is done was skipped. The run
  *   stands apart: it is done when a run is logged, whenever in the day, and implies nothing about the rest.
+ * - A two-a-day has a second lift stage, done by a session logged for its own program day. Any other session counts for the first.
  * - The now stage is the first stage that is neither done nor skipped, so it is null once the day's work is done.
  *
  * A stub record is as good as a real one for all of this.
  */
 object StageDeriver {
     fun derive(input: TodayInput): TodayPlan {
-        val schedule = Schedule(input.trainingWeekdays, input.dayCount, input.records.liftSessions, input.rules, input.programStart)
+        val schedule = Schedule(input.trainingWeekdays, input.dayCount, input.records.liftSessions, input.rules, input.programStart, input.afternoons)
         val date = input.today
         val reason = input.rules.offReasonOn(date)
         val liftedToday = lifts(input, date)
@@ -100,11 +107,21 @@ object StageDeriver {
 
         val runScheduled = input.runPlan.on(IsoTime.weekdayIndex(date)) != null && reason == null
 
+        // A lift logged today names its own day; otherwise the rotation says which one is next.
+        val first = if (liftDay) {
+            schedule.liftedOn(date)?.takeIf { schedule.inProgram(it) }?.programDayIndex?.let(schedule::opener)
+                ?: schedule.pointerAt(date).takeIf { input.dayCount > 0 }
+        } else {
+            null
+        }
+        val second = first?.let(schedule::second)
+
         val ids = buildList {
             add(StageId.CHECK_IN)
             if (liftDay) {
                 if (input.warmupEnabled) add(StageId.WARM_UP)
                 add(StageId.LIFT)
+                if (second != null) add(StageId.SECOND_LIFT)
             }
             if (runScheduled) add(StageId.RUN)
         }
@@ -115,8 +132,10 @@ object StageDeriver {
             if (liftDay) {
                 liftedToday.filter { it.stage == LiftStage.WARMUP || it.stage == null }
                     .minByOrNull { it.startedAtMs }?.let { put(StageId.WARM_UP, it.startedAtMs to it.offsetMin) }
-                liftedToday.filter { it.stage != LiftStage.WARMUP }
-                    .maxByOrNull { it.startedAtMs }?.let { put(StageId.LIFT, it.startedAtMs to it.offsetMin) }
+                val (afternoon, morning) = liftedToday.filter { it.stage != LiftStage.WARMUP }
+                    .partition { second != null && it.programDayIndex == second }
+                morning.maxByOrNull { it.startedAtMs }?.let { put(StageId.LIFT, it.startedAtMs to it.offsetMin) }
+                afternoon.maxByOrNull { it.startedAtMs }?.let { put(StageId.SECOND_LIFT, it.startedAtMs to it.offsetMin) }
             }
             if (runScheduled) {
                 input.records.runs.filter { local(it.startedAtMs, it.offsetMin) == date }
@@ -140,13 +159,8 @@ object StageDeriver {
             DayStage(id, state, record?.first, record?.second)
         }
 
-        val programDay = if (liftDay) {
-            // A lift logged today names its own day; otherwise the rotation says which one is next.
-            schedule.liftedOn(date)?.takeIf { schedule.inProgram(it) }?.programDayIndex ?: schedule.pointerAt(date).takeIf { input.dayCount > 0 }
-        } else {
-            null
-        }
-        return TodayPlan(date, liftDay, skipReason, programDay, stages, nowAssigned, noProgram)
+        val programDay = if (second != null && (StageId.LIFT in done || StageId.SECOND_LIFT in done)) second else first
+        return TodayPlan(date, liftDay, skipReason, programDay, stages, nowAssigned, noProgram, second)
     }
 
     private fun lifts(input: TodayInput, date: String): List<LiftSessionEntity> =

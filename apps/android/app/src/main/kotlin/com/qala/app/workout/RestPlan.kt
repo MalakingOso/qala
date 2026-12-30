@@ -4,7 +4,6 @@ import com.qala.data.core.AutoregDto
 import com.qala.data.core.QalaCore
 import com.qala.data.core.RestCode
 import com.qala.data.core.RestFirstSet
-import com.qala.data.core.RestObservation
 import com.qala.data.core.RestPlanDto
 import com.qala.data.core.RestRequest
 import com.qala.data.core.RestRowDto
@@ -14,7 +13,7 @@ import kotlinx.serialization.Serializable
 
 /*
  * How long to rest after a set (PLAN 6.6, DECISIONS D32). The plan is Rust (qala-core rest.rs): the base for the lift's class
- * and rep range, the lifter's learned pace, the effort of the set, a miss, a late set or rep drift, low readiness. It comes
+ * and rep range (or the program's own rest), the effort of the set, a miss, a late set or rep drift, low readiness. It comes
  * back as numbers and reason codes, and this file words each row of the "Why" ledger. [RestTimer] is the clock that counts
  * the rest down, and stays here.
  */
@@ -26,7 +25,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RestRow(val label: String, val seconds: Int, val atMax: Boolean = false)
 
-/** A rest: the seconds to take, the ledger that adds up to them, and what a later look at this rest needs (D32). [autoreg] is what a grind asks of the load (S47). */
+/** A rest: the seconds to take and the ledger that adds up to them. [autoreg] is what a grind asks of the load (S47). */
 data class RestPlan(val seconds: Int, val base: Int, val adjust: Int, val rows: List<RestRow>, val grind: Boolean = false, val autoreg: AutoregDto? = null)
 
 /** What the set just logged says about the rest after it, with what the day and the history add. */
@@ -45,7 +44,7 @@ data class RestInput(
     /** The load of this set and the exercise's first work set today, for rep drift. */
     val weight: Double? = null,
     val first: RestFirstSet? = null,
-    /** What the day and the history say: soreness, recovery, local fatigue and past rests. See [RestContext]. */
+    /** What the day says: soreness, recovery and local fatigue. See [RestContext]. */
     val context: RestContext = RestContext(),
     /** The bottom of the set's rep range (8 on 8-12): fewer reps than this is a miss. */
     val minReps: Double? = null,
@@ -78,8 +77,6 @@ fun restPlan(input: RestInput): RestPlan {
             soreness = c.soreness,
             prs = c.prs,
             fatigueLocal = c.fatigueLocal,
-            exerciseHistory = c.exercise,
-            classHistory = c.cls,
         ),
     )
     return RestPlan(plan.seconds, plan.base, plan.adjust, plan.rows.map { RestRow(rowLabel(it), it.applied, atMax = it.applied == 0 && it.seconds > 0) }, plan.grind, plan.autoreg)
@@ -90,12 +87,11 @@ fun rowLabel(row: RestRowDto): String {
     val v = row.value
     val o = row.other
     return when (row.code) {
-        RestCode.BaseProgram -> "The program's rest"
+        RestCode.BaseProgram -> "Your plan's rest"
         RestCode.BaseMainHeavy -> "Base for a heavy main lift"
         RestCode.BaseMain -> "Base for a main lift"
         RestCode.BaseSecond -> "Base for a second lift"
         RestCode.BaseIsolation -> "Base for an isolation lift"
-        RestCode.Pace -> "Your pace, ${paceText(v ?: 1.0)} of the base"
         RestCode.Failure -> "Last set was a grind, RPE ${formatWeight(v ?: 0.0)}"
         RestCode.EffortHigh, RestCode.EffortLow -> "Last set at RPE ${formatWeight(v ?: 0.0)}, target ${formatWeight(o ?: 0.0)}"
         RestCode.RepsShort -> "Reps short of ${formatWeight(v ?: 0.0)}"
@@ -106,9 +102,6 @@ fun rowLabel(row: RestRowDto): String {
         RestCode.Floor -> "Raised to the minimum, ${formatClock((v ?: 0.0).toInt())}"
     }
 }
-
-/** "84%": the learned pace as a share of the base. */
-private fun paceText(multiplier: Double): String = "${Math.round(multiplier * 100)}%"
 
 /**
  * A rest in progress: when it started and how long it is. The time left is a function of the clock, never a counter,

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>4 · Conveyor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:Title;src:url(/_blob/37ddc8745460de5a903f4efed798a008)}@font-face{font-family:Mono;src:url(/_blob/a0cbc005eb5ac22b10692cf45dc44dcc)}
+body{margin:0}
+.a{position:absolute;box-sizing:border-box;transition:all .65s cubic-bezier(.34,1.3,.5,1)}
+.b{border:2px solid;border-radius:50%;display:flex;align-items:center;justify-content:center;font:14px Mono,monospace}
+@media (prefers-reduced-motion:reduce){.a{transition:none}}
+</style>
+</helmet>
+<div style="position:relative;width:390px;height:760px;overflow:hidden;background:#140A04;color:#fff;font-family:Mono,monospace">
+<img alt="" src="/_blob/b04e2d4b38aa6388112ae735f698b09f" style="position:absolute;inset:0;width:390px;height:760px;object-fit:cover">
+<div style="position:absolute;left:24px;top:28px;font-family:Title,serif;font-size:30px">{{title}}</div>
+<div style="position:absolute;left:24px;top:72px;font-size:12px;opacity:.8">{{count}}</div>
+<sc-for list="{{extra}}" as="e" hint-placeholder-count="1"><div class="a" style="{{e.s}}"></div></sc-for>
+<sc-for list="{{beads}}" as="b" hint-placeholder-count="6"><div class="a b" style="{{b.s}}">{{b.text}}</div><div class="a" style="font-size:13px;white-space:nowrap;{{b.l}}">{{b.name}}</div></sc-for>
+<button onClick="{{next}}" style="position:absolute;right:20px;top:28px;min-width:96px;height:44px;border:0;border-radius:8px;background:#C2410C;color:#fff;font:600 13px Mono,monospace;box-shadow:2px 4px 0 rgba(0,0,0,.4);cursor:pointer;z-index:20">Next</button>
+<div style="position:absolute;left:24px;right:24px;bottom:12px;font-size:11px;line-height:16px;opacity:.85">The open bead stays put; the whole line rides up under it and the past fades off.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":760}}'>
+const LAYOUT=(b,i,n)=>{ const k=i-n; b.y=TOP+74+k*GAP; if(k<0){ b.d=22; b.o=k===-1?.85:0; b.y=TOP+74+k*56; } if(k===0) b.d=52; };
+const EXTRA=n=>[line(TOP+(n?18:74),TOP+74+Math.max(0,5-n)*GAP,'rgba(255,255,255,.3)')];
+
+const NAMES=['Incline Bench','Bent Over Row','Chest Press','Lat Pulldown','Lateral Raise','Bicep Curl'];
+const CREAM='#F7F0E5', TEAL='#8FBFB6', INK='#1B0E05';
+const X=110, TOP=150, GAP=74;
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state={n:0}; }
+  componentDidMount(){
+    this.mq=window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.run=()=>{ clearInterval(this.t); if(!this.mq.matches) this.t=setInterval(()=>this.next(),1600); };
+    this.mq.addEventListener('change',this.run); this.run();
+  }
+  componentWillUnmount(){ clearInterval(this.t); this.mq.removeEventListener('change',this.run); }
+  next(){ this.setState({n:(this.state.n+1)%8}); }
+  renderVals(){
+    const n=Math.min(this.state.n,6);
+    const beads=NAMES.map((name,i)=>{
+      const done=i<n, now=i===n;
+      const b={x:X,y:TOP+i*GAP,d:now?44:30,o:1,lo:done||now?0:1,z:2,
+        bg:done?TEAL:now?CREAM:'rgba(24,14,8,.85)', ring:done?TEAL:now?CREAM:'rgba(255,255,255,.65)',
+        ink:done||now?INK:'#fff', text:done?'\u2713':String(i+1), name, delay:0};
+      LAYOUT(b,i,n);
+      return {name:b.name,text:b.text,
+        s:`left:${b.x-b.d/2}px;top:${b.y-b.d/2}px;width:${b.d}px;height:${b.d}px;opacity:${b.o};z-index:${b.z};background:${b.bg};border-color:${b.ring};color:${b.ink};transition-delay:${b.delay}ms`,
+        l:`top:${b.y-8}px;left:${b.x+34}px;opacity:${b.lo*.8};transition-delay:${b.delay}ms`};
+    });
+    const ex=EXTRA(n);
+    return {beads, extra:ex.map(s=>({s})), title:n<6?NAMES[n]:'All done', count:n+' of 6 done', next:()=>{ clearInterval(this.t); this.next(); }};
+  }
+}
+const line=(y1,y2,c,w,x)=>`left:${(x||X)-(w||2)/2}px;top:${y1}px;width:${w||2}px;height:${Math.max(0,y2-y1)}px;background:${c};border-radius:${(w||2)/2}px;z-index:1`;
+
+</script>
+</body>
+</html>

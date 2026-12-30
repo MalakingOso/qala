@@ -126,6 +126,8 @@ data class EngineSnapshot(
     val latestWeight: LatestWeight? = null,
     /** Today's day heading, main lift and top set; null on a rest day, with no program, or without a usable day. */
     val liftHero: LiftHero? = null,
+    /** On a two-a-day whose first session is still ahead, the hero of the second. */
+    val secondHero: LiftHero? = null,
     /** Why today is off or adjusted, and how it was set (what the banner, Undo and Change act on); null when nothing covers it. */
     val status: DayStatus? = null,
     /** The muscle an injury guards today (`injured_on`): at most one. The check-in walks them in at soreness 4. */
@@ -160,6 +162,11 @@ data class EngineSnapshot(
  * work, so call it off the main thread. Nothing here reads a clock or touches storage.
  */
 class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
+    private fun heroOf(evaluated: EvaluatedProgram?, input: EngineInput, day: Int?): LiftHero? {
+        if (evaluated == null || input.program == null || day == null) return null
+        return programs.liftHero(evaluated, day, input.settings.mainLifts, input.program.name)?.roundedTo(input.gym.plates)
+    }
+
     fun compute(input: EngineInput, nowMs: Long, zone: ZoneId): EngineSnapshot {
         val offset = IsoTime.offsetMinAt(zone, nowMs)
         val today = IsoTime.localDateKey(nowMs, offset)
@@ -174,6 +181,7 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val daySkips = input.skips.map { it.toModel() }
         val rules = RustDayRules(input.availability, daySkips)
         val dayCount = evaluated?.dayCount ?: 0
+        val afternoons = evaluated?.afternoons.orEmpty()
         val weekdays = input.settings.trainingWeekdays.toSet()
         val dayRecords = DayRecords(input.liftSessions.map { it.session }, input.runs, input.checkIns)
 
@@ -210,11 +218,13 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
             input.runPlan
         }
 
-        val plan = StageDeriver.derive(TodayInput(today, weekdays, dayCount, dayRecords, rules, effectiveRunPlan, input.gym.warmup.enabled, start))
-        val schedule = Schedule(weekdays, dayCount, dayRecords.liftSessions, rules, start)
+        val plan = StageDeriver.derive(TodayInput(today, weekdays, dayCount, dayRecords, rules, effectiveRunPlan, input.gym.warmup.enabled, start, afternoons))
+        val schedule = Schedule(weekdays, dayCount, dayRecords.liftSessions, rules, start, afternoons)
         val week = schedule.week(today, effectiveRunPlan, input.runs)
 
-        val todaysExercises = if (evaluated != null && plan.programDay != null) programs.usedExercises(evaluated, plan.programDay) else emptyList()
+        // Both sessions of a two-a-day train today, whichever one is up.
+        val todaysDays = plan.secondDay?.let { listOf(it - 1, it) } ?: listOfNotNull(plan.programDay)
+        val todaysExercises = if (evaluated != null) todaysDays.flatMap { programs.usedExercises(evaluated, it) } else emptyList()
         val sessionMuscles = QalaCore.sessionMuscles(todaysExercises.map { it.exerciseId })
         val readiness = QalaCore.readinessSummary(
             ReadinessSummaryRequest(records, checkins, input.settings, IsoTime.format(nowMs, offset), offset, sessionMuscles.ifEmpty { null }),
@@ -223,7 +233,7 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val planned = week.days.map { day ->
             when (day.kind) {
                 DayKind.LIFT -> {
-                    val exercises = if (evaluated != null && day.programDay != null && day.inProgram) programs.planned(evaluated, day.programDay) else emptyList()
+                    val exercises = if (evaluated != null && day.inProgram) listOfNotNull(day.programDay, day.secondDay).flatMap { programs.planned(evaluated, it) } else emptyList()
                     if (exercises.isEmpty()) PlannedDay.Rest else PlannedDay.Lift(exercises)
                 }
                 DayKind.RUN -> {
@@ -288,11 +298,8 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
             vacationNextDay = vacationNextDay,
             vacationDoneToday = vacationDoneToday,
             vacationTrainingWeekday = schedule.isTrainingWeekday(today),
-            liftHero = if (evaluated != null && input.program != null && plan.liftDay && plan.programDay != null) {
-                programs.liftHero(evaluated, plan.programDay, input.settings.mainLifts, input.program.name)?.let { it.roundedTo(input.gym.plates) }
-            } else {
-                null
-            },
+            liftHero = heroOf(evaluated, input, plan.programDay.takeIf { plan.liftDay }),
+            secondHero = heroOf(evaluated, input, plan.secondDay.takeIf { it != plan.programDay }),
         )
     }
 }

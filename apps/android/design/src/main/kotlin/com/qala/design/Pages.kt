@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -96,6 +99,21 @@ fun ScreenHead(
 /** The head's own top and side padding: under the status bar, 12 dp down, 16 dp in from each edge. */
 private fun Modifier.headPadding(): Modifier = statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp)
 
+private val StatusUmber = Color(0xFF1C110A)
+
+/** Umber behind the status bar once the page has scrolled, so its light icons stay readable over the cream sheet and white cards. */
+@Composable
+private fun BoxScope.StatusShade(scroll: ScrollState) {
+    val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(inset + 12.dp).drawBehind {
+            // Read while drawing, so a scroll repaints the shade without recomposing the page.
+            val alpha = (scroll.value / 48.dp.toPx()).coerceIn(0f, 1f)
+            if (alpha > 0f) drawRect(Brush.verticalGradient(0f to StatusUmber, 0.7f to StatusUmber.copy(alpha = 0.9f), 1f to Color.Transparent), alpha = alpha)
+        },
+    )
+}
+
 /** What a [pinned] slot sits in: the bottom of the page, full width, over the scrolling content. */
 @Composable
 private fun BoxScope.Pinned(pinned: (@Composable BoxScope.() -> Unit)?) {
@@ -123,6 +141,7 @@ fun WashPage(
             Box(Modifier.headPadding()) { head() }
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBarClearance.current + 16.dp), content = content)
         }
+        StatusShade(scroll)
         Pinned(pinned)
     }
 }
@@ -155,6 +174,7 @@ fun SheetPage(
                 content = content,
             )
         }
+        StatusShade(scroll)
         Pinned(pinned)
     }
 }

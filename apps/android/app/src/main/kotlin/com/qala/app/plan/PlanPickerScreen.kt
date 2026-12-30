@@ -1,5 +1,6 @@
 package com.qala.app.plan
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -86,6 +87,9 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
         pickedId = null
         pickedRunTrackName = null
     }
+
+    // A plan's own page starts at its top, wherever the list was.
+    LaunchedEffect(pickedId, pickedRunTrackName) { if (inDetail) scroll.scrollTo(0) }
 
     val title = when {
         picked != null -> picked.name

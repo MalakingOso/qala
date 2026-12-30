@@ -34,7 +34,7 @@ import kotlinx.serialization.Serializable
 data class RawFix(val tMs: Long, val lat: Double, val lon: Double, val acc: Double, val ele: Double? = null)
 
 /** One accepted position of the run in progress, for the Live map. Times and accuracy stay in the fix table. */
-data class LatLon(val lat: Double, val lon: Double)
+data class LatLon(val lat: Double, val lon: Double, val acc: Double = 0.0)
 
 /**
  * The run in progress, as the meta key [MetaKeys.RUN_ACTIVE] holds it. It is not a `run_session` row, which feeds the engine
@@ -97,6 +97,14 @@ class RunRecording(
      * and costs the recording nothing: the service never reads it.
      */
     val track: StateFlow<List<LatLon>> = _track
+
+    private val _lastSplitSec = MutableStateFlow<Double?>(null)
+
+    /** [RunFeed.lastSplitSec] of the run in progress. */
+    val lastSplitSec: StateFlow<Double?> = _lastSplitSec
+
+    /** The Live screen's mute button: the service stays quiet while it is on. */
+    val muted = MutableStateFlow(false)
 
     private sealed interface Cmd {
         class Start(
@@ -294,7 +302,8 @@ class RunRecording(
         gapNext = false
         val r = feed.push(f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), f.ele, gap) ?: return
         r.events.forEach { _events.tryEmit(it) }
-        _track.value = _track.value + LatLon(f.lat, f.lon)
+        _track.value = _track.value + LatLon(f.lat, f.lon, f.acc)
+        _lastSplitSec.value = feed.lastSplitSec
         _state.value = RunState.Active(a, r.live, hr)
     }
 
@@ -344,7 +353,7 @@ class RunRecording(
         val recovered = mutableListOf<LatLon>()
         for (row in db.runFixDao().fixes(a.id)) {
             if (f.push(row.tMs, row.lat, row.lon, row.acc, row.hr, row.ele, row.gap == 1) != null) {
-                recovered.add(LatLon(row.lat, row.lon))
+                recovered.add(LatLon(row.lat, row.lon, row.acc))
             }
             repeat(row.advances) { f.advance() }
             last = row.tMs
@@ -353,6 +362,7 @@ class RunRecording(
         active = a
         lastTMs = last
         _track.value = recovered
+        _lastSplitSec.value = f.lastSplitSec
         gapNext = true                                            // whatever comes next follows a stretch with no recording
         Log.i(TAG, "recovered run ${a.id}: ${f.live?.points ?: 0} points, ${f.live?.distM ?: 0.0} m, cut ${f.cutMs} ms, finished=${a.finishedAtMs != null}")
         if (a.finishedAtMs != null) {
@@ -371,6 +381,8 @@ class RunRecording(
         finished = null
         hr = null
         _track.value = emptyList()
+        _lastSplitSec.value = null
+        muted.value = false
         db.metaDao().remove(MetaKeys.RUN_ACTIVE)
         _state.value = RunState.Idle
     }

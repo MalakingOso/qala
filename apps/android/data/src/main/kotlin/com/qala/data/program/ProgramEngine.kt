@@ -11,6 +11,7 @@ import com.qala.data.core.loadableFor
 import com.qala.data.core.programDay
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -28,7 +29,53 @@ class EvaluatedProgram(
     val settings: JsonObject,
     /** Days over all weeks of the program: the length of the rotation. */
     val dayCount: Int,
-)
+) {
+    private val slices = ConcurrentHashMap<Int, JsonObject>()
+
+    /**
+     * [program] with the exercises of [day] alone, which is all a per-day call reads. Every call sends its program across to Rust, and a
+     * block of 72 days is half a megabyte. The weeks and days keep their places, so day numbers read the same.
+     */
+    fun only(day: Int): JsonObject = slices.getOrPut(day) {
+        var number = 0
+        val weeks = program.getValue("weeks").jsonArray.map { week ->
+            val days = week.jsonObject.getValue("days").jsonArray.map { d ->
+                if (++number == day) d else JsonObject(d.jsonObject + ("exercises" to JsonArray(emptyList())))
+            }
+            JsonObject(week.jsonObject + ("days" to JsonArray(days)))
+        }
+        JsonObject(program + ("weeks" to JsonArray(weeks)))
+    }
+
+    /** The days that are the second session of the training day before them ([afternoonDays]). Empty for a one-a-day program. */
+    val afternoons: Set<Int> by lazy { afternoonDays((1..dayCount).map { QalaCore.dayName(program, it).orEmpty() }) }
+
+    /** The days of the program week that holds [day]; the first week for a day the program lacks. */
+    fun weekOf(day: Int): IntRange {
+        var first = 1
+        val weeks = program.getValue("weeks").jsonArray.map { it.jsonObject.getValue("days").jsonArray.size }
+        for (size in weeks) {
+            if (day < first + size) return first until first + size
+            first += size
+        }
+        return 1..(weeks.firstOrNull() ?: 0)
+    }
+}
+
+private val Half = Regex("\\b(AM|PM)\\b")
+
+/** The name both sessions of a two-a-day share: "Legs A PM (deload)" is "Legs A (deload)". */
+fun trainingDayName(session: String): String = session.replace(Half, "").replace(Regex(" {2,}"), " ").trim()
+
+/**
+ * The 1-based days that are a two-a-day's second session: a heading with "PM" straight after the same heading with "AM" (S70).
+ * "Pull A AM" then "Pull A PM" is one training day with two sessions; [names] holds every day's heading in order.
+ */
+fun afternoonDays(names: List<String>): Set<Int> = (2..names.size).filter { day ->
+    val am = names[day - 2]
+    val pm = names[day - 1]
+    Half.find(am)?.value == "AM" && Half.find(pm)?.value == "PM" && am.replace(Half, "") == pm.replace(Half, "")
+}.toSet()
 
 /**
  * The heaviest working set of a day's main lift. [weight] is null for a set with no weight (bodyweight work),
@@ -90,7 +137,7 @@ data class DayOverview(
 )
 
 /** One exercise a program day uses. [index] is its position among the day's used exercises, as `next_history_entry` wants it. */
-data class DayExercise(val key: String, val exerciseId: String, val index: Int, val label: String? = null, val superset: String? = null, val equipment: String? = null)
+data class DayExercise(val key: String, val exerciseId: String, val index: Int, val label: String? = null, val superset: String? = null, val equipment: String? = null, val noWarmup: Boolean = false)
 
 /**
  * LS++ evaluation for the app: program text in, days and exercises out. Evaluation is the expensive call, so
@@ -132,11 +179,18 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
                 label = e["label"]?.jsonPrimitive?.contentOrNull,
                 superset = (e["superset"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
                 equipment = e.getValue("exerciseType").jsonObject["equipment"]?.jsonPrimitive?.contentOrNull,
+                noWarmup = noWarmup(e),
             )
         }
 
+    /** `warmup: none`: LS++ holds `warmupSets` as an empty list, and leaves it out when no line says. A reused line's counts, as in LS++. */
+    private fun noWarmup(e: JsonObject): Boolean {
+        val sets = e["warmupSets"] ?: ((e["reuse"] as? JsonObject)?.get("exercise") as? JsonObject)?.get("warmupSets")
+        return (sets as? JsonArray)?.isEmpty() == true
+    }
+
     private fun usedViews(p: EvaluatedProgram, day: Int): List<JsonObject> {
-        val view = QalaCore.programDay(p.program, day) ?: return emptyList()
+        val view = QalaCore.programDay(p.only(day), day) ?: return emptyList()
         return view.getValue("exercises").jsonArray
             .map { it.jsonObject }
             .filter { it["notused"]?.jsonPrimitive?.booleanOrNull != true && it["exerciseType"].let { t -> t != null && t !is JsonNull } }
@@ -144,7 +198,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
 
     /** The history entry (working sets and warm-ups, weights resolved) a day prescribes for one exercise. */
     fun entryFor(p: EvaluatedProgram, day: Int, exercise: DayExercise): JsonObject =
-        QalaCore.nextEntry(p.program, day, exercise.key, exercise.index, p.settings, uidSeed)
+        QalaCore.nextEntry(p.only(day), day, exercise.key, exercise.index, p.settings, uidSeed)
 
     /**
      * What a day plans, for the week load: per exercise its working-set count and, when the program

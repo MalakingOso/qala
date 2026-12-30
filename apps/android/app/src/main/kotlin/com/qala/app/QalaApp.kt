@@ -1,5 +1,6 @@
 package com.qala.app
 
+import com.qala.design.LocalSheetCover
 import android.content.ContextWrapper
 import android.graphics.Color as AndroidColor
 import android.text.format.DateFormat
@@ -59,7 +60,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
-import com.qala.app.settings.SettingsFocus
+import com.qala.app.settings.SettingsSection
 import com.qala.app.workout.Alerts
 import com.qala.app.workout.AppVisibility
 import com.qala.app.workout.FlowBackdrop
@@ -130,8 +131,9 @@ fun QalaApp(animate: Boolean? = null) {
         SystemBars()
         val handOver = remember { HandOver() }
         val scope = rememberCoroutineScope()
-        // The plate calculator's Edit plates lands on Settings scrolled to the inventory.
-        var settingsFocus by remember { mutableStateOf<SettingsFocus?>(null) }
+        // How many sheets are up inside a screen: the tab bar would draw over them, so it steps aside.
+        var sheets by remember { mutableStateOf(0) }
+        val coverBar = remember { { change: Int -> sheets += change } }
         val context = LocalContext.current
         val motion = animate ?: animationsEnabled(context)
         // The one way the user moves the shell. A move across Today goes under the veil, quicker unless it is a push out of Today into a flow;
@@ -183,24 +185,25 @@ fun QalaApp(animate: Boolean? = null) {
             if (requested != null) container.pendingRoute.value = null
         }
 
-        // The timers answer to the whole app, not to Rest: the warning buzzes and ticks, the end buzzes and, from any screen but a
-        // run or the summary, jumps to the workout with the next set open. The rest ends itself there: it stays in the draft until that set is
+        // The timers answer to the whole app, not to Rest: the warning buzzes and ticks, the end buzzes. Only from Rest does the end move
+        // the shell, to the workout with the next set open; any other screen stays put (S69). The rest stays in the draft until that set is
         // logged, which counts the time past the end as rest (S52), but no screen shows it.
         val haptic = LocalHapticFeedback.current
         val alerts = remember(context, haptic) { Alerts(context, haptic) }
         val alertSetting by container.workout.gym.collectAsState()
-        val alertNow by rememberUpdatedState(alertSetting.rest.alert)
+        val restNow by rememberUpdatedState(alertSetting.rest)
         LaunchedEffect(container) {
             container.workout.events.collect { event ->
                 if (!AppVisibility.visible) return@collect
                 when (event) {
-                    is WorkoutEvent.RestWarning -> alerts.warn()
-                    is WorkoutEvent.CardioOver -> alerts.over(alertNow)
+                    is WorkoutEvent.RestWarning -> alerts.warn(restNow.warnChime)
+                    is WorkoutEvent.CardioOver -> alerts.over(restNow.alert, restNow.startChime)
                     is WorkoutEvent.RestOver -> {
-                        alerts.over(alertNow)
-                        event.next?.let { container.workout.show(it.exercise, it.set) }
-                        val at = current().top
-                        if (at != Route.Workout && at != Route.Run && at != Route.SessionComplete) backStack.replaceWith(listOf(Route.Today, Route.Workout))
+                        alerts.over(restNow.alert, restNow.startChime)
+                        if (current().top == Route.Rest) {
+                            event.next?.let { container.workout.show(it.exercise, it.set) }
+                            backStack.replaceWith(listOf(Route.Today, Route.Workout))
+                        }
                     }
                 }
             }
@@ -233,18 +236,17 @@ fun QalaApp(animate: Boolean? = null) {
                 // Only the screen the shell is on can go back: one that is still leaving (a Rest that ended itself, in the exit transition) must not pop the workout it left to.
                 onBack = { if (current().top == route) current().back()?.let(navigate) },
                 onPlates = { navigate(current().push(Route.Plates)) },
-                onEditPlates = { settingsFocus = SettingsFocus.Plates; navigate(current().push(Route.Settings)) },
+                onEditPlates = { navigate(current().push(Route.SettingsPage(SettingsSection.Plates.name))) },
+                onToday = { navigate(RootStack) },
                 onPush = { navigate(current().push(it)) },
                 onFinished = { navigate(current().finish()) },
                 onExercise = { navigate(current().push(Route.Exercise(it))) },
-                settingsFocus = settingsFocus,
-                onSettingsFocused = { settingsFocus = null },
             )
         }
         val tabBar: @Composable (Modifier) -> Unit = { modifier ->
             TabBar(
                 items = Route.tabs.map { TabItems.getValue(it) },
-                selectedIndex = Route.tabs.indexOf(stack.top.tab),
+                selectedIndex = Route.tabs.indexOf(stack.tab),
                 onSelect = { navigate(selectTab(Route.tabs[it])) },
                 modifier = modifier,
             )
@@ -293,6 +295,7 @@ fun QalaApp(animate: Boolean? = null) {
         val density = LocalDensity.current
         val risePx = with(density) { HandOverRise.roundToPx() }
 
+        CompositionLocalProvider(LocalSheetCover provides coverBar, LocalPush provides { navigate(current().push(it)) }) {
         Box(Modifier.fillMaxSize().background(Qala.colors.bg), contentAlignment = Alignment.TopCenter) {
             FlowBackdrop(visible = { current().top.onWash })
             NavDisplay(
@@ -308,12 +311,15 @@ fun QalaApp(animate: Boolean? = null) {
             // Back into Today is the veil's, not the display's: a gesture that slid the screen away would show Today's controls through the wash
             // (the film is behind the window), so this handler, registered after the display's, takes the gesture and the screen stays put until it commits.
             BackHandler(enabled = stack.size == 2) { if (!handOver.running) current().back()?.let(navigate) }
-            if (stack.top != Route.Today && !stack.hidesBar) {
+            // An outdoor run's map has the whole screen.
+            val mapRun = stack.top == Route.Run && (runState as? RunState.Active)?.run?.indoor == false
+            if (stack.top != Route.Today && !stack.hidesBar && !mapRun && sheets == 0) {
                 tabBar(Modifier.align(Alignment.BottomCenter).semantics { if (ui.skip.open) hideFromAccessibility() })
             }
             // Change on Settings' Training status opens the same sheet over Settings.
             if (stack.top == Route.Today || stack.top == Route.Settings) SkipSheet(ui.skip, Modifier.zIndex(3f))
             HandOverVeil(handOver, Modifier.zIndex(10f))
+        }
         }
     }
 }

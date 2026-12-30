@@ -169,7 +169,7 @@ class WorkoutFlowTest {
         repeat(total - 1) { if (logSet()) rests += 1 }
         assertEquals("every set but the last opened Rest", total - 1, rests)
         waitFor { rule.onAllNodes(sheetPane("Finish workout?")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("All $total sets are logged. The program moves on to its next day.").assertExists()
+        rule.onNodeWithText("All $total sets are logged. The program moves on to its next session.").assertExists()
         inSheet("Finish workout?", "Finish workout").performClick()
 
         // Session complete shows what the workout was: the time split, the sets by muscle and the e1RM. Done goes back to Today.

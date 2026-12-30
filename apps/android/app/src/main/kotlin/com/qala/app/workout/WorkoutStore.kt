@@ -1,5 +1,6 @@
 package com.qala.app.workout
 
+import com.qala.design.RailFill
 import android.util.Log
 import com.qala.data.IsoTime
 import com.qala.data.QalaJson
@@ -145,6 +146,11 @@ class WorkoutStore(
     /** The set whose row says "Saved" for a moment after an edit of it was saved. */
     val saved: StateFlow<SetRef?> = _saved
 
+    private val railFills = HashMap<Long, RailFill>()
+
+    /** What the rail of the workout begun at [startedAtMs] has shown, shared by Workout and Rest (S68). */
+    fun railFill(startedAtMs: Long): RailFill = railFills.getOrPut(startedAtMs) { RailFill() }
+
     private val _handoff = MutableStateFlow<String?>(null)
 
     /** "Now · Bicep Curl" for a moment after a set of a superset moved the logger on to its partner, with no Rest in between. */
@@ -237,9 +243,9 @@ class WorkoutStore(
         }
         scope.launch {
             loaded.await()
-            combine(_state.map { s -> s?.takeIf { !it.liftStarted }?.cardio?.endsAtMs }, _gym.map { it.rest.alert }.distinctUntilChanged()) { at, alert -> at to alert }
+            combine(_state.map { s -> s?.takeIf { !it.liftStarted }?.cardio?.endsAtMs }, _gym.map { it.rest.alert to it.rest.startChime }.distinctUntilChanged()) { at, sound -> at to sound }
                 .distinctUntilChanged()
-                .collect { (at, alert) -> if (at == null || at <= env.clock.nowMs()) restAlarm.cancelCardio() else restAlarm.scheduleCardio(at, alert) }
+                .collect { (at, sound) -> if (at == null || at <= env.clock.nowMs()) restAlarm.cancelCardio() else restAlarm.scheduleCardio(at, sound.first, sound.second) }
         }
         // One ongoing notification from the workout's first action to its end.
         scope.launch {
@@ -262,7 +268,7 @@ class WorkoutStore(
         val r = s?.rest ?: return null
         val end = r.endsAtMs
         val warnAt = if (rest.warnSec > 0 && rest.warnSec < r.seconds) end - rest.warnSec * 1000L else null
-        return RestAlarmPlan(end, warnAt, rest.warnSec, rest.alert, s.restAlarmText(), s.copy(rest = null).notice(end))
+        return RestAlarmPlan(end, warnAt, rest.warnSec, rest.alert, s.restAlarmText(), s.copy(rest = null).notice(end), rest.startChime, rest.warnChime)
     }
 
     /** Waits until [atMs]; false when it is already more than [LateMs] past, which a relaunch into an old rest is, so it says nothing. */
@@ -343,12 +349,12 @@ class WorkoutStore(
         }
     }
 
-    /** The ramp steps of each exercise of [planned] by exercise key: the warm-up planner's, kept in the workout so the sets can show them. */
+    /** The ramp steps of each exercise of [planned] by exercise key: the warm-up planner's, kept in the workout so the sets can show them. A superset or a `warmup: none` lift gets none. */
     private suspend fun rampsFor(planned: PlannedDay): Map<String, List<RampSetState>> =
         try {
             val plan = withContext(env.work) { buildWarmup(planned) }
             planned.plan.exercises.mapIndexedNotNull { i, ex ->
-                val ramp = plan.ramps.getOrNull(i)?.takeIf { it.workWeight != null } ?: return@mapIndexedNotNull null
+                val ramp = plan.ramps.getOrNull(i)?.takeIf { it.workWeight != null && ex.superset == null && !ex.noWarmup } ?: return@mapIndexedNotNull null
                 ex.key to ramp.steps.map { RampSetState(it.load, it.reps, it.restSec, it.bar, it.extra) }
             }.toMap()
         } catch (e: CancellationException) {
@@ -358,10 +364,10 @@ class WorkoutStore(
             emptyMap()
         }
 
-    /** Reads, in the background, what the rest planner needs for each exercise of [s]: today's check-in, the engine's fatigue and the past rests (D32). */
+    /** Reads, in the background, what the rest planner needs for each exercise of [s]: today's check-in and the engine's fatigue (D32). */
     private fun loadRestContexts(s: WorkoutState) {
         scope.launch {
-            // A read that fails leaves the rests planned without readiness or a learned pace, which is a fine rest.
+            // A read that fails leaves the rests planned without readiness, which is a fine rest.
             restContexts = try {
                 withContext(env.work) { buildRestContexts(s) }
             } catch (e: CancellationException) {
@@ -374,10 +380,7 @@ class WorkoutStore(
     }
 
     private suspend fun buildRestContexts(s: WorkoutState): Map<String, RestContext> {
-        val learn = _gym.value.rest.learn
-        val samples = if (learn) restSamples(service.history()) else emptyList()
-        val muscles = QalaCore.exerciseMuscles((s.exercises.map { it.exerciseId } + samples.map { it.first }).distinct())
-        val mainLifts = settings.settings.first().mainLifts
+        val muscles = QalaCore.exerciseMuscles(s.exercises.map { it.exerciseId }.distinct())
         val nowMs = env.clock.nowMs()
         val today = IsoTime.localDateKey(nowMs, IsoTime.offsetMinAt(env.clock.zone, nowMs))
         val checkIn = checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
@@ -386,8 +389,6 @@ class WorkoutStore(
         return s.exercises.associate { ex ->
             val targets = muscles[ex.exerciseId]?.targets.orEmpty()
             ex.key to RestContext(
-                exercise = samples.filter { it.first == ex.exerciseId }.map { it.second }.takeLast(RestMemory),
-                cls = samples.filter { exerciseClassOf(it.first, mainLifts, muscles[it.first]) == ex.cls }.map { it.second }.takeLast(RestMemory),
                 soreness = targets.maxOfOrNull { soreness[it] ?: 0 }?.takeIf { it > 0 },
                 prs = checkIn?.recovery,
                 // G_m over 8 hard set-equivalents is 1, as the engine reads it (readiness.rs fatigue_local); G_m is as of the last build.
@@ -636,7 +637,7 @@ class WorkoutStore(
         }
         val muscles = withContext(env.work) { QalaCore.exerciseMuscles(listOf(exercise.id))[exercise.id] }
         val cls = exerciseClassOf(exercise.id, settings.settings.first().mainLifts, muscles)
-        val ramps = try {
+        val ramps = if (old.superset != null || old.noWarmup) emptyList() else try {
             val first = old.sets.firstOrNull { !it.skipped }
             val plan = withContext(env.work) {
                 planWarmupFor(
@@ -819,8 +820,6 @@ class WorkoutStore(
         /** A stored workout older than this is a forgotten one, not a half-finished one. */
         const val DraftHours = 16
 
-        /** How many past rests the learned pace looks back over, about ten rests of memory at a rate of 0.1 (PLAN 6.6), with room to spare. */
-        const val RestMemory = 40
 
         /** A warm-up measured at more than this was a break, not a warm-up. */
         const val WarmupLongestSec = 90 * 60

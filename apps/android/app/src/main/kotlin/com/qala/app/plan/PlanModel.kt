@@ -26,6 +26,7 @@ import com.qala.data.model.WeightUnit
 import com.qala.data.plan.LiftSource
 import com.qala.data.plan.PlanBounds
 import com.qala.data.plan.PlanDay
+import com.qala.data.plan.PlanLift
 import com.qala.data.plan.PlanWeekData
 import com.qala.data.program.ExerciseOverview
 import com.qala.data.program.PlannedSet
@@ -109,7 +110,7 @@ class DayTab(
  */
 class PlanCta(val label: String, val to: Destination, val icon: CtaIcon, val primary: Boolean = true)
 
-/** On a done day: History, which opens as a screen of its own for now, not on that session (TODO once History takes an argument). */
+/** On a done day: that session (the card's ids), or History if it has none. */
 private val SeeWhatYouDid = PlanCta("Review", Destination.History, CtaIcon.None, primary = false)
 
 /**
@@ -142,7 +143,7 @@ class ExerciseRow(
 )
 
 /** The run on a day, as a row beside the exercises. */
-class RunRow(val title: String, val line: String)
+class RunRow(val title: String, val line: String, /** The logged run, which the row opens. */ val id: String? = null)
 
 /** The selected day: what it is, what is on it and what can be done with it. */
 class DayCard(
@@ -173,6 +174,9 @@ class DayCard(
     val run: RunRow? = null,
     /** Small print under the exercises. */
     val footnote: String? = null,
+    /** The logged lift or run "Review" opens. */
+    val sessionId: String? = null,
+    val runId: String? = null,
 )
 
 class PlanModel(
@@ -187,7 +191,7 @@ class PlanModel(
 
     /** The program and its rotation, plus any active structured run plan and its week. */
     val eyebrow: String = listOfNotNull(
-        data.programName?.let { "$it · ${data.dayCount}-day rotation" },
+        data.programName?.let { name -> "$name · " + (data.twoADayWeeks?.let { "$it-week block, two a day" } ?: "${data.dayCount}-day rotation") },
         data.runPlanName?.let { name -> listOfNotNull(name, data.runPlanWeekLabel).joinToString(" · ") },
     ).joinToString("  /  ").ifEmpty { "No program yet" }
 
@@ -208,11 +212,15 @@ class PlanModel(
 
     val card: DayCard = card(data.days[selectedDay])
 
+    /** A two-a-day's second session, on a card of its own under [card]. */
+    val secondCard: DayCard? = data.days[selectedDay].let { d -> d.secondLift?.takeIf { state(d) != TabState.Skipped }?.let { liftCard(d, it, second = true) } }
+
     // ---- tabs ----
 
     private fun state(d: PlanDay): TabState = when {
         d.day.reason != null -> TabState.Skipped
-        d.day.logged -> TabState.Done
+        // A two-a-day with its afternoon still to come stays today's, not done.
+        d.day.logged && !(d.date == today && d.secondLift?.source == LiftSource.PLANNED) -> TabState.Done
         d.date == today && d.day.kind != DayKind.REST -> TabState.Today
         d.day.kind == DayKind.REST -> TabState.Rest
         d.date < today -> TabState.NotLogged
@@ -260,7 +268,7 @@ class PlanModel(
         val isToday = d.date == today
         return when {
             state == TabState.Skipped -> skippedCard(d, isToday)
-            d.lift != null -> liftCard(d, state, isToday)
+            d.lift != null -> liftCard(d, d.lift!!, second = false)
             d.day.kind == DayKind.LIFT -> noProgramCard(d, state, isToday)
             d.run != null -> runCard(d, state, isToday)
             else -> restCard(d, isToday)
@@ -309,8 +317,9 @@ class PlanModel(
         )
     }
 
-    private fun liftCard(d: PlanDay, state: TabState, isToday: Boolean): DayCard {
-        val lift = d.lift!!
+    private fun liftCard(d: PlanDay, lift: PlanLift, second: Boolean): DayCard {
+        val isToday = d.date == today
+        val twoADay = d.secondLift != null
         val done = lift.source == LiftSource.LOGGED
         val rows = lift.exercises.map { row(it) }
         val views = buildList {
@@ -330,8 +339,17 @@ class PlanModel(
             rows.isNotEmpty() -> listOf("${plural(rows.size, "exercise")} · ${plural(sets, "set")}")
             else -> emptyList()
         }.joinToString(" · ").ifEmpty { null }
-        val run = d.run?.takeIf { !it.off }
-        val (cta, ctaNote) = liftCta(d, isToday, done)
+        // The run sits under the day's last card.
+        val run = d.run?.takeIf { !it.off && (second || !twoADay) }
+        val (cta, ctaNote) = liftCta(d, isToday, done, second)
+        // Each session of a two-a-day says for itself whether it was done.
+        val state = when {
+            !twoADay -> state(d)
+            done -> TabState.Done
+            d.date < today -> TabState.NotLogged
+            isToday -> TabState.Today
+            else -> TabState.Later
+        }
         return DayCard(
             eyebrow = eyebrow(d, state),
             title = lift.dayName ?: "Lift day",
@@ -349,7 +367,8 @@ class PlanModel(
             views = views,
             view = view,
             exercises = rows,
-            run = run?.let { runRow(it.plan, it.logged) },
+            run = run?.let { runRow(it.plan, it.logged, it.id) },
+            sessionId = lift.sessionId,
             footnote = if (!done && rows.isNotEmpty() && d.date > today) "Loads are what the program holds now. They update after each session." else null,
         )
     }
@@ -365,7 +384,7 @@ class PlanModel(
                 else "No program yet. Once one is added, each lift day lists its exercises here.",
             ),
             hero = isToday,
-            run = run?.let { runRow(it.plan, it.logged) },
+            run = run?.let { runRow(it.plan, it.logged, it.id) },
         )
     }
 
@@ -399,6 +418,7 @@ class PlanModel(
             secondary = if (run.logged) SeeWhatYouDid else null,
             hero = isToday,
             footnote = p.paceCaveat,
+            runId = run.id,
         )
     }
 
@@ -410,20 +430,22 @@ class PlanModel(
     )
 
     /**
-     * Today's button for an unlogged lift day, taken from Today: whatever stage Today is on. With check-in or the warm-up still
-     * ahead that is their button and a line says the lift comes after, so Start workout is only offered when Today offers it.
-     * With the lift done, the run is next when one is planned today. Any other day has no button.
+     * Today's button for a lift card, taken from Today: whatever stage Today is on. With check-in or the warm-up still ahead that is
+     * their button and a line says the lift comes after, so Start workout is only offered when Today offers it. A two-a-day's cards
+     * each carry the button for their own session. With the lifting done, the run is next when one is planned today, on the day's last
+     * card. Any other day has no button.
      */
-    private fun liftCta(d: PlanDay, isToday: Boolean, liftDone: Boolean): Pair<PlanCta?, String?> {
+    private fun liftCta(d: PlanDay, isToday: Boolean, done: Boolean, second: Boolean): Pair<PlanCta?, String?> {
         val next = todayNext
         if (!isToday || next == null) return null to null
-        if (liftDone) {
+        val last = second || d.secondLift == null
+        if (next.stage == StageId.RUN) {
             val run = d.run
-            val runNext = run != null && !run.off && !run.logged && next.stage == StageId.RUN
-            return (if (runNext) next.cta.asPlan() else null) to null
+            return (if (last && run != null && !run.off && !run.logged) next.cta.asPlan() else null) to null
         }
-        val note = if (next.stage == StageId.LIFT) null else "${next.stage.label} comes before the lift."
-        return next.cta.asPlan() to note
+        if (done || second != (next.stage == StageId.SECOND_LIFT)) return null to null
+        val lifting = next.stage == StageId.LIFT || next.stage == StageId.SECOND_LIFT
+        return next.cta.asPlan() to if (lifting) null else "${next.stage.label} comes before the lift."
     }
 
     /** A run-only day has no stages on Today, so Start run is its own button, on today while the run is not logged. */
@@ -434,7 +456,8 @@ class PlanModel(
 
     private fun Cta.asPlan() = PlanCta(label, to, icon)
 
-    private fun runRow(run: RunPlanDay, logged: Boolean) = RunRow(
+    private fun runRow(run: RunPlanDay, logged: Boolean, id: String?) = RunRow(
+        id = id,
         title = run.label,
         line = listOfNotNull(
             if (run.isWalkRun && run.targetSec != null) "${(run.targetSec!! / 60).coerceAtLeast(1)} min"

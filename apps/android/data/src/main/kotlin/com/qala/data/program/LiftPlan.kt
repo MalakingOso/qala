@@ -68,6 +68,8 @@ data class LiftExercise(
     val cls: ExerciseClass = ExerciseClass.Secondary,
     /** The superset group the plan puts this exercise in (`superset: A`); null for a normal exercise. */
     val superset: String? = null,
+    /** The plan says `warmup: none`, so the app builds no ramp sets for it. */
+    val noWarmup: Boolean = false,
 ) {
     /** The key LS++ files this exercise's 1RM under in `exerciseData` (`squat_barbell`). */
     val oneRepMaxKey: String get() = liftKey(exerciseId, equipment)
@@ -238,6 +240,7 @@ fun ProgramEngine.liftPlan(
             entry = entry,
             cls = classOf(ex.exerciseId),
             superset = ex.superset,
+            noWarmup = ex.noWarmup,
         )
     }
     return LiftPlan(day, QalaCore.dayName(p.program, day) ?: "Day $day", programName.removeSuffix(".md"), exercises)

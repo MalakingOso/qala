@@ -8,10 +8,10 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
 import android.os.Build
 import com.qala.app.MainActivity
 import com.qala.app.R
+import com.qala.data.model.Chime
 import com.qala.data.model.RestAlert
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -35,6 +35,8 @@ data class RestAlarmPlan(
     val endText: String,
     /** The ongoing notification as it should read once the rest is over: the clock counting up with the set the logger is on. */
     val afterEnd: WorkoutNotice,
+    val startChime: Chime = Chime.Default,
+    val warnChime: Chime = Chime.Default,
 )
 
 /** The OS side of a rest: one end alarm and one warning alarm at a time. */
@@ -45,7 +47,7 @@ interface RestAlarm {
     fun cancel()
 
     /** Wakes at [atMs] to say the warm-up's cardio countdown is over, as [alert] says; replaces the one already set. */
-    fun scheduleCardio(atMs: Long, alert: RestAlert)
+    fun scheduleCardio(atMs: Long, alert: RestAlert, chime: Chime)
 
     fun cancelCardio()
 
@@ -53,7 +55,7 @@ interface RestAlarm {
     object None : RestAlarm {
         override fun schedule(plan: RestAlarmPlan) {}
         override fun cancel() {}
-        override fun scheduleCardio(atMs: Long, alert: RestAlert) {}
+        override fun scheduleCardio(atMs: Long, alert: RestAlert, chime: Chime) {}
         override fun cancelCardio() {}
     }
 }
@@ -90,6 +92,7 @@ class AndroidRestAlarm(context: Context) : RestAlarm {
     override fun schedule(plan: RestAlarmPlan) {
         val end = pending(RestAlarmReceiver.END, REQUEST_END, PendingIntent.FLAG_UPDATE_CURRENT) {
             putExtra(RestAlarmReceiver.EXTRA_ALERT, plan.alert.wire)
+            putExtra(RestAlarmReceiver.EXTRA_CHIME, plan.startChime.wire)
             putExtra(RestAlarmReceiver.EXTRA_TEXT, plan.endText)
             putExtra(RestAlarmReceiver.EXTRA_TITLE, plan.afterEnd.title)
             putExtra(RestAlarmReceiver.EXTRA_SET, plan.afterEnd.text)
@@ -97,7 +100,10 @@ class AndroidRestAlarm(context: Context) : RestAlarm {
         }
         set(plan.endAtMs, end)
         if (plan.warnAtMs != null) {
-            val warn = pending(RestAlarmReceiver.WARN, REQUEST_WARN, PendingIntent.FLAG_UPDATE_CURRENT) { putExtra(RestAlarmReceiver.EXTRA_SECONDS, plan.warnSec) }
+            val warn = pending(RestAlarmReceiver.WARN, REQUEST_WARN, PendingIntent.FLAG_UPDATE_CURRENT) {
+                putExtra(RestAlarmReceiver.EXTRA_SECONDS, plan.warnSec)
+                putExtra(RestAlarmReceiver.EXTRA_CHIME, plan.warnChime.wire)
+            }
             set(plan.warnAtMs, warn)
         } else {
             drop(RestAlarmReceiver.WARN, REQUEST_WARN)
@@ -127,8 +133,11 @@ class AndroidRestAlarm(context: Context) : RestAlarm {
     }
 
     // The cardio countdown runs on a bike with the screen off: only an alarm can say it is over then.
-    override fun scheduleCardio(atMs: Long, alert: RestAlert) {
-        set(atMs, pending(RestAlarmReceiver.CARDIO, REQUEST_CARDIO, PendingIntent.FLAG_UPDATE_CURRENT) { putExtra(RestAlarmReceiver.EXTRA_ALERT, alert.wire) })
+    override fun scheduleCardio(atMs: Long, alert: RestAlert, chime: Chime) {
+        set(atMs, pending(RestAlarmReceiver.CARDIO, REQUEST_CARDIO, PendingIntent.FLAG_UPDATE_CURRENT) {
+            putExtra(RestAlarmReceiver.EXTRA_ALERT, alert.wire)
+            putExtra(RestAlarmReceiver.EXTRA_CHIME, chime.wire)
+        })
     }
 
     override fun cancelCardio() = drop(RestAlarmReceiver.CARDIO, REQUEST_CARDIO)
@@ -155,15 +164,16 @@ class AndroidWorkoutNotifier(context: Context) : WorkoutNotifier {
  */
 class RestAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val chime = Chime.of(intent.getStringExtra(EXTRA_CHIME))
         when (intent.getStringExtra(EXTRA_KIND)) {
-            WARN -> if (!AppVisibility.visible) RestNotification.postWarning(context, intent.getIntExtra(EXTRA_SECONDS, 10))
-            CARDIO -> if (!AppVisibility.visible) RestNotification.postCardio(context, RestAlert.of(intent.getStringExtra(EXTRA_ALERT)))
+            WARN -> if (!AppVisibility.visible) RestNotification.postWarning(context, intent.getIntExtra(EXTRA_SECONDS, 10), chime)
+            CARDIO -> if (!AppVisibility.visible) RestNotification.postCardio(context, RestAlert.of(intent.getStringExtra(EXTRA_ALERT)), chime)
             else -> {
                 // What the receiver needs to flip the notification is in the intent, since the process may be a fresh one with no workout in it.
                 val title = intent.getStringExtra(EXTRA_TITLE)
                 val from = intent.getLongExtra(EXTRA_FROM, 0L)
                 if (title != null && from > 0L) WorkoutNotification.post(context, WorkoutNotice(title, intent.getStringExtra(EXTRA_SET).orEmpty(), null, from))
-                if (!AppVisibility.visible) RestNotification.post(context, RestAlert.of(intent.getStringExtra(EXTRA_ALERT)), intent.getStringExtra(EXTRA_TEXT).orEmpty())
+                if (!AppVisibility.visible) RestNotification.post(context, RestAlert.of(intent.getStringExtra(EXTRA_ALERT)), intent.getStringExtra(EXTRA_TEXT).orEmpty(), chime)
             }
         }
     }
@@ -171,6 +181,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val EXTRA_KIND = "qala.kind"
         const val EXTRA_ALERT = "qala.alert"
+        const val EXTRA_CHIME = "qala.chime"
         const val EXTRA_TEXT = "qala.text"
         const val EXTRA_TITLE = "qala.title"
         const val EXTRA_SET = "qala.set"
@@ -187,41 +198,43 @@ object RestNotification {
     private const val ID = 7001
     private const val WARN_ID = 7003
     private const val CARDIO_ID = 7004
-    private const val WARN_CHANNEL = "rest-warning"
 
-    /**
-     * One channel per alert, because a channel's sound and vibration cannot be changed once it exists: the setting picks the
-     * channel instead.
-     */
-    private fun channelId(alert: RestAlert) = "rest-${alert.wire}"
+    /** A channel's sound cannot be changed once it exists, so each chime has its own channel. The default chime keeps the first ids. */
+    private fun suffix(chime: Chime) = if (chime == Chime.Default) "" else "-${chime.wire}"
 
-    private fun ensureChannels(manager: NotificationManager) {
-        RestAlert.entries.forEach { alert ->
-            val name = when (alert) {
-                RestAlert.Vibrate -> "Rest timer, vibrate"
-                RestAlert.Sound -> "Rest timer, sound"
-                RestAlert.Both -> "Rest timer, sound and vibrate"
-            }
-            manager.createNotificationChannel(
-                NotificationChannel(channelId(alert), name, NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Tells you the rest is over while Qala is in the background."
-                    enableVibration(alert != RestAlert.Sound)
-                    if (alert == RestAlert.Vibrate) setSound(null, null)
-                },
-            )
+    private fun named(name: String, chime: Chime) = if (chime == Chime.Default) name else "$name \u00B7 ${chime.label}"
+
+    /** The channel for the end of a rest, made if need be. One per alert too, as vibration is fixed with the sound. */
+    private fun endChannel(context: Context, manager: NotificationManager, alert: RestAlert, chime: Chime): String {
+        val sound = if (alert == RestAlert.Vibrate) Chime.Default else chime
+        val id = "rest-${alert.wire}${suffix(sound)}"
+        val name = when (alert) {
+            RestAlert.Vibrate -> "Rest timer, vibrate"
+            RestAlert.Sound -> "Rest timer, sound"
+            RestAlert.Both -> "Rest timer, sound and vibrate"
         }
-        // The warning is one short buzz and the default notification tick, whatever the alert for the end is.
         manager.createNotificationChannel(
-            NotificationChannel(WARN_CHANNEL, "Rest warning", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A short buzz and a soft tick a few seconds before a rest ends, while Qala is in the background."
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 120)
-                setSound(
-                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-                )
+            NotificationChannel(id, named(name, sound), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Tells you the rest is over while Qala is in the background."
+                enableVibration(alert != RestAlert.Sound)
+                if (alert == RestAlert.Vibrate) setSound(null, null) else setSound(sound.soundUri(context), ChimeAudio)
             },
         )
+        return id
+    }
+
+    /** The warning is one short buzz and its chime, whatever the alert for the end is. */
+    private fun warnChannel(context: Context, manager: NotificationManager, chime: Chime): String {
+        val id = "rest-warning${suffix(chime)}"
+        manager.createNotificationChannel(
+            NotificationChannel(id, named("Rest warning", chime), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A short buzz and a sound a few seconds before a rest ends, while Qala is in the background."
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120)
+                setSound(chime.soundUri(context), ChimeAudio)
+            },
+        )
+        return id
     }
 
     private fun open(context: Context) = PendingIntent.getActivity(
@@ -230,10 +243,9 @@ object RestNotification {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun post(context: Context, alert: RestAlert, text: String) {
+    fun post(context: Context, alert: RestAlert, text: String, chime: Chime) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        ensureChannels(manager)
-        val notification = Notification.Builder(context, channelId(alert))
+        val notification = Notification.Builder(context, endChannel(context, manager, alert, chime))
             .setSmallIcon(R.drawable.ic_stat_rest)
             .setContentTitle("Rest is over")
             .setContentText(text)
@@ -245,10 +257,9 @@ object RestNotification {
     }
 
     /** "Cardio is done": the warm-up's countdown ran out while the app was in the background, as the Alert setting says. */
-    fun postCardio(context: Context, alert: RestAlert) {
+    fun postCardio(context: Context, alert: RestAlert, chime: Chime) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        ensureChannels(manager)
-        val notification = Notification.Builder(context, channelId(alert))
+        val notification = Notification.Builder(context, endChannel(context, manager, alert, chime))
             .setSmallIcon(R.drawable.ic_stat_rest)
             .setContentTitle("Cardio is done")
             .setContentText("On to soft tissue and mobility.")
@@ -260,10 +271,9 @@ object RestNotification {
     }
 
     /** "Rest ends in 10 s": gone by itself after those seconds, so a warning that was missed does not sit in the shade. */
-    fun postWarning(context: Context, seconds: Int) {
+    fun postWarning(context: Context, seconds: Int, chime: Chime) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        ensureChannels(manager)
-        val notification = Notification.Builder(context, WARN_CHANNEL)
+        val notification = Notification.Builder(context, warnChannel(context, manager, chime))
             .setSmallIcon(R.drawable.ic_stat_rest)
             .setContentTitle("Rest ends in $seconds s")
             .setCategory(Notification.CATEGORY_ALARM)

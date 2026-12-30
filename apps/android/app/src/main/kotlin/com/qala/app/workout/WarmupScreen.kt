@@ -1,5 +1,8 @@
 package com.qala.app.workout
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +95,12 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
     // The container's scope, not the screen's: a tick that opens the draft must not be cancelled by leaving the screen.
     val flip = { id: String -> if (day != null) container.scope.launch { container.workout.flipWarmup(day, id, vacation) } }
 
+    val start = {
+        // The container's scope, not the screen's: going on leaves this screen, and the record must not be cancelled half way.
+        container.scope.launch { container.sessions.markStageDone(StubStage.WARM_UP, day, programId = if (vacation) VacationProgram.ID else null) }
+        onStart()
+    }
+
     Column(Modifier.fillMaxSize()) {
         val ready = (load as? WarmupLoad.Ready)?.view
         WashHead(
@@ -119,6 +128,7 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
                     ready!!, ticked, flip, draft?.cardio,
                     onCardio = { seconds -> if (day != null) container.scope.launch { container.workout.startCardio(day, seconds, vacation) } },
                     onAddCardio = container.workout::addCardio,
+                    onStart = start,
                 )
             }
         }
@@ -126,11 +136,7 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
             FlowBottomBar(onWash = true) {
                 PrimaryButton(
                     "Start workout",
-                    onClick = {
-                        // The container's scope, not the screen's: going on leaves this screen, and the record must not be cancelled half way.
-                        container.scope.launch { container.sessions.markStageDone(StubStage.WARM_UP, day, programId = if (vacation) VacationProgram.ID else null) }
-                        onStart()
-                    },
+                    onClick = start,
                     large = true,
                     icon = QalaIcons.Dumbbell,
                 )
@@ -149,7 +155,7 @@ private fun WashNote(text: String) {
 private class WarmupStep(val kind: BlockKind, val block: WarmupBlock, val done: Boolean)
 
 @Composable
-private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) -> Unit, cardio: RestTimer?, onCardio: (Int) -> Unit, onAddCardio: (Int) -> Unit) {
+private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) -> Unit, cardio: RestTimer?, onCardio: (Int) -> Unit, onAddCardio: (Int) -> Unit, onStart: () -> Unit) {
     val plan = view.plan
     val container = LocalAppContainer.current
     val now by rememberNow(container.env.clock, cardio?.startedAtMs ?: 0L)
@@ -168,8 +174,14 @@ private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) ->
     val open = steps.indexOfFirst { !it.done }
     fun stateOf(i: Int) = if (steps[i].done) StageDotState.Done else if (i == open) StageDotState.Now else StageDotState.Later
 
+    val scope = rememberCoroutineScope()
+    val places = remember(steps.size) { List(steps.size) { BringIntoViewRequester() } }
+
     steps.forEachIndexed { i, step ->
         RailStepRow(
+            modifier = Modifier.bringIntoViewRequester(places[i]),
+            onNode = { scope.launch { places[i].bringIntoView() } },
+            nodeAction = "Show step ${i + 1}",
             state = stateOf(i),
             above = if (i == 0) null else stateOf(i - 1),
             last = false,
@@ -213,6 +225,8 @@ private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) ->
         nodeY = 14.dp,
         icon = QalaIcons.Dumbbell,
         label = "Lift",
+        onNode = onStart,
+        nodeAction = "Start workout",
     ) {
         Box(Modifier.padding(end = 16.dp).heightIn(min = 44.dp)) {
             QalaText("* A coach-practice rule, not a study prescription.", Modifier.padding(top = 2.dp), QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 16.sp, shadow = Wash.TextShadow), Wash.Text2)

@@ -160,26 +160,11 @@ private fun CoachStatus(unavailable: Why?, modifier: Modifier = Modifier) {
     }
 }
 
-/** The day's chips as glass pills under the head: labels, so 34 dp tall, not the 44 dp of a control. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The day's facts in a line under the head. They are not controls, so they do not look like any. */
 @Composable
 private fun ContextChips(chips: List<String>) {
     if (chips.isEmpty()) return
-    val shape = RoundedCornerShape(17.dp)
-    FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        chips.forEach { chip ->
-            QalaText(
-                chip,
-                Modifier
-                    .background(Wash.GlassFill, shape)
-                    .border(1.dp, Wash.GlassBorder, shape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                QalaType.button.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
-                Wash.Text,
-                maxLines = 1,
-            )
-        }
-    }
+    QalaText(chips.joinToString(" · "), Modifier.fillMaxWidth().padding(top = 12.dp), QalaType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp, shadow = Wash.TextShadow), Wash.Text2)
 }
 
 /** The turns, each with its 12 dp of air under it, as the sheet's cards have. */

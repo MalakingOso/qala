@@ -104,7 +104,7 @@ data class LiftSetEntity(
     val tested1rm: Boolean,
     val jointPain: Boolean,
     /**
-     * The rest that followed this set, for the rest planner's learning multiplier (D32): the seconds actually taken, the
+     * The rest that followed this set (D32; only the seconds taken are read now, S71): the seconds actually taken, the
      * plan's base for the exercise, the sum of the plan's adjustments, and the rest the plan asked for (a rest taken in
      * less was started early). Null when no rest ran after the set.
      */

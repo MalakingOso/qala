@@ -1,5 +1,6 @@
 package com.qala.app
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -27,6 +28,9 @@ sealed interface Route : NavKey {
     @Serializable data object AllExercises : Route
     @Serializable data class Exercise(val ref: ExerciseRef) : Route
     @Serializable data class RunDetail(val id: String) : Route
+    @Serializable data class LiftDetail(val id: String) : Route
+    /** One page of Settings by itself ([com.qala.app.settings.SettingsSection]'s name), for a button that points at it: Back returns to where it was. */
+    @Serializable data class SettingsPage(val section: String) : Route
     @Serializable data object CheckIn : Route
     @Serializable data object WarmUp : Route
     @Serializable data object Workout : Route
@@ -41,7 +45,7 @@ sealed interface Route : NavKey {
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise, is Route.RunDetail -> true
+        Route.History, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise, is Route.RunDetail, is Route.LiftDetail, is Route.SettingsPage -> true
         else -> false
     }
 
@@ -59,8 +63,8 @@ val Route.isFocus: Boolean
 val Route.onWash: Boolean
     get() = this != Route.Today
 
-/** The tab to highlight: a pushed screen counts as Today, as History and Settings do on the web. */
-val Route.tab: Route get() = if (isPushed) Route.Today else this
+/** The tab to highlight: the one the screen showing was opened from. */
+val List<Route>.tab: Route get() = lastOrNull { it in Route.tabs } ?: Route.Today
 
 /** The back stack when the app opens, and the root every other stack sits on: Today is always its first entry. */
 val RootStack: List<Route> = listOf(Route.Today)
@@ -85,6 +89,9 @@ fun List<Route>.push(screen: Route): List<Route> {
     }
 }
 
+/** Opens [Route] over the screen showing, for a button too deep to be handed a callback (a map's message, a card's row). */
+val LocalPush = staticCompositionLocalOf<(Route) -> Unit> { {} }
+
 /** The stack after Back, or null at the root (Today), where Back leaves the app. */
 fun List<Route>.back(): List<Route>? = if (size > 1) dropLast(1) else null
 
@@ -108,6 +115,7 @@ fun List<Route>.go(to: Destination): List<Route> = when (to) {
     Destination.Body -> selectTab(Route.Body)
     Destination.Settings -> push(Route.Settings)
     Destination.History -> push(Route.History)
+    Destination.Progress -> selectTab(Route.Progress)
     Destination.Skip -> this          // opens the skip sheet over Today: the shell handles it, nothing navigates
 }
 

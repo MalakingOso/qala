@@ -90,6 +90,11 @@ export const ICONS = [
   "chevron-right",
   // Settings (A1): the "training as usual" status.
   "person-standing",
+  "volume-x",
+  "locate-fixed",
+  "flag",
+  "skip-forward",
+  "footprints",
 ];
 
 type Attrs = Record<string, string | number>;

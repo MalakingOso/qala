@@ -106,6 +106,8 @@ data class ExerciseState(
     val autoregulated: Boolean = false,
     /** The plan's superset group for this exercise (`superset: A`), null for a normal one. Exercises sharing a name alternate set by set. */
     val superset: String? = null,
+    /** The plan says `warmup: none` for this place in the day, which a lift swapped in for today keeps. */
+    val noWarmup: Boolean = false,
     /** Added by the lifter at the end of the day: not in the plan, so the program's scripts never see it, but the session saves it. */
     val added: Boolean = false,
     /** The planned exercise this one stands in for today (S61), whole, so swapping back restores it; null when this is not a swap. The program's scripts never see either. */
@@ -183,7 +185,7 @@ data class RestState(
     val seconds: Int,
     /** The "Why" ledger: base first, then each adjustment, in signed seconds. */
     val rows: List<RestRow>,
-    /** The plan's base and the sum of its adjustments, kept for the learned pace once the rest has ended (D32). */
+    /** The plan's base and the sum of its adjustments, saved with the set once the rest has ended (D32). */
     val base: Int = 0,
     val adjust: Int = 0,
     /** The plates for each side of the next set, heaviest first, once the plate math has answered; null for a lift with no plates. */
@@ -606,7 +608,7 @@ data class WorkoutState(
 
     /**
      * Ends the rest. With [nowMs] the numbers of the rest (what was taken against what was asked) are kept on the set it
-     * followed, which is what the learned pace reads later (D32); a ramp rest adds what it took to the exercise's warm-up time.
+     * followed (D32); a ramp rest adds what it took to the exercise's warm-up time.
      * [setSec] is time inside that span which went on the next set, when this end is that set being logged ([setSeconds]); it is not rest.
      * Ready early passes none and records the exact time.
      */
@@ -710,30 +712,6 @@ data class WorkoutState(
     /** The set the logger is on, null when the exercise has none. */
     val selectedSet: SetState? get() = exercise.sets.getOrNull(exercise.selected)
 
-    /**
-     * "Rest about 3:00, then set 4": the rest the selected set will earn at its current numbers (its RPE once picked
-     * moves it) and what follows, for the line under the Log button. Null once the set is done. The last set of the
-     * workout has no rest after it, and says so. With automatic rest off ([autoRest] false) no rest follows any set, so
-     * the line only says what comes next.
-     */
-    fun restHint(autoRest: Boolean = true): String? {
-        exercise.rampOpen?.let { i ->
-            val more = exercise.ramps.drop(i + 1).any { !it.done }
-            return "Rest ${formatClock(exercise.ramps[i].restSec)}, then " + if (more) "warm-up set ${i + 2}" else "set ${exercise.firstOpen + 1}"
-        }
-        val set = selectedSet ?: return null
-        if (set.done) return null
-        val ref = SetRef(current, exercise.selected)
-        val ex = exercise
-        val afterLogging = mapSet(ref) { it.copy(done = true) }
-        val next = afterLogging.nextOpen(ref) ?: return "The last set, then you're done"
-        val then = if (next.exercise == current) "set ${next.set + 1}" else exercises[next.exercise].name
-        if (!autoRest || afterLogging.inRound(ref, next)) return "Then $then"
-        afterLogging.roundRest(ref, next, RestPlan(0, 0, 0, emptyList())).takeIf { it.seconds > 0 }?.let { return "Rest ${formatClock(it.seconds)}, then $then" }
-        val plan = restPlan(RestInput(ex.cls, set.targetReps, set.reps, set.rpe, set.targetRpe, ref.set + 1, set.amrap, set.timerSec, minReps = set.minReps))
-        return "Rest about ${formatClock(plan.seconds)}, then $then"
-    }
-
     /** The log button's words: "Log set 3", "Save set 3" for one already done, "Finish workout" when everything is done. */
     fun logLabel(): String {
         exercise.rampOpen?.let { return "Log warm-up set ${it + 1}" }
@@ -824,6 +802,7 @@ data class WorkoutState(
             ramps = ramps,
             rampMode = ramps.isNotEmpty(),
             superset = old.superset,
+            noWarmup = old.noWarmup,
             added = true,
             swappedOut = old.swappedOut ?: old,
         )
@@ -948,6 +927,7 @@ data class WorkoutState(
             ramps = ramps,
             rampMode = ramps.isNotEmpty(),
             superset = ex.superset,
+            noWarmup = ex.noWarmup,
         )
     }
 }

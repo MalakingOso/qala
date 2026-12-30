@@ -1,5 +1,7 @@
 package com.qala.app.plan
 
+import com.qala.app.Route
+import com.qala.app.LocalPush
 import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -252,10 +255,17 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
         }
         if (showWeek) {
             DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise)
+            model.secondCard?.let {
+                Spacer(Modifier.height(12.dp))
+                DayCardView(it, onPick = { view -> nav = shown.show(view) }, onGo = onGo, onExercise = onExercise)
+            }
             model.addDate?.let { date -> AddToDayButtons(date == snapshot.date, data.dayCount, onSheet = { addSheet = it }, onGo = onGo) }
         }
     }
-    model.addDate?.let { date -> AddToDaySheets(addSheet, date, snapshot.date, data.dayCount, data.unit, onClose = { addSheet = AddSheet.None }, onGo = onGo) }
+    // The day the plan is on around the selected date, for the list of days to pick from.
+    val near = data.days.take(model.selectedDay + 1).lastOrNull { it.day.programDay != null }?.day?.programDay
+        ?: data.days.firstNotNullOfOrNull { it.day.programDay }
+    model.addDate?.let { date -> AddToDaySheets(addSheet, date, snapshot.date, data.dayCount, near, data.unit, onClose = { addSheet = AddSheet.None }, onGo = onGo) }
     }
 }
 
@@ -361,6 +371,7 @@ private fun CtaIcon.vector() = when (this) {
 @Composable
 private fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destination) -> Unit, onExercise: (ExerciseRef) -> Unit) {
     val c = Qala.colors
+    val push = LocalPush.current
     SheetCard {
         GroupLabel(card.eyebrow, color = if (card.hero) c.accent else c.fgMuted)
         if (card.reason != null) {
@@ -390,7 +401,15 @@ private fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destin
         }
         card.secondary?.let {
             Spacer(Modifier.height(if (card.cta == null) 18.dp else 8.dp))
-            SecondaryButton(it.label, onClick = { onGo(it.to) })
+            SecondaryButton(it.label, onClick = {
+                val lift = card.sessionId
+                val ran = card.runId
+                when {
+                    it.label == "Review" && lift != null -> push(Route.LiftDetail(lift))
+                    it.label == "Review" && ran != null -> push(Route.RunDetail(ran))
+                    else -> onGo(it.to)
+                }
+            })
         }
         if (card.views.isNotEmpty()) {
             Row(
@@ -404,15 +423,21 @@ private fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destin
         card.run?.let { run ->
             Row(
                 // The last exercise row has its own bottom padding, so the rule sits right under it.
-                Modifier.padding(top = if (card.exercises.isEmpty()) 12.dp else 0.dp).fillMaxWidth().rule().padding(top = 12.dp),
+                Modifier
+                    .padding(top = if (card.exercises.isEmpty()) 12.dp else 0.dp)
+                    .fillMaxWidth()
+                    .rule()
+                    .then(run.id?.let { id -> Modifier.clickable(onClickLabel = "Open run") { push(Route.RunDetail(id)) } } ?: Modifier)
+                    .padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 QalaIcon(QalaIcons.SportShoe, null, size = 20.dp, tint = c.fgSecondary)
-                Column {
+                Column(Modifier.weight(1f)) {
                     QalaText(run.title, style = QalaType.bodyStrong, color = c.fg)
                     QalaText(run.line, style = Mono, color = c.fgSecondary)
                 }
+                if (run.id != null) QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = c.fgMuted)
             }
         }
         card.footnote?.let { QalaText(it, Modifier.padding(top = 12.dp), QalaType.hint, c.fgMuted) }
@@ -457,8 +482,9 @@ private fun ExerciseList(card: DayCard, onExercise: (ExerciseRef) -> Unit) {
                 }
                 // The heaviest set's plates, once for the exercise, at the row's end.
                 if (card.view == PlanView.Overview) {
-                    e.plateWeights.filterNotNull().maxOrNull()?.let { w -> perSide[w]?.let { PlateFaces(it, gym.plates.plates, height = 28f) } }
+                    e.plateWeights.filterNotNull().maxOrNull()?.let { w -> perSide[w]?.let { PlateFaces(it, gym.plates.plates, Modifier.widthIn(max = 148.dp), height = 28f) } }
                 }
+                if (e.exerciseId.isNotEmpty()) QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = c.fgMuted)
             }
         }
         if (rows.isEmpty()) QalaText("No warm-up sets are planned.", Modifier.padding(vertical = 10.dp), QalaType.hint, c.fgMuted)

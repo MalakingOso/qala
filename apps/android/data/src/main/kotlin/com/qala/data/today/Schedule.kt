@@ -73,6 +73,8 @@ data class DayPlan(
     val inProgram: Boolean = true,
     /** True when the logged lift came from the built-in vacation bodyweight routine rather than the active program. */
     val vacation: Boolean = false,
+    /** On a two-a-day, the program day of the second session; [programDay] is then the first. */
+    val secondDay: Int? = null,
 )
 
 class WeekPlan(val weekStart: String, val days: List<DayPlan>) {
@@ -96,6 +98,9 @@ class WeekPlan(val weekStart: String, val days: List<DayPlan>) {
  * or after [start], and the following days on the training weekdays after it, as if the week had begun on its Monday. Picking
  * a three-day plan on a Tuesday, with Monday, Wednesday and Friday as the training days, makes Wednesday its second day.
  * With no start nothing changes: day 1 until a lift is logged.
+ *
+ * [afternoons] are the program days that are a second session (S70): the rotation steps over them, so a training day holds its
+ * first session and its afternoon, and logging either one uses the day up.
  */
 class Schedule(
     private val trainingWeekdays: Set<Int>,
@@ -103,6 +108,7 @@ class Schedule(
     private val lifts: List<LiftSessionEntity>,
     private val rules: DayRules,
     private val start: ProgramStart? = null,
+    private val afternoons: Set<Int> = emptySet(),
 ) {
     /** A lift that advances the rotation, with its local date. */
     private class Lifted(val date: String, val day: Int?, val startedAtMs: Long, val id: String)
@@ -133,11 +139,21 @@ class Schedule(
         }
     }
 
-    /** The day after [day] in the rotation. */
-    fun after(day: Int): Int = if (dayCount <= 0) 1 else day % dayCount + 1
+    /** The first session of the training day after the one [day] belongs to. */
+    fun after(day: Int): Int {
+        if (dayCount <= 0) return 1
+        val next = day % dayCount + 1
+        return if (next in afternoons) next % dayCount + 1 else next
+    }
 
-    /** [day] moved on by [steps] days of the rotation. */
-    private fun advance(day: Int, steps: Int): Int = if (dayCount <= 0) 1 else (day - 1 + steps) % dayCount + 1
+    /** [day] moved on by [steps] training days of the rotation. */
+    private fun advance(day: Int, steps: Int): Int = (0 until steps).fold(day) { d, _ -> after(d) }
+
+    /** The first session of the training day [day] belongs to: [day] itself unless it is an afternoon. */
+    fun opener(day: Int): Int = if (day in afternoons) day - 1 else day
+
+    /** The second session of the training day [first] opens, null when it has one. */
+    fun second(first: Int): Int? = (first + 1).takeIf { it in afternoons }
 
     /** The lift logged on a local date, the last one when there are several. */
     fun liftedOn(date: String): LiftSessionEntity? =
@@ -215,13 +231,14 @@ class Schedule(
                     val isVacation = lifted.programId == VacationProgram.ID
                     val day = lifted.programDayIndex ?: pointer
                     if (ours && lifted.programDayIndex != null) pointer = after(day)
-                    DayPlan(date, i, DayKind.LIFT, if (ours) day else lifted.programDayIndex, null, null, logged = true, inProgram = ours, vacation = isVacation)
+                    val first = if (ours) opener(day) else lifted.programDayIndex
+                    DayPlan(date, i, DayKind.LIFT, first, null, null, logged = true, inProgram = ours, vacation = isVacation, secondDay = first?.takeIf { ours }?.let(::second))
                 }
                 trains && reason == null -> {
                     val day = pointer
                     // A past training day with nothing logged was missed: the lift repeats. Today and later advance.
                     if (date >= today) pointer = after(day)
-                    DayPlan(date, i, DayKind.LIFT, day, null, null, logged = false)
+                    DayPlan(date, i, DayKind.LIFT, day, null, null, logged = false, secondDay = second(day))
                 }
                 trains -> {
                     // Skipped: a shifting reason moves the lift out, a non-shifting one spends the slot.

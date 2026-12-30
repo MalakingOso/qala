@@ -126,7 +126,9 @@ private fun weekLabel(weekStart: LocalDate): String {
     val end = weekStart.plusDays(6)
     val startText = "${monthLabel(weekStart)} ${weekStart.dayOfMonth}"
     val endText = if (end.month == weekStart.month) "${end.dayOfMonth}" else "${monthLabel(end)} ${end.dayOfMonth}"
-    return "$startText–$endText, ${weekStart.year}"
+    // A week over New Year names both years, the first beside its own date.
+    val startYear = if (end.year == weekStart.year) "" else ", ${weekStart.year}"
+    return "$startText$startYear–$endText, ${end.year}"
 }
 
 private fun weekStartOf(startedAtMs: Long, offsetMin: Int): LocalDate {

@@ -1,5 +1,16 @@
 package com.qala.design
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +71,11 @@ object Wash {
     val EmberInk = Color(0xFF1B0E05)
     val Teal = Color(0xFF2DD4BF)
     val TealInk = Color(0xFF0B1B19)
+
+    /** The quiet rail and card of the workout (S67), which leave ember to the log button. */
+    val Cream = Color(0xFFF7F0E5)
+    val Sand = Color(0xFFE8D9C4)
+    val TealQuiet = Color(0xFF8FBFB6)
     val Text = Color.White
     val Text2 = Color.White.copy(alpha = 0.92f)
     val Line = Color.White.copy(alpha = 0.34f)
@@ -153,20 +169,33 @@ class FlowNode(
     val label: String? = null,
     /** The line down to the next node is a superset's bracket: this node and the next are a pair (S54). */
     val joinNext: Boolean = false,
+    /** Everything at this stop is done, so the line below it is full, whether or not it is the open one (S68). */
+    val filled: Boolean = false,
 )
+
+/** What a [FlowRail] has finished pouring. It outlives the rail, so a stop finished on one screen still pours on the next (S68). */
+class RailFill {
+    var filled: Set<Int>? = null
+}
+
+/** The pour waits out the screen change that usually comes with it. */
+private const val PourDelayMs = 250
+private const val PourMs = 650
 
 /** A round node: ember when it is the open one, teal when done, dark glass with a white ring when still to come. */
 @Composable
-fun RailDot(state: StageDotState, modifier: Modifier = Modifier, text: String? = null, icon: ImageVector? = null) {
+fun RailDot(state: StageDotState, modifier: Modifier = Modifier, text: String? = null, icon: ImageVector? = null, quiet: Boolean = false) {
+    val now = if (quiet) Wash.Cream else Wash.Ember
+    val done = if (quiet) Wash.TealQuiet else Wash.Teal
     val d = railDotSize(state)
     val fill = when (state) {
-        StageDotState.Now -> Wash.Ember
-        StageDotState.Done -> Wash.Teal
+        StageDotState.Now -> now
+        StageDotState.Done -> done
         else -> Wash.NodeFill
     }
     val ring = when (state) {
-        StageDotState.Now -> Wash.Ember
-        StageDotState.Done -> Wash.Teal
+        StageDotState.Now -> now
+        StageDotState.Done -> done
         else -> Wash.NodeRing
     }
     val ink = when (state) {
@@ -213,9 +242,14 @@ private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color, widt
     drawRoundRect(color, Offset(x.toPx() - width.toPx() / 2, from), Size(width.toPx(), to - from), CornerRadius(width.toPx() / 2))
 }
 
-/** The line between two nodes: the plain one, or a thick ember bracket when the pair is a superset. */
-private fun DrawScope.railSegment(x: Dp, from: Float, to: Float, upper: FlowNode?, joined: Boolean) {
-    if (joined) railLine(x, from, to, Wash.Ember, 5.dp) else railLine(x, from, to, lineColor(upper?.state))
+/** The line between two nodes: the plain one, or a thick cream bracket when the pair is a superset. */
+private fun DrawScope.railSegment(x: Dp, from: Float, to: Float, joined: Boolean) {
+    if (joined) railLine(x, from, to, Wash.Cream, 5.dp) else railLine(x, from, to, Wash.Line)
+}
+
+/** The teal that has run down a line, over it. Square ends: a slot's share meets the next one, and the nodes hide the outer two. */
+private fun DrawScope.pour(x: Dp, from: Float, length: Float) {
+    if (length > 0f) drawRect(Wash.TealQuiet, Offset(x.toPx() - 3.dp.toPx(), from), Size(6.dp.toPx(), length))
 }
 
 private fun lineColor(upper: StageDotState?) = if (upper == StageDotState.Done) Wash.Teal else Wash.Line
@@ -225,9 +259,10 @@ private val MinSlot = 72.dp
 
 /**
  * Today's vertical day timeline, reused as the way through the workout (S49): a line down the left edge with one node per stop, the
- * open one big and in ember. Each node is a whole slot of the rail's height, so the tap target is never under 44 dp; [onPick] is the
+ * open one big and in cream (S67). Each node is a whole slot of the rail's height, so the tap target is never under 44 dp; [onPick] is the
  * index tapped. A vertical drag on the rail calls [onStep] with -1 or +1 (the stop before or after the open one). With no [onPick] the
  * rail is a display and nothing on it is tappable. The slots share the height evenly and the rail scrolls when they no longer fit.
+ * Finishing a stop pours teal down to the next one, whose node swells when it lands (S68); [fill] carries what has been seen.
  */
 @Composable
 fun FlowRail(
@@ -235,8 +270,25 @@ fun FlowRail(
     modifier: Modifier = Modifier,
     onPick: ((Int) -> Unit)? = null,
     onStep: ((Int) -> Unit)? = null,
+    fill: RailFill? = null,
 ) {
     val scroll = rememberScrollState()
+    val pours = List((nodes.size - 1).coerceAtLeast(0)) { i ->
+        key(i) {
+            val target = if (nodes[i].filled) 1f else 0f
+            val pour = remember { Animatable(fill?.filled?.let { if (i in it) 1f else 0f } ?: target) }
+            LaunchedEffect(target) { if (pour.value != target) pour.animateTo(target, tween(PourMs, delayMillis = PourDelayMs)) }
+            pour
+        }
+    }
+    if (fill != null) {
+        val filled = nodes.indices.filter { nodes[it].filled }.toSet()
+        // Recorded once the pour is over: a screen that is leaving must not take it from the one coming in.
+        LaunchedEffect(fill, filled) {
+            if (fill.filled != null) delay((PourDelayMs + PourMs).toLong())
+            fill.filled = filled
+        }
+    }
     BoxWithConstraints(
         modifier
             .width(RailWidth)
@@ -259,6 +311,8 @@ fun FlowRail(
             nodes.forEachIndexed { i, node ->
                 val d = railDotSize(node.state)
                 val centreY = slot * 0.42f
+                val waiting = node.state == StageDotState.Now && i > 0 && nodes[i - 1].filled && pours[i - 1].value < 0.98f
+                val swell by animateFloatAsState(if (waiting) 0.7f else 1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow), label = "rail node")
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -266,8 +320,19 @@ fun FlowRail(
                         .drawBehind {
                             val cy = centreY.toPx()
                             val r = d.toPx() / 2
-                            if (i > 0) railSegment(RailCentre, 0f, cy - r + 2.dp.toPx(), nodes[i - 1], nodes[i - 1].joinNext)
-                            if (i < nodes.lastIndex) railSegment(RailCentre, cy + r - 2.dp.toPx(), size.height, node, node.joinNext)
+                            // A line's lower share is in its node's slot, its upper share in the next one's.
+                            if (i > 0) {
+                                val end = cy - r + 2.dp.toPx()
+                                val above = size.height - (cy + railDotSize(nodes[i - 1].state).toPx() / 2 - 2.dp.toPx())
+                                railSegment(RailCentre, 0f, end, nodes[i - 1].joinNext)
+                                pour(RailCentre, 0f, minOf(end, pours[i - 1].value * (above + end) - above))
+                            }
+                            if (i < nodes.lastIndex) {
+                                val start = cy + r - 2.dp.toPx()
+                                val below = cy - railDotSize(nodes[i + 1].state).toPx() / 2 + 2.dp.toPx()
+                                railSegment(RailCentre, start, size.height, node.joinNext)
+                                pour(RailCentre, start, minOf(size.height - start, pours[i].value * (size.height - start + below)))
+                            }
                         }
                         .then(
                             if (onPick == null) Modifier.semantics { contentDescription = node.description }
@@ -279,7 +344,7 @@ fun FlowRail(
                                 },
                         ),
                 ) {
-                    RailDot(node.state, Modifier.offset(RailCentre - d / 2, centreY - d / 2), node.text, node.icon)
+                    RailDot(node.state, Modifier.offset(RailCentre - d / 2, centreY - d / 2).graphicsLayer { scaleX = swell; scaleY = swell }, node.text, node.icon, quiet = true)
                     if (node.label != null) RailLabel(node.label, Modifier.offset(RailCentre - RailLabelWidth / 2, centreY + d / 2 + 3.dp))
                 }
             }
@@ -303,6 +368,9 @@ fun RailStepRow(
     text: String? = null,
     icon: ImageVector? = null,
     label: String? = null,
+    /** A tap on the node, named [nodeAction] for TalkBack; with none the node is a picture. */
+    onNode: (() -> Unit)? = null,
+    nodeAction: String = "",
     content: @Composable () -> Unit,
 ) {
     val d = railDotSize(state)
@@ -319,6 +387,15 @@ fun RailStepRow(
                 },
         ) {
             RailDot(state, Modifier.offset(RailCentre - d / 2, nodeY - d / 2), text, icon)
+            if (onNode != null) {
+                Box(
+                    Modifier
+                        .offset(RailCentre - 22.dp, nodeY - 22.dp)
+                        .size(44.dp)
+                        .clickable(role = Role.Button, onClickLabel = nodeAction, onClick = onNode)
+                        .semantics { contentDescription = nodeAction },
+                )
+            }
             if (label != null) RailLabel(label, Modifier.offset(RailCentre - RailLabelWidth / 2, nodeY + d / 2 + 3.dp))
         }
         Box(Modifier.weight(1f)) { content() }

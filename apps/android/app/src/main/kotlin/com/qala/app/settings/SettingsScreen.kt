@@ -2,13 +2,22 @@ package com.qala.app.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -31,21 +43,33 @@ import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
 import com.qala.app.plates.PlateFace
 import com.qala.app.plates.pairsText
+import com.qala.app.run.Gait
+import com.qala.app.run.RunnerFigure
+import com.qala.app.run.rememberRunner
+import com.qala.app.run.swatch
 import com.qala.app.skip.apply
 import com.qala.app.skip.skipIcon
 import com.qala.app.skip.undoWrites
 import com.qala.app.today.TodayLoad
 import com.qala.app.today.TodayUiState
+import com.qala.app.workout.playChime
+import com.qala.app.workout.playWarning
+import com.qala.data.model.Chime
 import com.qala.data.model.GymSettings
 import com.qala.data.model.CueEvery
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.RestAlert
 import com.qala.data.model.RestSettings
+import com.qala.data.model.RunnerOutfit
+import com.qala.data.model.RunnerSkin
+import com.qala.data.model.RunningSettings
 import com.qala.data.model.SettingsRecord
 import com.qala.data.model.ThemeMode
 import com.qala.data.model.TitleFont
 import com.qala.data.model.WeightUnit
 import com.qala.data.repo.SettingsRepository
+import com.qala.design.ChipGrid
+import com.qala.design.ChoiceChip
 import com.qala.design.DayStrip
 import com.qala.design.GearSlot
 import com.qala.design.Group
@@ -67,12 +91,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
-/** Where Settings opens scrolled to, when something sent the lifter to one group of it. */
-enum class SettingsFocus {
-    /** The plate calculator's Edit plates: the inventory is edited here. */
-    Plates,
-}
-
 private val GroupGap = 14.dp
 
 /**
@@ -92,18 +110,17 @@ private val GroupGap = 14.dp
  * its result at once and hands over to the stored value when it catches up, so two quick taps on a stepper do
  * not undo each other, and the writes go in tap order. Today's skip sheet opens over the Training status page
  * from Change, and Set active ends the status the way Today's Undo does. The calculator's Edit plates opens
- * the Your plates page directly ([SettingsFocus.Plates]).
+ * the Your plates page by itself, as other buttons that point at one page do ([page]).
  */
 @Composable
 fun SettingsScreen(
     scroll: ScrollState,
     today: TodayLoad,
     ui: TodayUiState,
-    focus: SettingsFocus?,
-    onFocused: () -> Unit,
     onBack: () -> Unit,
     onPlates: () -> Unit,
     onRunPlan: () -> Unit = {},
+    page: SettingsSection? = null,
 ) {
     val c = Qala.colors
     val container = LocalAppContainer.current
@@ -142,18 +159,13 @@ fun SettingsScreen(
     }
 
     // The hub is home; a section name here means its page is showing. Kept across rotation by name.
-    var sectionName by rememberSaveable { mutableStateOf(focus?.section?.name) }
+    var sectionName by rememberSaveable { mutableStateOf(page?.name) }
     val section = sectionName?.let { runCatching { SettingsSection.valueOf(it) }.getOrNull() }
     fun open(next: SettingsSection?) {
         sectionName = next?.name
     }
-    BackHandler(enabled = section != null) { open(null) }
-    LaunchedEffect(focus) {
-        if (focus != null) {
-            open(focus.section)
-            onFocused()
-        }
-    }
+    BackHandler(enabled = section != null && page == null) { open(null) }
+    val strap = rememberStrapPick(container)
     val detailScroll = remember(section) { ScrollState(0) }
     val status = model?.let { statusLine(it.dayStatus) }
 
@@ -184,7 +196,8 @@ fun SettingsScreen(
     }
 
     val currentSection = section
-    SheetPage(detailScroll, head = { ScreenHead(currentSection.title, onBack = { open(null) }) }) {
+    Box(Modifier.fillMaxSize()) {
+    SheetPage(detailScroll, head = { ScreenHead(currentSection.title, onBack = { if (page == null) open(null) else onBack() }) }) {
         when (currentSection) {
         SettingsSection.Status -> {
         Group(
@@ -450,12 +463,6 @@ fun SettingsScreen(
                 onToggle = { on -> edit(gym.copy(rest = gym.rest.copy(auto = on))) { setAutoRest(on) } },
             )
             ToggleRow(
-                label = "Learn from taps",
-                hint = "Ready early and a full rest teach it your pace",
-                on = gym.rest.learn,
-                onToggle = { on -> edit(gym.copy(rest = gym.rest.copy(learn = on))) { setLearnFromTaps(on) } },
-            )
-            ToggleRow(
                 label = "Show plates",
                 hint = "On set rows, Rest and the warm-up",
                 on = gym.rest.showPlates,
@@ -468,7 +475,8 @@ fun SettingsScreen(
                 onToggle = { on -> edit(gym.copy(rest = gym.rest.copy(adjustLoad = on))) { setAdjustLoad(on) } },
             )
             GroupRow(vertical = 8.dp) {
-                QalaText("Warning", Modifier.weight(1f), QalaType.body)
+                // The label takes its own width and the picker the rest, so the word never breaks.
+                QalaText("Warning", style = QalaType.body)
                 ScalePicker(
                     labels = WarnLabels,
                     selected = RestSettings.WarnChoices.indexOf(gym.rest.warnSec).coerceAtLeast(0),
@@ -477,11 +485,11 @@ fun SettingsScreen(
                         edit(gym.copy(rest = gym.rest.copy(warnSec = seconds))) { setRestWarning(seconds) }
                     },
                     groupLabel = "Warning before a rest ends",
-                    modifier = Modifier.width(260.dp),
+                    modifier = Modifier.weight(1f),
                     cellHeight = 44.dp,
                 )
             }
-            GroupRow(vertical = 8.dp, last = true) {
+            GroupRow(vertical = 8.dp) {
                 QalaText("Alert", Modifier.weight(1f), QalaType.body)
                 ScalePicker(
                     labels = AlertLabels,
@@ -495,6 +503,26 @@ fun SettingsScreen(
                     cellHeight = 44.dp,
                 )
             }
+            val context = LocalContext.current
+            ChimeRow(
+                label = "Warning sound",
+                hint = if (gym.rest.warnSec == 0) "The warning is off" else "A few seconds before the rest ends",
+                selected = gym.rest.warnChime,
+                onPick = { chime ->
+                    playWarning(context, chime)
+                    edit(gym.copy(rest = gym.rest.copy(warnChime = chime))) { setWarnChime(chime) }
+                },
+            )
+            ChimeRow(
+                label = "Start sound",
+                hint = if (gym.rest.alert == RestAlert.Vibrate) "Silent until Alert is Sound or Both" else "When the rest is over",
+                selected = gym.rest.startChime,
+                last = true,
+                onPick = { chime ->
+                    playChime(context, chime)
+                    edit(gym.copy(rest = gym.rest.copy(startChime = chime))) { setStartChime(chime) }
+                },
+            )
         }
 
         }
@@ -540,7 +568,12 @@ fun SettingsScreen(
                 on = running.autopause,
                 onToggle = { on -> edit(gym.copy(running = running.copy(autopause = on))) { setAutopause(on) } },
             )
-            StrapRow(container)
+            RunnerRow(
+                running,
+                onOutfit = { outfit -> edit(gym.copy(running = running.copy(outfit = outfit))) { setRunnerOutfit(outfit) } },
+                onSkin = { skin -> edit(gym.copy(running = running.copy(skin = skin))) { setRunnerSkin(skin) } },
+            )
+            StrapRow(strap)
             com.qala.app.run.MapRegionRow(container)
         }
 
@@ -581,7 +614,61 @@ fun SettingsScreen(
         }
         }
     }
+    strap.Sheet()
+    }
+}
+
+/** How you look on the run map: the runner as drawn there, the outfits and the skin tones. */
+@Composable
+private fun RunnerRow(running: RunningSettings, onOutfit: (RunnerOutfit) -> Unit, onSkin: (RunnerSkin) -> Unit) {
+    val runner by rememberRunner(running.outfit, running.skin)
+    GroupRow(vertical = 10.dp) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    QalaText("Runner", style = QalaType.body)
+                    QalaText("You on the run map", style = QalaType.hint, color = Qala.colors.fgMuted)
+                }
+                // Near the size the frames were rendered for, so it stays sharp.
+                Box(Modifier.size(width = 48.dp, height = 56.dp)) { runner?.let { RunnerFigure(it, Gait.Run, Modifier.fillMaxSize()) } }
+            }
+            ChipGrid(RunnerOutfit.entries, columns = 4, groupLabel = "Outfit") { outfit, modifier ->
+                ChoiceChip(outfit.label, outfit == running.outfit, { onOutfit(outfit) }, modifier)
+            }
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                RunnerSkin.entries.forEach { skin ->
+                    val on = skin == running.skin
+                    Box(
+                        Modifier.weight(1f).height(44.dp).selectable(on, role = Role.RadioButton) { onSkin(skin) }
+                            .semantics { contentDescription = "${skin.label} skin" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(34.dp).border(2.dp, if (on) Qala.colors.fg else Color.Transparent, CircleShape)
+                                .padding(4.dp).background(skin.swatch, CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** The plate faces in Settings rows are a little smaller than the calculator's, so a stepper fits beside the 55s. */
 private const val PlateChipDp = 32f
+
+/** A sound setting: every chime as a chip, and tapping one plays it. */
+@Composable
+private fun ChimeRow(label: String, hint: String, selected: Chime, onPick: (Chime) -> Unit, last: Boolean = false) {
+    GroupRow(vertical = 10.dp, last = last) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column {
+                QalaText(label, style = QalaType.body)
+                QalaText(hint, style = QalaType.hint, color = Qala.colors.fgMuted)
+            }
+            ChipGrid(Chime.entries, columns = 4, groupLabel = label) { chime, modifier ->
+                ChoiceChip(chime.label, chime == selected, { onPick(chime) }, modifier)
+            }
+        }
+    }
+}

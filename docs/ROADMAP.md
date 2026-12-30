@@ -14,7 +14,7 @@ Everything on Android has run on the emulator only. The server has no sync route
 
 ## Merge queue
 
-Nothing in flight. Merged 2026-12-03: supersets, add-an-exercise, run-any-day, Berkley's Exciting Lift, training-days strip and Plan logging, warm-up cards, exercise info and swap, and the removal of Recover and Wind down. Merged 2026-11-23: the web redesign (wash, cream sheet, glass, Recursive, night chart panels, landing and desktop copy, six new captures). Merged 2026-11-22: S51 three surfaces and Canvas charts (Vico removed), S50 floating tab bar, S49 rail flow and Today hand-over. Merged 2026-11-19 to 2026-11-20: S48 immersive Today, S45 to S47 workout updates.
+Nothing in flight. On main 2026-12-30: two-a-days, the six-day Exciting Lift with its deload week (S70), and rests without the learned pace (S71), checked on the emulator only. Merged 2026-12-03: supersets, add-an-exercise, run-any-day, Berkley's Exciting Lift, training-days strip and Plan logging, warm-up cards, exercise info and swap, and the removal of Recover and Wind down. Merged 2026-11-23: the web redesign (wash, cream sheet, glass, Recursive, night chart panels, landing and desktop copy, six new captures). Merged 2026-11-22: S51 three surfaces and Canvas charts (Vico removed), S50 floating tab bar, S49 rail flow and Today hand-over. Merged 2026-11-19 to 2026-11-20: S48 immersive Today, S45 to S47 workout updates.
 
 ## Android app
 

@@ -68,7 +68,7 @@ import com.qala.design.WashCard
  * plates, until the plate math has answered, and when Settings hides plates.
  */
 @Composable
-fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
+fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> Unit) {
     val container = LocalAppContainer.current
     val store = container.workout
     val all by store.state.collectAsState()
@@ -87,7 +87,13 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
     val remaining = timer.remainingSec(now)
     // Zero: the rest is over and so is this screen. Also what runs when the app comes back to Rest after the zero went by while it was away.
     val up = timer.isUp(now)
-    LaunchedEffect(up) { if (up) onBack() }
+    // The next set opens, also if the lifter had looked at another lift and come back here.
+    LaunchedEffect(up) {
+        if (up) {
+            rest.next?.let { store.show(it.exercise, it.set) }
+            onBack()
+        }
+    }
 
     val gym by store.gym.collectAsState()
     val from = state.restLogged()
@@ -105,8 +111,20 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit) {
             GlassButton(onAllExercises, icon = QalaIcons.LayoutGrid, description = "All exercises")
         }
         Row(Modifier.weight(1f).fillMaxWidth()) {
-            // A display here: choosing another exercise in the middle of a rest is for the workout, one tap back.
-            FlowRail(flowNodes(state, hourglass = true), Modifier.fillMaxHeight().padding(top = 12.dp))
+            // A tap goes to that exercise on the workout; the rest keeps running, and its pill there comes back here.
+            FlowRail(
+                flowNodes(state, hourglass = true),
+                Modifier.fillMaxHeight().padding(top = 12.dp),
+                onPick = { i ->
+                    if (i == 0) {
+                        onWarmup()
+                    } else {
+                        store.show(i - 1)
+                        onBack()
+                    }
+                },
+                fill = store.railFill(state.startedAtMs),
+            )
             Column(
                 Modifier
                     .weight(1f)

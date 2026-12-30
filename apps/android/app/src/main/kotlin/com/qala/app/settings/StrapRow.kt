@@ -31,9 +31,14 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** The heart-rate strap row of Running: the strap picked (this install's, in the meta table) and a button that scans for one. */
+/** The strap picked (this install's, in the meta table) and the scan for one. The row sits in the scrolling page; the sheet must not. */
+class StrapPick(private val name: () -> String?, private val choose: () -> Unit, val Sheet: @Composable () -> Unit) {
+    val picked get() = name()
+    fun scan() = choose()
+}
+
 @Composable
-fun StrapRow(container: AppContainer) {
+fun rememberStrapPick(container: AppContainer): StrapPick {
     val context = LocalContext.current
     var name by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(false) }
@@ -53,17 +58,24 @@ fun StrapRow(container: AppContainer) {
             }
         }
     }
+    fun scan() {
+        if (hasScanPermission(context)) open = true
+        else permissions.launch(arrayOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT))
+    }
+    return StrapPick({ name }, ::scan) { StrapPicker(open = open, onClose = { open = false }, onPick = ::pick) }
+}
+
+/** The heart-rate strap row of Running. */
+@Composable
+fun StrapRow(strap: StrapPick) {
+    val name = strap.picked
     GroupRow(last = false) {
         QalaText("Heart-rate strap", Modifier.weight(1f), QalaType.body)
         QalaText(name ?: "None", style = QalaType.hint, color = Qala.colors.fgMuted)
         LinkButton(
             if (name == null) "Pick" else "Change",
-            onClick = {
-                if (hasScanPermission(context)) open = true
-                else permissions.launch(arrayOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT))
-            },
+            onClick = strap::scan,
             Modifier.semantics { contentDescription = "Pick a heart-rate strap" },
         )
     }
-    StrapPicker(open = open, onClose = { open = false }, onPick = ::pick)
 }

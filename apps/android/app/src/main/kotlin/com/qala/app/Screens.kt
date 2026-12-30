@@ -1,5 +1,6 @@
 package com.qala.app
 
+import com.qala.app.history.LiftDetailScreen
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,7 @@ import com.qala.app.history.HistoryScreen
 import com.qala.app.plates.PlatesScreen
 import com.qala.app.plan.PlanPickerScreen
 import com.qala.app.plan.PlanScreen
-import com.qala.app.settings.SettingsFocus
+import com.qala.app.settings.SettingsSection
 import com.qala.app.settings.SettingsScreen
 import com.qala.app.workout.RestScreen
 import com.qala.app.workout.WarmupScreen
@@ -75,19 +76,20 @@ fun Screen(
     onPush: (Route) -> Unit,
     onFinished: () -> Unit = onBack,
     onExercise: (ExerciseRef) -> Unit = {},
-    settingsFocus: SettingsFocus? = null,
-    onSettingsFocused: () -> Unit = {},
+    onToday: () -> Unit = onBack,
 ) {
     when (route) {
         Route.Today -> TodayScreen(today, ui, scroll, onGo)
         Route.Plan -> PlanScreen(snapshot, today, scroll, onGo, onChangePlan = { onPush(Route.PlanPicker) }, onExercise = onExercise)
         Route.Body -> BodyScreen(snapshot, scroll, onCheckIn = { onGo(Destination.CheckIn) })
         Route.Progress -> ProgressScreen(snapshot, scroll, onExercise)
-        Route.SessionComplete -> SessionCompleteScreen(scroll, onBack)
+        Route.SessionComplete -> SessionCompleteScreen(scroll, onBack, onToday)
         Route.Coach -> CoachTab(snapshot, scroll)
-        Route.History -> HistoryScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) })
+        Route.History -> HistoryScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) }, onLift = { onPush(Route.LiftDetail(it)) })
+        is Route.LiftDetail -> LiftDetailScreen(route.id, scroll, onBack, onExercise)
         is Route.RunDetail -> com.qala.app.run.RunDetailScreen(route.id, scroll, onBack)
-        Route.Settings -> SettingsScreen(scroll, today, ui, settingsFocus, onSettingsFocused, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) })
+        Route.Settings -> SettingsScreen(scroll, today, ui, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) })
+        is Route.SettingsPage -> SettingsScreen(scroll, today, ui, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) }, page = SettingsSection.valueOf(route.section))
         Route.Plates -> PlatesScreen(scroll, onBack, onEditPlates)
         Route.PlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = false)
         Route.RunPlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = true)
@@ -107,7 +109,7 @@ fun Screen(
             val (day, vacation) = liftTarget(today, snapshot, open)
             WorkoutScreen(day, onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = onFinished, onExercise = onExercise, vacation = vacation)
         }
-        Route.Rest -> OnSoftWash { RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }) }
+        Route.Rest -> OnSoftWash { RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }) }
         Route.Run -> RunRoute(snapshot, onBack)
         is Route.Exercise -> ExerciseScreen(route.ref, scroll, onBack)
         Route.AllExercises -> {

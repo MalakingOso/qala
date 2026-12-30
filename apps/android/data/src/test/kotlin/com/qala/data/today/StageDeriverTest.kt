@@ -33,6 +33,29 @@ class StageDeriverTest {
     private fun TodayPlan.states() = stages.associate { it.id to it.state }
 
     @Test
+    fun aTwoADayHasASecondLiftAndEitherSessionUsesTheDayUp() {
+        // Four program days as two training days, each a morning and an afternoon.
+        fun two(today: String, vararg lifts: Int, on: String = mon) = StageDeriver.derive(
+            TodayInput(today, DefaultWeekdays, 4, DayRecords(liftSessions = lifts.map { lift(on, day = it) }), FakeRules(), afternoons = setOf(2, 4)),
+        )
+
+        val fresh = two(mon)
+        assertEquals(listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT, StageId.SECOND_LIFT), fresh.stages.map { it.id })
+        assertEquals(1 to 2, fresh.programDay to fresh.secondDay)
+
+        val morning = two(mon, 1)
+        assertEquals(StageId.SECOND_LIFT, morning.now)
+        assertEquals(2, morning.programDay)
+        assertNull(two(mon, 1, 2).now)
+        // The afternoon alone leaves the morning skipped.
+        assertEquals(StageState.SKIPPED, two(mon, 2).states()[StageId.LIFT])
+
+        // The next training day opens the next pair whether or not the afternoon was done.
+        assertEquals(3 to 4, two(wed, 1).let { it.programDay to it.secondDay })
+        assertEquals(3, two(wed, 1, 2).programDay)
+    }
+
+    @Test
     fun railShapesForRestLiftRunWarmupOffAndNoProgram() {
         assertEquals(listOf(StageId.CHECK_IN), derive(tue).stages.map { it.id })
         assertEquals(listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT), derive(mon).stages.map { it.id })

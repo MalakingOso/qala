@@ -558,7 +558,8 @@
     "Thighs"
    ],
    "sortedEquipment": [
-    "dumbbell"
+    "dumbbell",
+    "bodyweight"
    ]
   },
   {
@@ -902,7 +903,8 @@
    ],
    "sortedEquipment": [
     "barbell",
-    "dumbbell"
+    "dumbbell",
+    "leverageMachine"
    ]
   },
   {
@@ -6150,6 +6152,285 @@
    ],
    "sortedEquipment": [
     "dumbbell"
+   ]
+  },
+  {
+   "id": "floorPress",
+   "name": "Floor Press",
+   "defaultWarmup": 10,
+   "defaultEquipment": "dumbbell",
+   "types": [
+    "upper",
+    "push"
+   ],
+   "startingWeightKg": 15,
+   "startingWeightLb": 35,
+   "targetMuscles": [
+    "Pectoralis Major Sternal Head"
+   ],
+   "synergistMuscles": [
+    "Deltoid Anterior",
+    "Pectoralis Major Clavicular Head",
+    "Triceps Brachii"
+   ],
+   "bodyParts": [
+    "Chest"
+   ],
+   "sortedEquipment": [
+    "dumbbell",
+    "barbell",
+    "kettlebell"
+   ]
+  },
+  {
+   "id": "supinatedRow",
+   "name": "Supinated Row",
+   "defaultWarmup": 95,
+   "defaultEquipment": "barbell",
+   "types": [
+    "upper",
+    "pull"
+   ],
+   "startingWeightKg": 42.5,
+   "startingWeightLb": 95,
+   "targetMuscles": [
+    "Latissimus Dorsi",
+    "Trapezius Lower Fibers",
+    "Trapezius Middle Fibers"
+   ],
+   "synergistMuscles": [
+    "Biceps Brachii",
+    "Brachialis",
+    "Brachioradialis",
+    "Deltoid Posterior",
+    "Infraspinatus",
+    "Pectoralis Major Sternal Head",
+    "Teres Major",
+    "Teres Minor"
+   ],
+   "bodyParts": [
+    "Back"
+   ],
+   "sortedEquipment": [
+    "barbell",
+    "dumbbell"
+   ]
+  },
+  {
+   "id": "declinePushup",
+   "name": "Decline Push Up",
+   "defaultWarmup": 10,
+   "defaultEquipment": "bodyweight",
+   "types": [
+    "upper",
+    "push"
+   ],
+   "startingWeightKg": 0,
+   "startingWeightLb": 0,
+   "targetMuscles": [
+    "Pectoralis Major Clavicular Head"
+   ],
+   "synergistMuscles": [
+    "Deltoid Anterior",
+    "Pectoralis Major Sternal Head",
+    "Triceps Brachii"
+   ],
+   "bodyParts": [
+    "Chest"
+   ],
+   "sortedEquipment": [
+    "bodyweight"
+   ]
+  },
+  {
+   "id": "doorwayTowelRow",
+   "name": "Doorway Towel Row",
+   "defaultWarmup": 10,
+   "defaultEquipment": "bodyweight",
+   "types": [
+    "upper",
+    "pull"
+   ],
+   "startingWeightKg": 0,
+   "startingWeightLb": 0,
+   "targetMuscles": [
+    "Latissimus Dorsi",
+    "Trapezius Lower Fibers",
+    "Trapezius Middle Fibers"
+   ],
+   "synergistMuscles": [
+    "Infraspinatus",
+    "Teres Major",
+    "Teres Minor",
+    "Brachialis",
+    "Brachioradialis",
+    "Deltoid Posterior",
+    "Pectoralis Major Sternal Head"
+   ],
+   "bodyParts": [
+    "Back"
+   ],
+   "sortedEquipment": [
+    "bodyweight"
+   ]
+  },
+  {
+   "id": "underhandTowelRow",
+   "name": "Underhand Towel Row",
+   "defaultWarmup": 10,
+   "defaultEquipment": "bodyweight",
+   "types": [
+    "upper",
+    "pull"
+   ],
+   "startingWeightKg": 0,
+   "startingWeightLb": 0,
+   "targetMuscles": [
+    "Latissimus Dorsi",
+    "Trapezius Lower Fibers",
+    "Trapezius Middle Fibers"
+   ],
+   "synergistMuscles": [
+    "Biceps Brachii",
+    "Infraspinatus",
+    "Teres Major",
+    "Teres Minor",
+    "Brachialis",
+    "Brachioradialis",
+    "Deltoid Posterior",
+    "Pectoralis Major Sternal Head"
+   ],
+   "bodyParts": [
+    "Back"
+   ],
+   "sortedEquipment": [
+    "bodyweight"
+   ]
+  },
+  {
+   "id": "wideTowelRow",
+   "name": "Wide Towel Row",
+   "defaultWarmup": 10,
+   "defaultEquipment": "bodyweight",
+   "types": [
+    "upper",
+    "pull"
+   ],
+   "startingWeightKg": 0,
+   "startingWeightLb": 0,
+   "targetMuscles": [
+    "Latissimus Dorsi",
+    "Trapezius Middle Fibers"
+   ],
+   "synergistMuscles": [
+    "Deltoid Posterior",
+    "Infraspinatus",
+    "Teres Major",
+    "Teres Minor",
+    "Brachialis",
+    "Brachioradialis"
+   ],
+   "bodyParts": [
+    "Back"
+   ],
+   "sortedEquipment": [
+    "bodyweight"
+   ]
+  },
+  {
+   "id": "slidingLegCurl",
+   "name": "Sliding Leg Curl",
+   "defaultWarmup": 10,
+   "defaultEquipment": "bodyweight",
+   "types": [
+    "lower",
+    "legs"
+   ],
+   "startingWeightKg": 0,
+   "startingWeightLb": 0,
+   "targetMuscles": [
+    "Hamstrings"
+   ],
+   "synergistMuscles": [
+    "Gastrocnemius",
+    "Gluteus Maximus",
+    "Erector Spinae"
+   ],
+   "bodyParts": [
+    "Thighs"
+   ],
+   "sortedEquipment": [
+    "bodyweight"
+   ]
+  },
+  {
+   "id": "beltSquat",
+   "name": "Belt Squat",
+   "defaultWarmup": 45,
+   "defaultEquipment": "leverageMachine",
+   "types": [
+    "lower",
+    "legs"
+   ],
+   "startingWeightKg": 40,
+   "startingWeightLb": 90,
+   "targetMuscles": [
+    "Quadriceps"
+   ],
+   "synergistMuscles": [
+    "Gluteus Maximus",
+    "Adductor Magnus"
+   ],
+   "bodyParts": [
+    "Thighs"
+   ],
+   "sortedEquipment": [
+    "leverageMachine"
+   ]
+  },
+  {
+   "id": "inclineYRaise",
+   "name": "Incline Y Raise",
+   "defaultWarmup": 10,
+   "defaultEquipment": "dumbbell",
+   "types": [
+    "upper",
+    "pull"
+   ],
+   "startingWeightKg": 2.5,
+   "startingWeightLb": 5,
+   "targetMuscles": [
+    "Trapezius Lower Fibers"
+   ],
+   "synergistMuscles": [
+    "Deltoid Posterior",
+    "Deltoid Lateral"
+   ],
+   "bodyParts": [
+    "Back",
+    "Shoulders"
+   ],
+   "sortedEquipment": [
+    "dumbbell"
+   ]
+  },
+  {
+   "id": "shoulderPassThrough",
+   "name": "Shoulder Pass Through",
+   "defaultWarmup": 10,
+   "defaultEquipment": "band",
+   "types": [
+    "upper"
+   ],
+   "startingWeightKg": 0,
+   "startingWeightLb": 0,
+   "targetMuscles": [],
+   "synergistMuscles": [],
+   "bodyParts": [
+    "Shoulders"
+   ],
+   "sortedEquipment": [
+    "band"
    ]
   }
  ]

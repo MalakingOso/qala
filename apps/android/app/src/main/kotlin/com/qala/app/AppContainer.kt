@@ -17,6 +17,8 @@ import com.qala.data.program.LiftService
 import com.qala.data.program.PlanStarter
 import com.qala.data.plan.PlanCompute
 import com.qala.data.program.ProgramEngine
+import com.qala.data.program.upgradeExcitingLift
+import com.qala.data.program.upgradeExcitingLiftToSixDays
 import com.qala.data.repo.AvailabilityRepository
 import com.qala.data.repo.BodyWeightRepository
 import com.qala.data.repo.CheckInRepository
@@ -138,10 +140,16 @@ class AppContainer(
 
     /**
      * Runs the debug seed in a debug build, once per install, unless [seed] is false. Safe to call again. [seed] only
-     * ever turns the seed off: a container built without it (a release build) stays empty.
+     * ever turns the seed off: a container built without it (a release build) stays empty. Every build also upgrades an
+     * Exciting Lift started by an earlier one.
      */
     fun start(seed: Boolean = true) {
         if (seedInDebug && seed) scope.launch { seeder.seedIfEmpty() }
+        scope.launch {
+            val drafts = WorkoutDraftStore(database, env)
+            upgradeExcitingLift(programs, settings, drafts, programEngine)
+            upgradeExcitingLiftToSixDays(programs, settings, drafts, programEngine, env.clock.nowMs())
+        }
     }
 
     companion object {

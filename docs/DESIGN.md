@@ -341,7 +341,7 @@ Four numbered groups from PLAN 6.7, each with a duration: General (the machine, 
 
 Changed 2026-12-02 (S59): on the Workout page the open warm-up step is the open set. Kicker `WARM-UP SET n OF m · r REPS` in ember, the step's weight as the big figure with no steppers, the loaded sleeve and per-side numbers under it (`Empty bar` for the bar step), the row outlined in ember, and the log button `Log warm-up set n` with a `Finish warm-up` glass button under it. Logging opens Rest like a work set. Finish warm-up, the last step or a tap on a work set returns the page to Set 1 and its logger.
 
-Changed 2026-12-03 (S60): the open warm-up step opens in place inside a dark ember-edged ramp card above the work sets, with the big weight, minus and plus and the loaded bar in the row; the other steps are one line each with their plates. `Skip` in the card header replaces the Finish warm-up button. The work set's weight is the hero over the card only when no warm-up step is open; it comes in as the card folds to a `Warm-up sets` line.
+Changed 2026-12-03 (S60): the open warm-up step opens in place inside a dark ramp card (no ember on it, S67) above the work sets, with the big weight, minus and plus and the loaded bar in the row; the other steps are one line each with their plates. `Skip` in the card header replaces the Finish warm-up button. The work set's weight is the hero over the card only when no warm-up step is open; it comes in as the card folds to a `Warm-up sets` line.
 
 Build, 2026-09-30: four numbered step cards with their times. Soft tissue and mobility items are check rows. Ramp sets show load, reps, plate discs and rest per row, the extra step flagged in ember, and a closing work-sets row.
 
@@ -458,6 +458,10 @@ Start (map, GPS status, the planned run, Start run), Live (time, miles largest, 
 Build, 2026-09-30: the map is a drawn stand-in (streets, the loop in the run color, start dot, mile markers on the summary) until MapLibre lands. Start shows GPS and a cues switch. Live switches Numbers / Splits / Map with a segmented control, shows miles largest, and pairs a square ember pause with Finish run (no hold gesture yet). Guided draws the pace band slow to fast with both edges labeled and the current pace as a marker; Back to numbers is secondary. Summary uses the splits chart and the effort scale.
 
 Surface (S51): Wash for Start, Live and Summary (the owner chose Wash over Sheet for Summary). Pace, heart rate and elevation are the run series, three stacked panels with a crosshair, drawn straight on the wash under the heavy ramp. Run is pushed from Today and takes the hand-over.
+
+Outdoor Live (S65) replaces the Live described above on the phone: a full-screen tilted, heading-up map with a cream countdown card on top and a cream figures card at the bottom. Finish run and the pain exit are on the paused card. The treadmill keeps the numbers screen.
+
+The puck (S66) is a 56 dp cream circle holding a 3D runner 46 dp tall, with an ember tick on the rim for the heading and a soft halo. The runner runs, walks or stands; the sheets are 150 px tall, about the size they are drawn at, so they stay sharp. Settings, Running has a Runner row: the figure as it looks on the map, four outfit chips and seven skin dots. Rebuild the art with `blender -b -P assets/3d/build_runner.py -- --out DIR` (all outfits, plus `--tones` renders for the tint fit) and `python3 assets/3d/pack_runner.py DIR apps/android/app/src/main/assets/runner --heights 150 --quality 82 --still stand`.
 
 ### 7.15 Desktop: the refined shell (U11, U20-U23, U25, U27)
 

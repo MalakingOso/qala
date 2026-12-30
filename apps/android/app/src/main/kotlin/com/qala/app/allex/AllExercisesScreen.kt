@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import com.qala.design.Wash
 import com.qala.design.WashCard
 import com.qala.design.WashPage
 import com.qala.design.WashScrim
+import kotlinx.coroutines.launch
 
 /**
  * All exercises (DESIGN 7.7, S51 board AllExercises): the zoomed-out grid of the day on the wash, one white card per exercise with a box
@@ -59,13 +61,14 @@ import com.qala.design.WashScrim
  * each open it from their header, and its Back returns to whichever did.
  *
  * With a workout in progress for [day] it shows that workout live, and a card jumps to its exercise in the workout
- * ([onWorkout] opens it). With none (the warm-up comes first) it shows the program's day as it will be lifted, and the
- * cards stay put because there is no workout to jump into yet. [day] is today's program day, null on a day with no lift.
+ * ([onWorkout] opens it). With none (the warm-up comes first) it shows the program's day as it will be lifted, and a
+ * card starts that workout on its exercise. [day] is today's program day, null on a day with no lift.
  */
 @Composable
 fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit, vacation: Boolean = false) {
     val c = Qala.colors
     val store = LocalAppContainer.current.workout
+    val scope = rememberCoroutineScope()
     val workout by store.state.collectAsState()
     val live = workout?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
     val preview by produceState<AllExState>(AllExState.Loading, day, vacation, live == null) {
@@ -99,14 +102,21 @@ fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit, vac
                                     ExerciseCard(
                                         card,
                                         Modifier.weight(1f).fillMaxHeight(),
-                                        onClick = if (state.live) ({ store.show(card.number - 1); onWorkout() }) else null,
+                                        onClick = {
+                                            // With no workout yet, a tap starts the day's, as Start workout does, on that exercise.
+                                            scope.launch {
+                                                if (!state.live && day != null) store.open(day, vacation = vacation)
+                                                store.show(card.number - 1)
+                                                onWorkout()
+                                            }
+                                        },
                                     )
                                 }
                                 if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
-                    Sub(if (state.live) "Tap any exercise to jump to it. The order is yours to choose." else "The order is yours to choose; history keeps it.")
+                    Sub(if (state.live) "Tap any exercise to jump to it. The order is yours to choose." else "Tap an exercise to start the workout there.")
                     if (state.live) GlassButton({ addOpen = true }, label = "Add exercise", icon = QalaIcons.Plus, description = "Add an exercise to today's lift")
                 }
             }
@@ -138,12 +148,12 @@ private fun Modifier.currentRing(): Modifier = drawWithContent {
 
 /** One exercise: its number (bold and in the accent on the current one), name, prescription and a box per set, filled once the set is done. */
 @Composable
-private fun ExerciseCard(card: AllExCard, modifier: Modifier, onClick: (() -> Unit)?) {
+private fun ExerciseCard(card: AllExCard, modifier: Modifier, onClick: () -> Unit) {
     val c = Qala.colors
     WashCard(
         modifier
             .then(if (card.current) Modifier.currentRing() else Modifier)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to ${card.name}", onClick = onClick) else Modifier)
+            .clickable(role = Role.Button, onClickLabel = "Go to ${card.name}", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = allExDescription(card) },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

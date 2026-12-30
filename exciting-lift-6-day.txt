@@ -1,0 +1,185 @@
+6-DAY WORKOUT PLAN, TWO SHORT SESSIONS A DAY
+Updated from the 4-day upper/lower plan (exciting-lift.md)
+
+SCHEDULE
+Mon  Pull A
+Tue  Push A
+Wed  Legs A
+Thu  Pull B
+Fri  Push B
+Sat  Legs B
+Sun  Rest
+
+Each day has an AM session (heavy lifts) and a PM session (smaller lifts).
+Aim for roughly 30-40 min in the AM and 20-30 min in the PM. Monday AM runs a
+bit longer because of the power cleans.
+
+
+HOW TO RUN IT
+- Leave about 4-6 hours between sessions when you can.
+- Only one trip to the gym? Do AM then PM back to back.
+- Short on time? Do the AM session and skip the PM one.
+- Progression: start at the low end of the rep range. When every set reaches the
+  top of the range, add the listed weight and go back to the low end.
+- Effort: stop most sets with 1-2 reps left. Going to failure is fine on the
+  last set of isolation lifts, but not on squats, deadlifts or barbell presses.
+- Power cleans are for speed, not fatigue. Do them first, start light, and stop
+  the set if the bar slows down or your form slips. Never go to failure. Add 5 lb
+  only when all 5 sets of 3 are fast and clean. Miss reps three weeks in a row?
+  Drop the weight 10%.
+- Incline Y-raise: lie chest-down on an incline bench and raise light dumbbells
+  up and out into a Y, thumbs up. Go slow; 2-5 lb is plenty to start.
+- Shoulder pass-through: hold a band or broomstick wide and move it from your
+  hips, overhead, to behind you with straight arms. Bring your hands closer as
+  it gets easier. It's mobility work, so it should never hurt or feel hard.
+- Warm up for the first lift of each session, plus any lift marked [warm up].
+- "Superset" means alternate the two lifts, then rest.
+- Every 6th week is a deload: same exercises and weights, half the sets
+  (5 becomes 3, 4 becomes 2, 3 becomes 2), nothing near failure. Deload sooner if lifts drop
+  for two weeks running or your joints ache.
+
+
+THE PLAN
+Format: exercise | sets x rep range | rest | weight to add
+
+MONDAY - PULL A
+AM
+  Power Clean, Barbell              | 5 x 3     | 150s | +5 lb  (see note)
+  Bent Over Row, Barbell            | 4 x 8-10  | 120s | +5 lb  [warm up]
+  Lat Pulldown, Cable               | 3 x 10-12 | 90s  | +5 lb
+PM
+  One-Arm Dumbbell Row (per side)   | 3 x 8-10  | 90s  | +5 lb
+  Reverse Fly, Machine              | 3 x 12-15 | 60s  | +5 lb
+  Superset:
+    Bicep Curl, Dumbbell            | 3 x 10-12 | 60s  | +5 lb
+    Crunch, Machine (weighted)      | 3 x 12-15 | 60s  | +5 lb
+
+TUESDAY - PUSH A
+AM
+  Incline Bench Press, Barbell      | 4 x 6-8   | 150s | +5 lb
+  Chest Press, Machine              | 3 x 10-12 | 90s  | +5 lb
+PM
+  Superset:
+    Lateral Raise, Dumbbell         | 3 x 14-16 | 60s  | +5 lb
+    Overhead Triceps Ext., Dumbbell | 3 x 10-12 | 60s  | +5 lb
+
+WEDNESDAY - LEGS A
+AM
+  Squat, Barbell                    | 4 x 6-8   | 180s | +10 lb
+  Romanian Deadlift, Barbell        | 4 x 8-10  | 150s | +10 lb  [warm up]
+PM
+  Belt Squat, Machine               | 3 x 10-12 | 120s | +10 lb
+  Superset:
+    Leg Curl, Machine               | 3 x 12-14 | 60s  | +5 lb
+    Standing Calf Raise, Dumbbell   | 3 x 12-15 | 60s  | +5 lb
+
+THURSDAY - PULL B
+AM
+  Chest-Supported Row, Machine      | 4 x 8-10  | 120s | +5 lb
+  Lat Pulldown, Underhand Grip      | 3 x 10-12 | 90s  | +5 lb
+PM
+  Superset:
+    Incline Y-Raise, Dumbbell       | 3 x 12-15 | 60s  | +2.5 lb (see note)
+    Shoulder Pass-Through           | 3 x 10    | 60s  | no weight
+  Superset:
+    Incline Curl, Dumbbell          | 3 x 10-12 | 60s  | +5 lb
+    Crunch, Machine (weighted)      | 3 x 12-15 | 60s  | +5 lb
+
+FRIDAY - PUSH B
+AM
+  Overhead Press, Barbell           | 4 x 6-8   | 150s | +5 lb
+  Bench Press, Dumbbell (flat)      | 3 x 10-12 | 120s | +5 lb
+PM
+  Chest Fly, Dumbbell               | 3 x 12-15 | 60s  | +5 lb
+  Superset:
+    Lateral Raise, Dumbbell         | 3 x 14-16 | 60s  | +5 lb
+    Skullcrusher, Barbell           | 3 x 10-12 | 60s  | +5 lb
+
+SATURDAY - LEGS B
+AM
+  Trap Bar Deadlift                 | 4 x 5-6   | 180s | +10 lb
+  Bulgarian Split Squat, Dumbbell
+    (per leg)                       | 3 x 8-10  | 120s | +5 lb
+PM
+  Hip Thrust, Machine               | 3 x 10-12 | 90s  | +10 lb  [warm up]
+  Leg Extension, Machine            | 3 x 12-15 | 60s  | +5 lb
+  Superset:
+    Leg Curl, Machine               | 3 x 12-14 | 60s  | +5 lb
+    Standing Calf Raise, Dumbbell   | 3 x 12-15 | 60s  | +5 lb
+
+SUNDAY - REST
+
+
+WEEKLY DIRECT SETS, OLD VS NEW
+  Chest         13 -> 13
+  Back          17 -> 17
+  Quads         19 -> 13  (plus 4 sets of trap bar deadlift, old and new)
+  Hamstrings    10 -> 10  (same trap bar sets on top)
+  Shoulders      4 -> 4   (overhead press)
+  Side delts     3 -> 6
+  Rear delts     0 -> 3
+  Y-raises       0 -> 3   (lower traps and rear shoulder)
+  Biceps         3 -> 6
+  Triceps        0 -> 6
+  Calves         3 -> 6
+  Abs            0 -> 6
+  Power cleans   0 -> 5
+  Total sets    79 -> 105, spread over 12 short sessions instead of 4 long ones
+Hip thrusts (3 sets, old and new) are in the total but not in a row above.
+Shoulder pass-throughs are mobility work and are not counted.
+
+
+WHAT CHANGED
+- Added: reverse fly, incline Y-raise, shoulder pass-through, incline curl,
+  underhand pulldown, dumbbell overhead triceps extension, skullcrusher, machine
+  crunch. Lateral raises, leg curls
+  and calf raises now happen twice a week.
+- Added: power cleans, first on Monday, when you're fresh from Sunday's rest and
+  two days ahead of squats. The one-arm row moved to Monday PM to make room.
+- Removed: walking lunge, goblet squat and dumbbell Romanian deadlift, which
+  repeated work other leg lifts already cover.
+- Removed: supinated barbell row. Thursday follows squats and Romanian
+  deadlifts, so its rowing is chest-supported to rest the lower back.
+- Swapped: leg press -> belt squat and pec deck -> dumbbell fly (not at this gym),
+  floor press -> flat dumbbell bench press (preference).
+- Longer rests on the big lifts (they were 90s).
+
+
+WHY (Schoenfeld, Science and Development of Muscle Hypertrophy, 2nd ed.)
+- 10-20 weekly sets per muscle is the general guideline, with gains tapering
+  off past about 10 sets per muscle in one session. (ch. 4)
+- Splitting a day into two sessions is a viable option, but the evidence is thin:
+  one 3-week study favored it and another found no significant difference. Its
+  main benefit here is keeping you focused. (ch. 4)
+- Rest at least 2 min on multi-joint free-weight lifts; 60-90s is fine for
+  single-joint and some machine lifts. (ch. 4)
+- The book's own 6-day example is also a 3-way split that trains each muscle
+  group twice a week. (table 8.6)
+- Regular periods of lower volume help recovery. (ch. 4 and 8)
+
+
+NOTES FOR THE CLAUDE TRANSLATING THIS
+- Target format: Liftosaur's Liftoscript. Use exciting-lift.md as the style
+  reference and keep its exact exercise names for lifts that carry over.
+- Make 12 days in one week: "Mon AM - Pull A", "Mon PM - Pull A", and so on.
+- Use double progression, e.g. 4 x 6-8, +5 lb = 4x6 / progress: dp(5lb, 6, 8).
+- The old file writes every load as 100%. Keep that for carried-over lifts. New
+  lifts have no known starting weight, so ask me for one; don't invent it.
+- Machine Crunch, Lateral Raise, Leg Curl and Standing Calf Raise each appear
+  twice a week with identical sets and progression.
+- Belt Squat is not in Liftosaur's built-in exercise list, so it needs to be a
+  custom exercise (mainly quads, plus glutes).
+- Belt Squat, flat Dumbbell Bench Press and Dumbbell Fly are new lifts. Don't reuse
+  the leg press, floor press or pec deck weights for them.
+- This gym has a lat pulldown and a cable row, but no general cable station.
+  Don't add other cable exercises.
+- Built-in names: "Crunch, Leverage Machine", "Triceps Extension, Dumbbell",
+  "Skullcrusher, Barbell", "Shoulder Pass Through". Incline Y-Raise needs to be a
+  custom exercise (lower traps, rear and side delts). Shoulder Pass Through
+  uses a band: 0lb, no progression.
+- Power Clean is built in to Liftosaur. Use linear progression, not double:
+  5x3 / progress: lp(5lb, 1, 0, 10%, 3, 0).
+- Chest-Supported Row changed from 3 x 10-12 to 4 x 8-10.
+- Use warmup: none except for the first lift of each session and lifts marked
+  [warm up].
+- Handle the week 6 deload as a note unless I ask for a multi-week program.

@@ -225,12 +225,6 @@ enum class SettingsSection(val title: String, val category: SettingsCategory) {
 val SettingsHub: List<Pair<SettingsCategory, List<SettingsSection>>> =
     SettingsCategory.entries.map { category -> category to SettingsSection.entries.filter { it.category == category } }
 
-/** The section the calculator's Edit plates opens: the plate inventory. */
-val SettingsFocus.section: SettingsSection
-    get() = when (this) {
-        SettingsFocus.Plates -> SettingsSection.Plates
-    }
-
 fun statusSummary(line: StatusLine?): String = line?.let { "${it.text.removeSuffix(".")} · ${it.hint}" } ?: "Getting today ready"
 
 fun unitsSummary(unit: WeightUnit): String = "${UnitLabels[UnitChoices.indexOf(unit)]} · ${distanceAndPace(unit)}"
