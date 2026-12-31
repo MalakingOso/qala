@@ -205,7 +205,7 @@ private fun Header(
     // Today; here the day and the time in are what fit beside three buttons.
     Column(modifier) {
         WashHead("Workout", headLine(state), onBack) {
-            GlassButton(onWarmup, icon = QalaIcons.Bike, description = "Warm-up")
+            GlassButton(onWarmup, icon = QalaIcons.HeartPulse, description = "Warm-up")
             GlassButton(onAllExercises, icon = QalaIcons.LayoutGrid, description = "All exercises")
             GlassButton(onFinish, icon = QalaIcons.Check, description = "Finish workout")
         }

@@ -7,6 +7,7 @@ import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.ExerciseClass
 import com.qala.data.program.LastSet
+import com.qala.design.QalaGear
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -26,11 +27,11 @@ class WorkoutHelpersTest {
         assertEquals(20.0, defaultBarWeight(WeightUnit.Kg, PlateSettings(defaultBar = 35.0)), 0.0)
         assertEquals(35.0, warmupInput(listOf(squat), WeightUnit.Lb, emptyMap(), null, GymSettings(plates = PlateSettings(defaultBar = 35.0))).barWeight, 0.0)
 
-        fun cardio(owned: OwnedEquipment) = planWarmup(warmupInput(listOf(squat), WeightUnit.Lb, emptyMap(), null, GymSettings(equipment = owned))).block(BlockKind.General)!!.items.single().title
-        assertEquals("Bike, easy pace", cardio(OwnedEquipment(bike = true, rower = true, treadmill = true)))
-        assertEquals("Rower, easy pace", cardio(OwnedEquipment(bike = false, rower = true, treadmill = true)))
-        assertEquals("Treadmill, easy walk or jog", cardio(OwnedEquipment(bike = false, treadmill = true)))
-        assertEquals("Brisk walk, then bodyweight squats", cardio(OwnedEquipment(bike = false)))
+        fun cardio(owned: OwnedEquipment) = planWarmup(warmupInput(listOf(squat), WeightUnit.Lb, emptyMap(), null, GymSettings(equipment = owned))).block(BlockKind.General)!!.items.single().let { it.title to it.gear }
+        assertEquals("Bike, easy pace" to QalaGear.Bike, cardio(OwnedEquipment(bike = true, rower = true, treadmill = true)))
+        assertEquals("Rower, easy pace" to QalaGear.Rower, cardio(OwnedEquipment(bike = false, rower = true, treadmill = true)))
+        assertEquals("Treadmill, easy walk or jog" to QalaGear.Treadmill, cardio(OwnedEquipment(bike = false, treadmill = true)))
+        assertEquals("Brisk walk, then bodyweight squats" to null, cardio(OwnedEquipment(bike = false)))
 
         val off = planWarmup(warmupInput(listOf(squat), WeightUnit.Lb, emptyMap(), null, GymSettings(warmup = WarmupSettings(enabled = false))))
         assertTrue(off.minutes == 0 && off.block(BlockKind.General) == null && off.ramps[0].steps.isNotEmpty())

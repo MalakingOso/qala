@@ -42,8 +42,7 @@ import androidx.annotation.DrawableRes
 
 /**
  * The owner's equipment as Blender renders (DECISIONS L14): transparent WebP, lit once, so one image sits on either theme.
- * [width] and [height] are the image's pixel size; the picture is never drawn in code. The bike and the rower have
- * none yet, so a row for either shows no image.
+ * [width] and [height] are the image's pixel size; the picture is never drawn in code.
  */
 enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int) {
 ${

@@ -50,7 +50,6 @@ import com.qala.design.GearImage
 import com.qala.design.GlassButton
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
-import com.qala.design.QalaGear
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
@@ -190,7 +189,7 @@ private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) ->
             last = false,
             nodeY = if (step.kind == BlockKind.General) 40.dp else 28.dp,
             text = if (step.kind == BlockKind.General) null else "${i + 1}",
-            icon = if (step.kind == BlockKind.General) QalaIcons.Bike else null,
+            icon = if (step.kind == BlockKind.General) QalaIcons.HeartPulse else null,
         ) {
             Box(Modifier.padding(end = 16.dp, bottom = 14.dp)) {
                 when (step.kind) {
@@ -203,14 +202,7 @@ private fun WarmupSteps(view: WarmupView, ticked: Set<String>, flip: (String) ->
                                 divider = n > 0,
                                 title = item.title,
                                 detail = item.detail,
-                                trailing = {
-                                    val gear = when (item.tool) {
-                                        SoftTissueTool.FoamRoller -> QalaGear.Roller
-                                        SoftTissueTool.Percussion -> QalaGear.Theragun
-                                        null -> null
-                                    }
-                                    if (gear != null) GearImage(gear)
-                                },
+                                trailing = { item.gear?.let { GearImage(it) } },
                             )
                         }
                     }
@@ -244,12 +236,12 @@ private fun CardioHero(block: WarmupBlock, count: Int, plannedSec: Int, cardio: 
         QalaText("STEP 1 OF $count · EASY CARDIO", style = Wash.Kicker, color = Wash.Ember)
         CardioCountdown(plannedSec, cardio, onStart, onAdd)
         block.items.forEach { item ->
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                QalaIcon(QalaIcons.Bike, null, Modifier.padding(top = 2.dp), size = 18.dp, tint = Wash.Text2)
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     QalaText(item.title, style = Wash.Body.copy(fontWeight = FontWeight.Medium), color = Wash.Text)
                     QalaText(item.detail, style = Wash.Body, color = Wash.Text2)
                 }
+                item.gear?.let { GearImage(it) } ?: QalaIcon(QalaIcons.Footprints, null, size = 24.dp, tint = Wash.Text2)
             }
         }
     }
@@ -335,6 +327,6 @@ private fun CardioCountdown(plannedSec: Int, timer: RestTimer?, onStart: (Int) -
         QalaText("of ${formatClock(timer?.budgetSec ?: chosen)}", Modifier.padding(start = 2.dp), Wash.Kicker, Wash.Text2, maxLines = 1)
     }
     if (!running) {
-        PrimaryButton("Start cardio", { onStart(chosen) }, Modifier.fillMaxWidth().padding(top = 10.dp), icon = QalaIcons.Bike)
+        PrimaryButton("Start cardio", { onStart(chosen) }, Modifier.fillMaxWidth().padding(top = 10.dp), icon = QalaIcons.HeartPulse)
     }
 }

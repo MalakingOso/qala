@@ -309,17 +309,6 @@ object QalaIcons {
         )
     }
 
-    /** Lucide `bike`. */
-    val Bike: ImageVector by lazy {
-        qalaIcon(
-            "bike",
-            "M 15 17.5 A 3.5 3.5 0 1 0 22 17.5 A 3.5 3.5 0 1 0 15 17.5 Z",
-            "M 2 17.5 A 3.5 3.5 0 1 0 9 17.5 A 3.5 3.5 0 1 0 2 17.5 Z",
-            "M 14 5 A 1 1 0 1 0 16 5 A 1 1 0 1 0 14 5 Z",
-            "M 12 17.5 V 14 l -3 -3 l 4 -3 l 2 3 h 2",
-        )
-    }
-
     /** Lucide `play`. */
     val Play: ImageVector by lazy {
         qalaIcon(

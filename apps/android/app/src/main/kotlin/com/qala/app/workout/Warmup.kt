@@ -19,6 +19,7 @@ import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.ExerciseClass
+import com.qala.design.QalaGear
 
 /*
  * The warm-up (DESIGN 7.4, PLAN 6.7, DECISIONS T6, D32): easy cardio, soft tissue with the owner's tools, dynamic mobility,
@@ -50,8 +51,8 @@ fun OwnedEquipment.toEquipment(): Equipment = Equipment(
     },
 )
 
-/** The tools a soft-tissue row can name, which is also which Blender render it shows. */
-enum class SoftTissueTool(val label: String) { FoamRoller("Foam roller"), Percussion("Theragun") }
+/** The tools a soft-tissue row can name, each with its picture. */
+enum class SoftTissueTool(val label: String, val gear: QalaGear) { FoamRoller("Foam roller", QalaGear.Roller), Percussion("Theragun", QalaGear.Theragun) }
 
 /** One step of a ramp: [bar] means the empty bar, at [load]. */
 data class RampStep(val load: Double, val reps: Int, val restSec: Int, val bar: Boolean = false, val extra: Boolean = false)
@@ -126,8 +127,8 @@ fun warmupInput(exercises: List<WarmupExercise>, unit: WeightUnit, soreness: Map
 
 enum class BlockKind { General, SoftTissue, Mobility }
 
-/** One thing to do in a block. [tool] picks the render of a soft-tissue row. */
-data class WarmupItem(val id: String, val title: String, val detail: String, val tool: SoftTissueTool? = null)
+/** One thing to do in a block. [gear] is the picture of the tool or the cardio machine it uses, null when it needs none. */
+data class WarmupItem(val id: String, val title: String, val detail: String, val gear: QalaGear? = null)
 
 data class WarmupBlock(
     val kind: BlockKind,
@@ -210,7 +211,7 @@ private fun RampDto.toRamp(e: WarmupExercise, unit: WeightUnit) = Ramp(
 /** The words for one row. */
 private fun WarmupItemDto.toItem(): WarmupItem = when (this) {
     is WarmupItemDto.Cardio -> {
-        val (machine, pace) = cardioTitle(machine)
+        val (machine, pace, gear) = cardioWords(machine)
         WarmupItem(
             "cardio",
             "$machine, $pace",
@@ -219,6 +220,7 @@ private fun WarmupItemDto.toItem(): WarmupItem = when (this) {
                 CardioWhy.Normal -> "$minutes min to raise your heart rate and warm the joints."
                 CardioWhy.Short -> "$minutes min, short on time."
             },
+            gear,
         )
     }
 
@@ -231,15 +233,15 @@ private fun WarmupItemDto.toItem(): WarmupItem = when (this) {
             TissueWhy.FirstLifts -> "today's first lifts*"
             TissueWhy.Warms -> "warms the muscle*"
         }
-        WarmupItem("tissue-$muscle", muscleName(muscle).replaceFirstChar { it.uppercase() }, "${kit.label} \u00B7 $time \u00B7 $because", kit)
+        WarmupItem("tissue-$muscle", muscleName(muscle).replaceFirstChar { it.uppercase() }, "${kit.label} \u00B7 $time \u00B7 $because", kit.gear)
     }
 
     is WarmupItemDto.Mobility -> WarmupItem("mobility-$row-$index", name, "10 reps")
 }
 
-private fun cardioTitle(mode: String?): Pair<String, String> = when (mode) {
-    "bike" -> "Bike" to "easy pace"
-    "rower" -> "Rower" to "easy pace"
-    "treadmill" -> "Treadmill" to "easy walk or jog"
-    else -> "Brisk walk" to "then bodyweight squats"
+private fun cardioWords(mode: String?): Triple<String, String, QalaGear?> = when (mode) {
+    "bike" -> Triple("Bike", "easy pace", QalaGear.Bike)
+    "rower" -> Triple("Rower", "easy pace", QalaGear.Rower)
+    "treadmill" -> Triple("Treadmill", "easy walk or jog", QalaGear.Treadmill)
+    else -> Triple("Brisk walk", "then bodyweight squats", null)
 }

@@ -1,13 +1,23 @@
 {
+  "bike": {
+    "file": "bike.webp",
+    "w": 255,
+    "h": 360
+  },
   "roller": {
     "file": "roller.webp",
     "w": 360,
-    "h": 194
+    "h": 164
+  },
+  "rower": {
+    "file": "rower.webp",
+    "w": 360,
+    "h": 226
   },
   "theragun": {
     "file": "theragun.webp",
     "w": 360,
-    "h": 331
+    "h": 273
   },
   "treadmill": {
     "file": "treadmill.webp",

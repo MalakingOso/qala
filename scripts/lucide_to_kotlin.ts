@@ -66,7 +66,6 @@ export const ICONS = [
   "minus",
   "plus",
   "triangle-alert",
-  "bike",
   "play",
   "pause",
   "route",

@@ -155,14 +155,14 @@ fun text55(settings: PlateSettings): String = pairs55(settings)?.let { pairsText
 
 // ---- equipment ----
 
-/** The five rows in the web's order, each with the picture the owner has for it (the bike and the rower have none yet). */
-data class EquipmentRow(val item: EquipmentItem, val label: String, val gear: QalaGear?)
+/** The five rows in the web's order, each with its picture. */
+data class EquipmentRow(val item: EquipmentItem, val label: String, val gear: QalaGear)
 
 val EquipmentRows = listOf(
     EquipmentRow(EquipmentItem.FoamRoller, "Foam roller", QalaGear.Roller),
     EquipmentRow(EquipmentItem.Percussion, "Theragun", QalaGear.Theragun),
-    EquipmentRow(EquipmentItem.Bike, "Bike", null),
-    EquipmentRow(EquipmentItem.Rower, "Rower", null),
+    EquipmentRow(EquipmentItem.Bike, "Bike", QalaGear.Bike),
+    EquipmentRow(EquipmentItem.Rower, "Rower", QalaGear.Rower),
     EquipmentRow(EquipmentItem.Treadmill, "Treadmill", QalaGear.Treadmill),
 )
 

@@ -6,11 +6,12 @@ import androidx.annotation.DrawableRes
 
 /**
  * The owner's equipment as Blender renders (DECISIONS L14): transparent WebP, lit once, so one image sits on either theme.
- * [width] and [height] are the image's pixel size; the picture is never drawn in code. The bike and the rower have
- * none yet, so a row for either shows no image.
+ * [width] and [height] are the image's pixel size; the picture is never drawn in code.
  */
 enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int) {
-    Roller(R.drawable.gear_roller, 360, 194),
-    Theragun(R.drawable.gear_theragun, 360, 331),
+    Bike(R.drawable.gear_bike, 255, 360),
+    Roller(R.drawable.gear_roller, 360, 164),
+    Rower(R.drawable.gear_rower, 360, 226),
+    Theragun(R.drawable.gear_theragun, 360, 273),
     Treadmill(R.drawable.gear_treadmill, 360, 327),
 }

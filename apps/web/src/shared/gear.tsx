@@ -1,7 +1,7 @@
 /* The owner's equipment, rendered in Blender (`assets/3d/build_gear.py`,
  * packed by `pack_gear.py` into `public/gear/` and `gearSprites.json`): the
- * foam roller, the Theragun and the treadmill, shown where the app names
- * them. Each is a transparent WebP lit once, so it sits on either theme. */
+ * foam roller, the Theragun, the bike, the rower and the treadmill, shown
+ * where the app names them. Each is a transparent WebP lit once, so it sits on either theme. */
 
 import sprites from "./gearSprites.json" with { type: "json" };
 
@@ -9,11 +9,12 @@ export type GearName = keyof typeof sprites;
 
 const BASE = `${import.meta.env.BASE_URL}gear/`;
 
-/** Which render stands for each key of `settings.equipment`; the bike and the
- * rower have none yet. */
+/** Which render stands for each key of `settings.equipment`. */
 export const GEAR_FOR: Partial<Record<string, GearName>> = {
   foamRoller: "roller",
   percussion: "theragun",
+  bike: "bike",
+  rower: "rower",
   treadmill: "treadmill",
 };
 
