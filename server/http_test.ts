@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -27,7 +27,9 @@ import {
   serveStatic,
 } from "./static.ts";
 import {
+  createRegionHandler,
   createTilesHandler,
+  MAX_REGIONS,
   parseRange as parseTileRange,
   resolveTilePath,
 } from "./tiles.ts";
@@ -281,6 +283,54 @@ test("tiles, parseRange and GLO-30 tile naming", async () => {
         }),
       )).status,
     ).toBe(416);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("region cuts need an identity, run one at a time and keep a bounded number", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "qala-regions-"));
+  try {
+    await writeFile(`${dir}/annarbor.pmtiles`, "kept");
+    for (let i = 0; i < MAX_REGIONS; i++) {
+      const old = `${dir}/region_10.00_${i}.00.pmtiles`;
+      await writeFile(old, "x");
+      await utimes(old, 1000 + i, 1000 + i);
+    }
+    let cuts = 0;
+    let finish = () => {};
+    const held = new Promise<void>((done) => finish = done);
+    const handle = createRegionHandler(dir, async ({ args }) => {
+      cuts++;
+      await held;
+      await writeFile(args![2], "tiles");
+      return { code: 0, stdout: new Uint8Array(), stderr: "", timedOut: false, truncated: false, spawnFailed: false };
+    }, () => Promise.resolve("planet"));
+    const ask = (lat: number, headers: Record<string, string> = {}, method = "GET") =>
+      handle(new Request(`http://127.0.0.1:8500/tiles/region?lat=${lat}&lon=-83.7`, {
+        method,
+        headers: { "tailscale-user-login": "me@example.com", ...headers },
+      }));
+
+    const anonymous = new Request("http://127.0.0.1:8500/tiles/region?lat=42.3&lon=-83.7");
+    await expect(handle(anonymous)).rejects.toThrow(AuthError);
+    expect((await ask(42.3, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await ask(42.3, {}, "POST")).status).toBe(405);
+    expect(cuts).toBe(0);
+
+    const both = [ask(42.3), ask(42.3)];
+    while (cuts === 0) await Bun.sleep(1);
+    expect((await ask(50)).status).toBe(503);
+    finish();
+    expect((await Promise.all(both)).map((r) => r.status)).toEqual([200, 200]);
+    expect(cuts).toBe(1);
+    expect((await ask(50)).status).toBe(200);
+
+    const left = await readdir(dir);
+    expect(left.filter((n) => n.startsWith("region_")).length).toBe(MAX_REGIONS);
+    expect(left).not.toContain("region_10.00_0.00.pmtiles");
+    expect(left).toContain("region_42.30_-83.70.pmtiles");
+    expect(left).toContain("annarbor.pmtiles");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

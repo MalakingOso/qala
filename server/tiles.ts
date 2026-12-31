@@ -3,8 +3,9 @@
 // pre-caches (a service worker cannot cache 206 responses). Full Range
 // support, since MapLibre and the PMTiles client fetch by byte range.
 
-import { mkdir, rename, rm, stat } from "node:fs/promises";
-import { type CommandRunner, runCommand } from "./exec.ts";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { requireUser } from "./auth.ts";
+import { type CommandRunner, createGate, runCommand } from "./exec.ts";
 
 const PMTILES_TYPE = "application/octet-stream";
 const MVT_TYPE = "application/vnd.mapbox-vector-tile";
@@ -131,6 +132,10 @@ const HALF_LON = 0.16;
 const BUILDS = "https://build.protomaps.com";
 /** Under the phone's read timeout, so it hears the failure instead of giving up first. */
 const EXTRACT_MS = 170_000;
+/** Cut regions kept on disk, about 6 MB each; past this the oldest go. */
+export const MAX_REGIONS = 40;
+/** Only names `regionCell` makes, so a hand-placed archive is never removed. */
+const REGION_FILE = /^region_-?\d+\.\d\d_-?\d+\.\d\d\.pmtiles$/;
 
 /** The archive name and `min_lon,min_lat,max_lon,max_lat` of the region holding a point. */
 export function regionCell(lat: number, lon: number): { name: string; bbox: string } {
@@ -152,18 +157,35 @@ async function newestBuild(): Promise<string | null> {
   return null;
 }
 
-/** `GET /tiles/region?lat=&lon=`: the region around a point, extracted the first time it is asked for and kept. */
+/** Remove the oldest cut regions past `MAX_REGIONS`. */
+async function pruneRegions(dir: string): Promise<void> {
+  const names = (await readdir(dir)).filter((n) => REGION_FILE.test(n));
+  if (names.length <= MAX_REGIONS) return;
+  const files = await Promise.all(
+    names.map(async (n) => ({ path: `${dir}/${n}`, at: (await stat(`${dir}/${n}`)).mtimeMs })),
+  );
+  files.sort((a, b) => b.at - a.at);
+  for (const { path } of files.slice(MAX_REGIONS)) await rm(path, { force: true });
+}
+
+/**
+ * `GET /tiles/region?lat=&lon=`: the region around a point, extracted the first time it is asked for and kept.
+ * A request can start a download that fills the disk, so it needs an identity, must not come from another
+ * site's page, and only one region is cut at a time.
+ */
 export function createRegionHandler(
   tilesDir: string,
   run: CommandRunner = runCommand,
   build: () => Promise<string | null> = newestBuild,
 ): (req: Request) => Promise<Response> {
+  const dir = tilesDir.replace(/\/+$/, "");
   const cutting = new Map<string, Promise<boolean>>();
+  const gate = createGate(1);
 
   async function cut(path: string, bbox: string): Promise<boolean> {
     const source = await build();
     if (source === null) return false;
-    await mkdir(tilesDir, { recursive: true });
+    await mkdir(dir, { recursive: true });
     const part = `${path}.part`;
     const done = await run({
       cmd: `${process.env.HOME}/go/bin/go-pmtiles`,
@@ -176,10 +198,20 @@ export function createRegionHandler(
       return false;
     }
     await rename(part, path);
+    await pruneRegions(dir).catch((err) => console.error("could not prune regions:", err));
     return true;
   }
 
   return async function handleRegion(req: Request): Promise<Response> {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+    requireUser(req);
+    // Browsers send this and the phone does not. The identity header alone would let any page open on the tailnet in.
+    const site = req.headers.get("sec-fetch-site");
+    if (site !== null && site !== "same-origin" && site !== "none") {
+      return Response.json({ error: "cross-site request" }, { status: 403 });
+    }
     const query = new URL(req.url).searchParams;
     const lat = Number(query.get("lat") || NaN);
     const lon = Number(query.get("lon") || NaN);
@@ -187,11 +219,18 @@ export function createRegionHandler(
       return Response.json({ error: "lat and lon are required" }, { status: 400 });
     }
     const { name, bbox } = regionCell(lat, lon);
-    const path = `${tilesDir.replace(/\/+$/, "")}/${name}`;
+    const path = `${dir}/${name}`;
     if (!(await Bun.file(path).exists())) {
       let job = cutting.get(name);
       if (!job) {
-        job = cut(path, bbox).finally(() => cutting.delete(name));
+        const release = gate.tryEnter();
+        if (release === null) {
+          return Response.json({ error: "another region is being cut" }, { status: 503, headers: { "retry-after": "60" } });
+        }
+        job = cut(path, bbox).finally(() => {
+          cutting.delete(name);
+          release();
+        });
         cutting.set(name, job);
       }
       if (!(await job)) return Response.json({ error: "could not cut that region" }, { status: 502 });
