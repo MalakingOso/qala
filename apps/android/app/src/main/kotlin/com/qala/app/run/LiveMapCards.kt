@@ -171,9 +171,10 @@ internal fun BottomCard(state: RunState.Active, unit: WeightUnit) {
             }
         }
         // A walk-run goes by the talk test, so it is given no pace to chase.
+        // The time is the moving time, which an auto-pause holds: the clock the average, the splits and the cues go by.
         val figures = listOfNotNull(
-            "time" to elapsedText(live?.elapsedSec ?: 0.0),
-            ("pace now" to paceText(live?.current?.paceSecPerM, unit)).takeUnless { state.run.isWalkRun },
+            "time" to elapsedText(live?.movingSec ?: 0.0),
+            ("pace now" to paceText(live?.current?.paceSecPerM.takeUnless { live?.paused == true }, unit)).takeUnless { state.run.isWalkRun },
             ("average" to paceText(live?.avg?.paceSecPerM, unit)).takeUnless { state.run.isWalkRun },
             state.hr?.let { "heart rate" to it.toString() },
         )
@@ -209,6 +210,19 @@ private fun Wide(text: String, fill: Color, border: BorderStroke?, icon: ImageVe
     ) {
         icon?.let { QalaIcon(it, null, size = 20.dp, tint = Ink) }
         QalaText(text, style = body(17, FontWeight.Bold), color = Ink)
+    }
+}
+
+/** Says the run is paused, by the button or by standing still. */
+@Composable
+internal fun PausedPill(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.card(RoundedCornerShape(22.dp)).heightIn(min = 44.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        QalaIcon(QalaIcons.Pause, null, size = 18.dp, tint = Deep)
+        QalaText(text, style = body(16, FontWeight.Bold), color = Ink)
     }
 }
 

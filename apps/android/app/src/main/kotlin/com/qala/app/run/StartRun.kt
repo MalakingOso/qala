@@ -179,7 +179,7 @@ internal fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> 
                         if (indoor || gps.good) c.fg else c.fgMuted,
                     )
                 }
-                GroupRow(last = activePlan == null && !blocked) {
+                GroupRow(last = indoor && activePlan == null && !blocked) {
                     QalaIcon(QalaIcons.Volume2, null, size = 18.dp, tint = c.fgMuted)
                     QalaText(
                         if (!gym.running.cues) "Cues off" else if (indoor) "Guided & 5 min cues" else cueLabel(gym, unit),
@@ -188,6 +188,14 @@ internal fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> 
                         c.fg,
                     )
                     QalaSwitch(gym.running.cues, { on -> container.scope.launch { container.settings.setRunCues(on) } }, "Audio cues")
+                }
+                // A treadmill run has no GPS to see you stop with.
+                if (!indoor) {
+                    GroupRow(last = activePlan == null && !blocked) {
+                        QalaIcon(QalaIcons.Pause, null, size = 18.dp, tint = c.fgMuted)
+                        QalaText(if (gym.running.autopause) "Auto-pause when you stop" else "Auto-pause off", Modifier.weight(1f), QalaType.body, c.fg)
+                        QalaSwitch(gym.running.autopause, { on -> container.scope.launch { container.settings.setAutopause(on) } }, "Auto-pause")
+                    }
                 }
                 if (activePlan != null) {
                     GroupRow(last = !blocked) {

@@ -72,10 +72,10 @@ internal fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () -
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
             val figures = listOf(
-                elapsedText(state.elapsedSec) to "time",
+                elapsedText(run.movingSec) to "time",
                 distanceText(run.distanceM, unit) to (if (unit == WeightUnit.Kg) "km" else "miles"),
                 paceText(run.avgSpeedMps.takeIf { it > 0 }?.let { 1.0 / it }, unit) to "avg pace",
-                elapsedText(run.movingSec) to "moving",
+                elapsedText(state.elapsedSec) to "with stops",
                 (hr?.let { it.toInt().toString() } ?: "—") to "avg HR",
                 paceText(fastest?.div(unitM(unit)), unit) to "fastest split",
             )

@@ -117,10 +117,12 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
     val track = container.runRecording.track.collectAsState().value
     val muted by container.runRecording.muted.collectAsState()
     val paused = state.run.paused
+    // Standing still: the clock holds, but the GPS stays on to see you move again, so this is not the Pause button's pause.
+    val stopped = !paused && state.live?.paused == true
     val gym by container.settings.gym.collectAsState(initial = null)
     val runner = gym?.running?.let { rememberRunner(it.outfit, it.skin).value }
     val wasGait = remember { arrayOf(Gait.Stand) }
-    val gait = gaitOf(paused, state.live?.step?.step?.kind, state.live?.current?.speedMps, wasGait[0]).also { wasGait[0] = it }
+    val gait = gaitOf(paused || stopped, state.live?.step?.step?.kind, state.live?.current?.speedMps, wasGait[0]).also { wasGait[0] = it }
     DarkBarIcons()
 
     val last = track.lastOrNull()
@@ -207,14 +209,7 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
 
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 10.dp)) {
             if (paused) {
-                Row(
-                    Modifier.align(Alignment.CenterHorizontally).card(RoundedCornerShape(22.dp)).heightIn(min = 44.dp).padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    QalaIcon(QalaIcons.Pause, null, size = 18.dp, tint = Deep)
-                    QalaText("Paused", style = body(16, FontWeight.Bold), color = Ink)
-                }
+                PausedPill("Paused", Modifier.align(Alignment.CenterHorizontally))
             } else {
                 Banner(state, unit)
                 Column(Modifier.align(Alignment.End).padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -238,6 +233,7 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
             val push = LocalPush.current
             val toSettings = if (missing) Modifier.clickable(role = Role.Button, onClickLabel = "Open Running settings") { push(Route.SettingsPage(SettingsSection.Running.name)) } else Modifier
             note?.let { QalaText(it, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).then(toSettings).card(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 4.dp), body(12, FontWeight.Bold), Ink) }
+            if (stopped) PausedPill("Auto-paused until you move", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp))
             BottomCard(state, unit)
         }
     }
