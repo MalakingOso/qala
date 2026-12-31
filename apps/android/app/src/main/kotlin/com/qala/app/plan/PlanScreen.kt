@@ -5,10 +5,15 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -16,8 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
@@ -27,7 +36,9 @@ import com.qala.app.today.TodayLoad
 import com.qala.data.IsoTime
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.plan.PlanWeekData
+import com.qala.data.today.StageId
 import com.qala.design.GlassButton
+import com.qala.design.LocalBarClearance
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
@@ -51,6 +62,9 @@ private val PlanNavSaver: Saver<PlanNav, List<Int>> = Saver(
  * the week Today's strip and rail show, and any other week the arrows reach. Where the user is looking (week, day and
  * view) is saved across a recreated activity and starts again on this week and today when the tab is left. A horizontal swipe on the week
  * area at the top (the switcher and the day pills) moves a week back or forward, as the arrows do.
+ *
+ * A dot tapped on Today arrives as [focus]: once the week is laid out the page scrolls to that session (a two-a-day's second card, or
+ * the run's row; the first card is already in view) and reports [onFocused].
  */
 @Composable
 fun PlanScreen(
@@ -60,12 +74,14 @@ fun PlanScreen(
     onGo: (Destination) -> Unit,
     onChangePlan: () -> Unit,
     onExercise: (ExerciseRef) -> Unit = {},
+    focus: StageId? = null,
+    onFocused: () -> Unit = {},
 ) {
     val input = snapshot.input
     when {
         snapshot.error != null -> PlanShell(scroll, "Plan could not be worked out.", snapshot.error)
         !snapshot.loaded || input == null -> PlanShell(scroll, "Getting your plan ready.", null)
-        else -> PlanContent(snapshot, today, scroll, onGo, onChangePlan, onExercise)
+        else -> PlanContent(snapshot, today, scroll, onGo, onChangePlan, onExercise, focus, onFocused)
     }
 }
 
@@ -99,7 +115,16 @@ private object LastWeek {
 }
 
 @Composable
-private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: ScrollState, onGo: (Destination) -> Unit, onChangePlan: () -> Unit, onExercise: (ExerciseRef) -> Unit) {
+private fun PlanContent(
+    snapshot: EngineSnapshot,
+    today: TodayLoad,
+    scroll: ScrollState,
+    onGo: (Destination) -> Unit,
+    onChangePlan: () -> Unit,
+    onExercise: (ExerciseRef) -> Unit,
+    focus: StageId?,
+    onFocused: () -> Unit,
+) {
     val container = LocalAppContainer.current
     val input = snapshot.input!!
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
@@ -121,6 +146,27 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
     val next = remember(today) { (today as? TodayLoad.Ready)?.model?.let { todayNext(it) } }
     val model = remember(data, shown, bounds, use24h, next) { PlanModel(data, shown, bounds, use24h, next) }
     val c = Qala.colors
+
+    val secondCard = remember { BringIntoViewRequester() }
+    val runRow = remember { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    val headroom = WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.toPx() }
+    val runRoom = with(density) { (96.dp + LocalBarClearance.current).toPx() }     // the row, and the tab bar it has to clear
+    val window = LocalWindowInfo.current.containerSize.height.toFloat()
+    LaunchedEffect(focus) {
+        if (focus == null) return@LaunchedEffect
+        try {
+            withFrameNanos { }          // the cards are placed after this frame
+            when (focus) {
+                // A rect as tall as the window puts the card's top under the status bar.
+                StageId.SECOND_LIFT -> secondCard.bringIntoView(Rect(0f, -headroom, 1f, window))
+                StageId.RUN -> runRow.bringIntoView(Rect(0f, 0f, 1f, runRoom))
+                else -> {}
+            }
+        } finally {
+            onFocused()
+        }
+    }
 
     // No program: the empty week gives way to the way out of it. A run plan still has days worth showing under it.
     val hasProgram = data.programName != null
@@ -150,10 +196,11 @@ private fun PlanContent(snapshot: EngineSnapshot, today: TodayLoad, scroll: Scro
                 }
             }
             if (showWeek) {
-                DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise)
+                val run = Modifier.bringIntoViewRequester(runRow)
+                DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise, runModifier = run)
                 model.secondCard?.let {
                     Spacer(Modifier.height(12.dp))
-                    DayCardView(it, onPick = { view -> nav = shown.show(view) }, onGo = onGo, onExercise = onExercise)
+                    DayCardView(it, onPick = { view -> nav = shown.show(view) }, onGo = onGo, onExercise = onExercise, modifier = Modifier.bringIntoViewRequester(secondCard), runModifier = run)
                 }
                 model.addDate?.let { date -> AddToDayButtons(date == snapshot.date, data.dayCount, onSheet = { addSheet = it }, onGo = onGo) }
             }

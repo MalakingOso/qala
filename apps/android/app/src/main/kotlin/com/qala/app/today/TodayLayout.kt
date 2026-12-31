@@ -299,6 +299,10 @@ internal fun TodayLayout(
                 val q1 = drawer.q1
                 translationY = lerp(rowTopHalf + (if (rowOnly) 0f else (1f - q1) * dp(14f)), drawer.t + dp(54f), drawer.docked)
                 alpha = if (rowOnly) 1f else smooth((q1 - 0.5f) / 0.5f)
+                // The row lies over the top of the vertical list: clipped away while it cannot be seen, as the list is above, so a tap
+                // there reaches the list's dot.
+                clip = alpha <= 0.02f
+                shape = if (clip) NoTouch else RectangleShape
             }
             // The hero. It is white, so it reads on the film and on the dark now card alike.
             fun heroPart(p: Placeable?, y: (t: Float, q1: Float, a: Float) -> Float, scale: (q1: Float, a: Float) -> Float, x: (a: Float, s: Float) -> Float) {

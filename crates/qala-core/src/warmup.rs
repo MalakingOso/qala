@@ -220,18 +220,35 @@ pub struct RampInput {
     pub extra_step: bool,
 }
 
+/// The totals a pound bar passes through as the work set's plates go on a pair at a time, heaviest first, short of the work set
+/// itself: 135, 225 and 275 on the way to 285.
+fn stack_totals(work: f64, bar: f64, plates: &[PlateEntry]) -> Vec<f64> {
+    let Some(load) = plates::nearest_loadable(&plates::plan_plates(work, bar, plates, 0.0)) else { return vec![] };
+    let mut total = bar;
+    load.per_side.iter().map(|p| {
+        total += 2.0 * p;
+        total
+    }).filter(|t| *t < work).collect()
+}
+
 /// Ramp sets for one exercise: the tier from the intensity of the top set, each step a percent of the working weight rounded
-/// to a loadable weight. A step under the empty bar becomes one "bar x 8", and a step equal to the one before it or to the
+/// to a loadable weight. On a pound bar, from the first pair of the work set's biggest plate up, a step is one of
+/// [`stack_totals`], so plates only go on. A step under the empty bar becomes one "bar x 8", and a step equal to the one before it or to the
 /// working weight is dropped.
 pub fn ramp_sets(input: &RampInput, unit: Unit, bar: f64, plates: &[PlateEntry]) -> Vec<RampStep> {
     let work = round_loadable(input.weight, unit, bar, plates);
     let step = |load: f64, reps: i32, rest_sec: i32, is_bar: bool, extra: bool| RampStep { load, reps, rest_sec, bar: is_bar, extra };
+    let stack = if unit == Unit::Lb && bar > 0.0 { stack_totals(work, bar, plates) } else { vec![] };
+    let loaded = |raw: f64| match stack.first() {
+        Some(&first) if raw >= first => stack.iter().copied().min_by(|a, b| (a - raw).abs().total_cmp(&(b - raw).abs())).unwrap_or(first),
+        _ => round_loadable(raw, unit, bar, plates),
+    };
     let single = |pct: f64, reps: i32, rest: i32| {
         let raw = input.weight * pct;
         if raw < bar {
             step(bar, reps, rest, true, false)
         } else {
-            step(round_loadable(raw, unit, bar, plates), reps, rest, false, false)
+            step(loaded(raw), reps, rest, false, false)
         }
     };
     if input.already_trained_secondary {
@@ -250,7 +267,7 @@ pub fn ramp_sets(input: &RampInput, unit: Unit, bar: f64, plates: &[PlateEntry])
             }
             continue;
         }
-        let load = round_loadable(raw, unit, bar, plates);
+        let load = loaded(raw);
         if steps.last().is_some_and(|s| s.load == load) {
             continue;
         }
@@ -260,7 +277,7 @@ pub fn ramp_sets(input: &RampInput, unit: Unit, bar: f64, plates: &[PlateEntry])
         steps.push(step(load, reps, rest, false, false));
     }
     if input.extra_step && steps.len() >= 2 {
-        let mid = round_loadable((steps[0].load + steps[1].load) / 2.0, unit, bar, plates);
+        let mid = loaded((steps[0].load + steps[1].load) / 2.0);
         if mid != steps[0].load && mid != steps[1].load && mid < work {
             steps.insert(1, step(mid, 5, 60, false, true));
         }
@@ -495,10 +512,10 @@ mod tests {
 
         let loads = |s: &[RampStep]| s.iter().map(|x| x.load).collect::<Vec<_>>();
         assert_eq!(loads(&ramp(200.0, 0.5)), vec![100.0]);
-        assert_eq!(loads(&ramp(200.0, 0.65)), vec![100.0, 160.0]);
-        assert_eq!(loads(&ramp(225.0, 0.8)), vec![100.0, 145.0, 190.0]);
-        let t3 = ramp(315.0, 0.88);
-        assert_eq!((t3.len(), t3.last().unwrap().reps, ramp(400.0, 0.95).len()), (4, 1, 5));
+        assert_eq!(loads(&ramp(200.0, 0.65)), vec![100.0, 135.0]);
+        assert_eq!(loads(&ramp(225.0, 0.8)), vec![100.0, 135.0]);
+        assert_eq!(loads(&ramp(285.0, 1.0)), vec![115.0, 135.0, 225.0, 275.0]);
+        assert_eq!(loads(&ramp(315.0, 0.88)), vec![125.0, 225.0]);
 
         let light = ramp(65.0, 0.8);
         assert!(light[0].bar && light[0].load == 45.0 && light.iter().filter(|s| s.bar).count() == 1);
@@ -511,6 +528,22 @@ mod tests {
         let sore = ramp_sets(&RampInput { extra_step: true, ..base }, Unit::Lb, 45.0, &plates());
         assert_eq!(sore.len(), ramp_sets(&base, Unit::Lb, 45.0, &plates()).len() + 1);
         assert!(sore[1].extra);
+    }
+
+    #[test]
+    fn once_a_big_pair_is_on_plates_only_go_on() {
+        let side = |w: f64| plates::plan_plates(w, 45.0, &plates(), 0.0).exact.unwrap().per_side;
+        for work in (27..=81).map(|i| f64::from(i) * 5.0) {
+            for intensity in [0.5, 0.65, 0.8, 0.88, 0.95] {
+                for extra_step in [false, true] {
+                    let input = RampInput { weight: work, intensity, isolation: false, first_for_muscle: true, already_trained_secondary: false, extra_step };
+                    let steps = ramp_sets(&input, Unit::Lb, 45.0, &plates());
+                    let mut on: Vec<Vec<f64>> = steps.iter().filter(|s| s.load >= 135.0).map(|s| side(s.load)).collect();
+                    on.push(side(work));
+                    assert!(on.windows(2).all(|w| w[1].starts_with(&w[0])), "{work} {intensity} {extra_step}: {on:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -166,6 +166,7 @@ fun SettingsScreen(
                 SettingsSection.Equipment -> EquipmentSection(gym, ::edit)
                 SettingsSection.Running -> RunningSection(gym, unit, ::edit, strap, onRunPlan)
                 SettingsSection.Appearance -> AppearanceSection(gym, ::edit)
+                SettingsSection.About -> AboutSection()
             }
         }
         strap.Sheet()

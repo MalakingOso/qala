@@ -25,6 +25,24 @@ import uniffi.qala_ffi.QalaException
 /** What the lifter did last time on one exercise: one set of the most recent session that had it. */
 data class LastSet(val weight: Double, val unit: WeightUnit, val reps: Double)
 
+/** The last session's working sets of each lift, by [liftKey]; null for one never lifted. */
+typealias LastLifted = (liftKey: String) -> List<LastSet>?
+
+/** The working sets of the most recent session with this lift, null when it was never lifted. [history] is oldest first. */
+fun lastSetsIn(history: List<LiftSessionWithEntries>, key: String): List<LastSet>? {
+    for (s in history.asReversed()) {
+        if (s.session.stub) continue
+        val entry = s.entries.sortedBy { it.entry.position }.firstOrNull { it.entry.liftKey() == key } ?: continue
+        val sets = entry.sets.filter { it.completed && !it.warmup }.sortedBy { it.position }
+        if (sets.isNotEmpty()) return sets.map { LastSet(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, it.reps) }
+    }
+    return null
+}
+
+/** What holds a plan's loads to the last ones lifted ([heldToLast]): [history] for the Exciting Lift, null for any other plan. */
+fun heldBy(programId: String?, history: List<LiftSessionWithEntries>): LastLifted? =
+    if (programId != Builtins.ExcitingLift.id) null else { key -> lastSetsIn(history, key) }
+
 /** A program day with what the lifting screens need around it. Built once when a workout opens. */
 class PlannedDay(
     val programId: String,
@@ -183,9 +201,9 @@ class LiftService(
     ): PlannedDay? {
         val ids = engine.usedExercises(evaluated, day).map { it.exerciseId }
         val muscles = QalaCore.exerciseMuscles(ids)
-        val plan = engine.liftPlan(evaluated, day, programName, unit) { id -> exerciseClassOf(id, mainLifts, muscles[id]) }
-            ?: return null
         val history = sessions.liftSessions.first()
+        val plan = engine.liftPlan(evaluated, day, programName, unit, heldBy(programId, history)) { id -> exerciseClassOf(id, mainLifts, muscles[id]) }
+            ?: return null
         return PlannedDay(
             programId = programId,
             plan = plan,
@@ -193,7 +211,7 @@ class LiftService(
             mainLifts = mainLifts,
             exerciseData = exerciseData,
             muscles = muscles,
-            lastTime = plan.exercises.map { it.oneRepMaxKey }.distinct().mapNotNull { k -> lastTime(history, k)?.let { k to it } }.toMap(),
+            lastTime = plan.exercises.map { it.oneRepMaxKey }.distinct().mapNotNull { k -> lastSetsIn(history, k)?.let { k to it } }.toMap(),
         )
     }
 
@@ -229,9 +247,15 @@ class LiftService(
         var nextDay: Int? = null
         if (l != null && lifted.programId != null && l.program.id == lifted.programId) {
             try {
+                val held = l.program.id == Builtins.ExcitingLift.id
+                val prescribed = engine.usedExercises(l.evaluated, lifted.day).associateBy { it.key }
                 val entries = lifted.exercises
                     .filter { ex -> !ex.added && ex.sets.any { it != null } }
-                    .map { completeEntry(it.entry, it.sets, l.unit) }
+                    .map { ex ->
+                        val done = completeEntry(ex.entry, ex.sets, l.unit)
+                        val own = prescribed[ex.key]?.takeIf { held }
+                        if (own == null) done else withProgramWeights(done, engine.entryFor(l.evaluated, lifted.day, own))
+                    }
                 val fd = engine.finishDay(l.evaluated, lifted.day, entries)
                 errors += fd.errors
                 if (fd.errors.isEmpty()) {
@@ -297,15 +321,5 @@ class LiftService(
 
     /** The sets of the last session with this lift, null when it was never lifted: where an added or swapped-in exercise starts. */
     suspend fun lastSets(exerciseId: String, equipment: String?): List<LastSet>? =
-        withContext(env.work) { lastTime(sessions.liftSessions.first(), liftKey(exerciseId, equipment)) }
-
-    private fun lastTime(history: List<LiftSessionWithEntries>, key: String): List<LastSet>? {
-        for (s in history.asReversed()) {
-            if (s.session.stub) continue
-            val entry = s.entries.sortedBy { it.entry.position }.firstOrNull { it.entry.liftKey() == key } ?: continue
-            val sets = entry.sets.filter { it.completed && !it.warmup }.sortedBy { it.position }
-            if (sets.isNotEmpty()) return sets.map { LastSet(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, it.reps) }
-        }
-        return null
-    }
+        withContext(env.work) { lastSetsIn(sessions.liftSessions.first(), liftKey(exerciseId, equipment)) }
 }

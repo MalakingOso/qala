@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -31,28 +33,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
+import com.qala.app.LocalPush
+import com.qala.app.Route
 import com.qala.app.charts.ChartCard
 import com.qala.app.charts.ChartReference
 import com.qala.app.charts.ChartSurface
 import com.qala.app.charts.ColumnChart
 import com.qala.app.charts.LineChart
 import com.qala.app.exercise.ExerciseRef
+import com.qala.app.history.historyWeeks
 import com.qala.app.run.unitM
 import com.qala.app.today.muscleName
 import com.qala.app.today.trimNumber
 import com.qala.app.today.unitName
+import com.qala.data.IsoTime
 import com.qala.data.core.DatedValue
+import com.qala.data.db.RunSessionEntity
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.WeightUnit
 import com.qala.data.stats.LiftTrend
 import com.qala.data.stats.ProgressStats
 import com.qala.data.stats.Stats
+import com.qala.design.GlassCard
 import com.qala.design.GlassPage
+import com.qala.design.LinkButton
+import com.qala.design.QalaIcon
+import com.qala.design.QalaIcons
 import com.qala.design.QalaText
 import com.qala.design.QalaType
 import com.qala.design.ScreenHead
@@ -84,6 +96,7 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
     val lifts = s?.lifts.orEmpty()
     var picked by rememberSaveable { mutableStateOf("") }
     val lift = lifts.firstOrNull { it.exerciseId == picked } ?: lifts.firstOrNull()
+    val runs by container.runs.runs.collectAsState(initial = emptyList())
     GlassPage(
         scroll,
         head = {
@@ -95,7 +108,7 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
     ) {
         if (s == null) {
             GlassNote("Reading your history.")
-        } else if (lift == null && s.setsByMuscle.isEmpty() && s.weeklyRunM.all { it.second == 0.0 }) {
+        } else if (lift == null && s.setsByMuscle.isEmpty() && s.weeklyRunM.all { it.second == 0.0 } && runs.isEmpty()) {
             GlassNote("Nothing to chart yet. Lift or run and it shows up here.")
         } else {
             if (lift != null) LiftCard(lift, unitName(unit)) { onExercise(ExerciseRef(lift.exerciseId)) }
@@ -122,7 +135,38 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
                 ) { ColumnChart(values, s.weeklyRunM.map { dayLabel(it.first) }, highlightLast = true) }
             }
         }
+        if (runs.isNotEmpty()) SavedRuns(runs, unit)
     }
+}
+
+/** The last few saved runs, newest first, each opening its summary, and a way to all of them. */
+@Composable
+private fun SavedRuns(runs: List<RunSessionEntity>, unit: WeightUnit) {
+    val push = LocalPush.current
+    val recent = remember(runs, unit) {
+        historyWeeks(emptyList(), runs.sortedByDescending { it.startedAtMs }.take(3), unit = unit).flatMap { it.rows }
+    }
+    val dates = remember(runs) { runs.associate { it.id to dayLabel(IsoTime.localDateKey(it.startedAtMs, it.offsetMin)) } }
+    GlassCard(
+        header = { Eyebrow("Saved runs", Modifier.weight(1f)) },
+        body = {
+            recent.forEach { row ->
+                val date = dates[row.id].orEmpty()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClickLabel = "Open run") { push(Route.RunDetail(row.id)) }
+                        .semantics(mergeDescendants = true) { contentDescription = "Open run, $date, ${row.detail}" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    QalaText("${row.day}, $date", style = QalaType.bodyStrong, color = glassInk(), maxLines = 1)
+                    QalaText(row.detail, Modifier.weight(1f), MetaStyle, glassMuted(), maxLines = 1)
+                    QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = glassMuted())
+                }
+            }
+            LinkButton("All runs", onClick = { push(Route.Runs) }, color = glassInk())
+        },
+    )
 }
 
 /** The name a chip carries: the program's lifts fit four across when the two presses lose a word. */

@@ -219,6 +219,7 @@ enum class SettingsSection(val title: String, val category: SettingsCategory) {
     Equipment("Equipment you own", SettingsCategory.Gym),
     Running("Running", SettingsCategory.RunningApp),
     Appearance("Appearance", SettingsCategory.RunningApp),
+    About("About", SettingsCategory.RunningApp),
 }
 
 /** The hub's categories in order, each with its sections in order. Every section appears exactly once. */
@@ -278,4 +279,5 @@ fun sectionSummary(
     SettingsSection.Equipment -> equipmentSummary(gym.equipment)
     SettingsSection.Running -> runningSummary(gym.running, unit)
     SettingsSection.Appearance -> appearanceSummary(gym.appearance)
+    SettingsSection.About -> "Map credits"
 }

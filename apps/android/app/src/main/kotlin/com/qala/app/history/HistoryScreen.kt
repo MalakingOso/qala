@@ -46,10 +46,10 @@ private object LastHistory {
  * History: every session from Room, newest first, grouped by week. Lift rows show the volume and
  * minutes the session recorded; marked-done sessions, which have no sets, say so instead of
  * reading as empty workouts. Reached from Today's History button, as on the web, and laid on the cream sheet under a wash head (S51).
- * A row opens its session: a run through [onRun], a lift through [onLift].
+ * A row opens its session: a run through [onRun], a lift through [onLift]. With [runsOnly] it is the list of saved runs.
  */
 @Composable
-fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Unit = {}, onLift: (String) -> Unit = {}) {
+fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Unit = {}, onLift: (String) -> Unit = {}, runsOnly: Boolean = false) {
     val c = Qala.colors
     val container = LocalAppContainer.current
     // The last lists, so a History come back to is as long as it was at once and keeps its place.
@@ -68,12 +68,14 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Un
             dayIndexes.mapNotNull { day -> QalaCore.dayName(evaluated.program, day)?.let { day to it } }.toMap()
         }.also { LastHistory.dayNames = it }
     }
-    val weeks = remember(lifts, runs, dayNames, snapshot.unit, picked.sinceMs) { historyWeeks(lifts, runs, dayNames, snapshot.unit, picked.sinceMs) }
+    val weeks = remember(lifts, runs, dayNames, snapshot.unit, picked.sinceMs, runsOnly) {
+        historyWeeks(if (runsOnly) emptyList() else lifts, runs, dayNames, snapshot.unit, picked.sinceMs)
+    }
 
-    SheetPage(scroll, head = { ScreenHead("History", onBack = onBack) }) {
+    SheetPage(scroll, head = { ScreenHead(if (runsOnly) "Runs" else "History", onBack = onBack) }) {
         if (weeks.isEmpty()) {
             SheetCard {
-                QalaText("No sessions yet. Finish a day and it lands here.", style = QalaType.hint, color = c.fgMuted)
+                QalaText(if (runsOnly) "No runs yet. Finish a run and it lands here." else "No sessions yet. Finish a day and it lands here.", style = QalaType.hint, color = c.fgMuted)
             }
         } else {
             for (week in weeks) {
@@ -103,7 +105,7 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Un
                 Spacer(Modifier.height(14.dp))
             }
         }
-        if (weeks.isNotEmpty()) {
+        if (weeks.isNotEmpty() && !runsOnly) {
             QalaText(
                 "History starts cold. Every session lands here and replays into the engine.",
                 style = QalaType.hint,

@@ -19,6 +19,7 @@ import com.qala.data.program.ExerciseOverview
 import com.qala.data.program.PlannedSet
 import com.qala.data.program.ProgramEngine
 import com.qala.data.program.VacationProgram
+import com.qala.data.program.heldBy
 import com.qala.data.program.roundedTo
 import com.qala.data.stats.Stats
 import com.qala.data.today.DayKind
@@ -152,8 +153,9 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val week = schedule.weekOn(weekStart, today, effectiveRunPlan, input.runs)
 
         val overviews = HashMap<Int, DayOverview?>()
+        val lifted = heldBy(input.program?.id, input.liftSessions)
         fun overview(day: Int, sets: Boolean): DayOverview? =
-            if (evaluated == null) null else overviews.getOrPut(day * 2 + if (sets) 1 else 0) { programs.dayOverview(evaluated, day, input.settings.mainLifts, input.settings.unit, sets)?.roundedTo(input.gym.plates) }
+            if (evaluated == null) null else overviews.getOrPut(day * 2 + if (sets) 1 else 0) { programs.dayOverview(evaluated, day, input.settings.mainLifts, input.settings.unit, sets, lifted)?.roundedTo(input.gym.plates) }
 
         val days = week.days.map { day ->
             val date = day.date

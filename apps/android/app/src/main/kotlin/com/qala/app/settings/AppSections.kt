@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -148,3 +149,31 @@ internal fun AppearanceSection(gym: GymSettings, edit: EditGym) {
         GroupRow(last = true) { QalaText(TitleSample, style = QalaType.stageTitle) }
     }
 }
+
+/** The credits the run map's data asks for. Each row opens its source. */
+@Composable
+internal fun AboutSection() {
+    val uri = LocalUriHandler.current
+    Group("Map") {
+        MapCredits.forEachIndexed { i, (name, what, url) ->
+            GroupRow(
+                Modifier
+                    .clickable(role = Role.Button, onClickLabel = "Open in browser") { uri.openUri(url) }
+                    .semantics { contentDescription = "$name, $what" },
+                last = i == MapCredits.lastIndex,
+                vertical = 10.dp,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    QalaText(name, style = QalaType.body)
+                    QalaText(what, style = QalaType.hint, color = Qala.colors.fgMuted)
+                }
+                QalaIcon(QalaIcons.ChevronRight, null, size = 20.dp, tint = Qala.colors.fgMuted)
+            }
+        }
+    }
+}
+
+private val MapCredits = listOf(
+    Triple("OpenStreetMap", "Map data © OpenStreetMap contributors, ODbL", "https://www.openstreetmap.org/copyright"),
+    Triple("Protomaps", "Basemap tiles", "https://protomaps.com"),
+)

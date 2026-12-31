@@ -8,12 +8,14 @@ enum class StageDotState { Done, Now, Later, Skipped }
  * has four stages, a rest day one, so nothing downstream may assume four.
  *
  * [doneTime] is the clock time the timeline shows for a Done stage (for example "7:12"); later stages carry none.
+ * A tap on a stage that [opensPlan] goes to its session on Plan; any other is shown on Today.
  */
 data class RailStage(
     val id: String,
     val label: String,
     val state: StageDotState,
     val doneTime: String? = null,
+    val opensPlan: Boolean = false,
 )
 
 /**

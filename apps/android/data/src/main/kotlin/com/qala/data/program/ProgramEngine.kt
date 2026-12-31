@@ -138,6 +138,14 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
     /** The history entry (working sets and warm-ups, weights resolved) a day prescribes for one exercise. */
     fun entryFor(p: EvaluatedProgram, day: Int, exercise: DayExercise): JsonObject = p.entryFor(day, exercise.key, exercise.index)
 
+    /** [entryFor] held to what [lifted] says was last on the bar ([heldToLast]); the program's own entry when [lifted] is null. */
+    internal fun entryFor(p: EvaluatedProgram, day: Int, exercise: DayExercise, lifted: LastLifted?): JsonObject {
+        val entry = entryFor(p, day, exercise)
+        if (lifted == null) return entry
+        val progress = p.usedViews(day)[exercise.index]["progress"] as? JsonObject
+        return heldToLast(entry, progress, lifted(liftKey(exercise.exerciseId, exercise.equipment)))
+    }
+
     /**
      * What a day plans, for the week load: per exercise its working-set count and, when the program
      * prescribes one, the target RPE of its first set.
@@ -157,13 +165,13 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
      * program lacks or one that uses no exercise. [withSets] false leaves the sets empty and skips the per-exercise calls,
      * for a caller that only wants the names.
      */
-    fun dayOverview(p: EvaluatedProgram, day: Int, mainLifts: List<String>, unit: WeightUnit, withSets: Boolean = true): DayOverview? {
+    fun dayOverview(p: EvaluatedProgram, day: Int, mainLifts: List<String>, unit: WeightUnit, withSets: Boolean = true, lifted: LastLifted? = null): DayOverview? {
         val views = p.usedViews(day)
         if (views.isEmpty()) return null
         val used = exercisesOf(views)
         val main = mainIndex(used, mainLifts)
         val exercises = used.mapIndexed { i, ex ->
-            val entry = if (withSets) entryFor(p, day, ex) else JsonObject(emptyMap())
+            val entry = if (withSets) entryFor(p, day, ex, lifted) else JsonObject(emptyMap())
             ExerciseOverview(
                 exerciseId = ex.exerciseId,
                 name = exerciseTitle(ex.label, views[i].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content, ex.exerciseId, ex.equipment),
@@ -193,12 +201,12 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
      * [mainLifts], else the first used exercise) and its top set, the heaviest working set, the last one on a tie so
      * an as-many-as-possible set closing the sets is the one shown. Null when the day has no exercise with sets.
      */
-    fun liftHero(p: EvaluatedProgram, day: Int, mainLifts: List<String>, programName: String): LiftHero? {
+    fun liftHero(p: EvaluatedProgram, day: Int, mainLifts: List<String>, programName: String, lifted: LastLifted? = null): LiftHero? {
         val views = p.usedViews(day)
         if (views.isEmpty()) return null
         val used = exercisesOf(views)
         val main = mainIndex(used, mainLifts)
-        val entries = used.map { ex -> entryFor(p, day, ex).getValue("sets").jsonArray.map { it.jsonObject } }
+        val entries = used.map { ex -> entryFor(p, day, ex, lifted).getValue("sets").jsonArray.map { it.jsonObject } }
         val sets = entries[main]
         if (sets.isEmpty()) return null
         val top = sets.withIndex().maxWithOrNull(compareBy<IndexedValue<JsonObject>> { weightOf(it.value) ?: Double.NEGATIVE_INFINITY }.thenBy { it.index })!!.value

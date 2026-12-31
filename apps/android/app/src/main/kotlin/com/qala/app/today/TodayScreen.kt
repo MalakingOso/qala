@@ -60,6 +60,7 @@ import com.qala.app.rememberFromRun
 import com.qala.app.run.RunState
 import com.qala.app.skip.SkipSheetState
 import com.qala.data.model.GymSettings
+import com.qala.data.today.StageId
 import com.qala.design.Card
 import com.qala.design.DayTimelineRow
 import com.qala.design.DayTimelineRowHeight
@@ -91,6 +92,9 @@ import com.qala.design.sheetSurface
 class TodayUiState {
     var previewing by mutableStateOf<String?>(null)
 
+    /** The session a tapped dot wants to see on Plan, which clears it once it is there. Leaving Today does not. */
+    var planFocus by mutableStateOf<StageId?>(null)
+
     /** The skip sheet, composed by the shell over the whole window. */
     val skip = SkipSheetState()
 
@@ -102,6 +106,14 @@ class TodayUiState {
     /** Moves the preview to the stage at [index] (the now stage clears it). */
     fun show(model: TodayModel, index: Int) {
         previewing = previewFor(model.stages, model.nowIndex, index)
+    }
+
+    /** A tap on the dot at [index]: a lift or the run opens on Plan, any other stage is shown here. */
+    fun tap(model: TodayModel, index: Int, onGo: (Destination) -> Unit) {
+        val stage = model.stages[index]
+        if (!stage.opensPlan) return show(model, index)
+        planFocus = StageId.entries.first { it.railId == stage.id }
+        onGo(Destination.Plan)
     }
 }
 
@@ -221,11 +233,11 @@ private fun TodayContent(
     Layer(Slot.Icons) { TodayIcons(onGo) }
 
     Layer(Slot.TimelineV, Modifier.semantics { isTraversalGroup = true; traversalIndex = -2f }) {
-        DayTimelineVertical(model.stages, viewing, active = !rowActive.value, onSelect = { ui.show(model, it) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) })
+        DayTimelineVertical(model.stages, viewing, active = !rowActive.value, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) })
     }
     Layer(Slot.TimelineRow, Modifier.semantics { isTraversalGroup = true; traversalIndex = -2f }) {
         DayTimelineRow(
-            model.stages, viewing, active = rowActive.value, onSelect = { ui.show(model, it) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) },
+            model.stages, viewing, active = rowActive.value, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) },
             dock = { drawer.docked }, ink = { smooth((drawer.q2 - 0.02f) / 0.4f) },
         )
     }
@@ -296,7 +308,7 @@ private fun TodayCompact(model: TodayModel, hero: Hero, viewing: Int, ui: TodayU
             QalaText("Today", Modifier.semantics { heading() }, QalaType.pageTitle.copy(shadow = FilmShadow), Color.White)
             PreviewBar(visible = viewing != model.nowIndex, label = model.stages.getOrNull(viewing)?.label.orEmpty(), onBackToNow = { ui.previewing = null })
             Box(Modifier.padding(top = 8.dp).height(DayTimelineRowHeight)) {
-                DayTimelineRow(model.stages, viewing, active = true, onSelect = { ui.show(model, it) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) }, dock = { 0f }, ink = { 0f }, modifier = Modifier.fillMaxWidth())
+                DayTimelineRow(model.stages, viewing, active = true, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) }, dock = { 0f }, ink = { 0f }, modifier = Modifier.fillMaxWidth())
             }
             QalaText(hero.kicker.uppercase(), Modifier.padding(top = 12.dp), HeroKicker, if (hero.now) EmberOnFilm else OverFilm, maxLines = 1)
             QalaText(hero.title, Modifier.semantics { heading() }, HeroTitle, Color.White, maxLines = 2)

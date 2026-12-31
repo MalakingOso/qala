@@ -115,6 +115,7 @@ fun railStages(plan: TodayPlan, use24h: Boolean): List<RailStage> = plan.stages.
             StageState.SKIPPED -> StageDotState.Skipped
         },
         doneTime = if (s.state == StageState.DONE) s.doneAtMs?.let { formatClock(it, s.doneOffsetMin ?: 0, use24h) } else null,
+        opensPlan = s.id == StageId.LIFT || s.id == StageId.SECOND_LIFT || s.id == StageId.RUN,
     )
 }
 

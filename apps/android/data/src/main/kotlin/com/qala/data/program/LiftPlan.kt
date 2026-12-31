@@ -146,6 +146,50 @@ fun plannedSets(entry: JsonObject, fallbackUnit: WeightUnit = WeightUnit.Lb): Li
         )
     }
 
+/** The largest step the Exciting Lift takes, for a line whose progression is off (a deload). */
+private const val LargestStepLb = 10.0
+
+/**
+ * [entry] with its loads held to what was last lifted, so a weight never jumps (S73). The lifted weight takes the prescribed one's place when
+ * the program asks for more than one step over it (it keeps its old number until a session tops the rep range), and, under double progression,
+ * when the lifter went heavier than asked. [progress] is the exercise's, from the evaluated program; [last] is the last session's working sets.
+ * The warm-up sets scale with the work.
+ */
+fun heldToLast(entry: JsonObject, progress: JsonObject?, last: List<LastSet>?): JsonObject {
+    val sets = entry["sets"]?.jsonArray.orEmpty().map { it.jsonObject }
+    val unit = sets.firstNotNullOfOrNull { it["weight"].obj() }?.let { weightUnitOf(it, WeightUnit.Lb) } ?: return entry
+    val prescribed = sets.mapNotNull { set -> set["weight"].obj()?.let { weightIn(it, unit) } }.maxOrNull() ?: return entry
+    val lifted = last?.maxOfOrNull { converted(it.weight, it.unit, unit) }?.takeIf { it > 0.0 } ?: return entry
+    val step = progress?.get("state").obj()?.get("increment").obj()?.let { weightIn(it, unit) }?.takeIf { it > 0.0 }
+        ?: converted(LargestStepLb, WeightUnit.Lb, unit)
+    val jumps = prescribed > lifted + step + 0.01
+    val wentHeavier = progress?.get("type")?.jsonPrimitive?.content == "dp" && lifted > prescribed + 0.01
+    if (prescribed <= 0.0 || !(jumps || wentHeavier)) return entry
+    fun scaled(list: JsonElement?) = JsonArray(
+        list?.jsonArray.orEmpty().map { element ->
+            val set = element.jsonObject
+            val weight = set["weight"].obj() ?: return@map set
+            val value = weight["value"].double() ?: return@map set
+            JsonObject(set + ("weight" to JsonObject(weight + ("value" to jsonNumber(value * lifted / prescribed)))))
+        },
+    )
+    val held = entry + ("sets" to scaled(entry["sets"]))
+    return JsonObject(if (entry["warmupSets"] == null) held else held + ("warmupSets" to scaled(entry["warmupSets"])))
+}
+
+/**
+ * [entry] with each set's target weight put back to [program]'s, for the finish-day scripts. LS++'s progression moves the program's number by
+ * what was lifted less the entry's target, so a target the app changed (a held load, a stepper) would be counted on top of it.
+ */
+fun withProgramWeights(entry: JsonObject, program: JsonObject): JsonObject {
+    val prescribed = program["sets"]?.jsonArray.orEmpty().map { it.jsonObject }
+    val sets = entry["sets"]?.jsonArray.orEmpty().mapIndexed { i, element ->
+        val weight = (prescribed.getOrNull(i) ?: prescribed.lastOrNull())?.get("weight") ?: return@mapIndexed element
+        JsonObject(element.jsonObject + ("weight" to weight))
+    }
+    return JsonObject(entry + ("sets" to JsonArray(sets)))
+}
+
 /** A JSON number the way the Rust side writes one: a whole value without its fraction, so entries compare equal after a round trip. */
 fun jsonNumber(v: Double): JsonPrimitive = if (v == Math.rint(v) && Math.abs(v) < 1e9) JsonPrimitive(v.toLong()) else JsonPrimitive(v)
 
@@ -199,14 +243,13 @@ fun liftEntryRecord(exerciseId: String, planned: List<PlannedSet>, logged: List<
     )
 
 /** The weight a JSON `{value, unit}` holds, in [unit]. */
-internal fun weightIn(weight: JsonObject, unit: WeightUnit): Double? {
-    val v = weight["value"].double() ?: return null
-    val from = weightUnitOf(weight, unit)
-    return when {
-        from == unit -> v
-        from == WeightUnit.Kg -> v * 2.2046226218
-        else -> v / 2.2046226218
-    }
+internal fun weightIn(weight: JsonObject, unit: WeightUnit): Double? =
+    weight["value"].double()?.let { converted(it, weightUnitOf(weight, unit), unit) }
+
+private fun converted(v: Double, from: WeightUnit, to: WeightUnit): Double = when {
+    from == to -> v
+    from == WeightUnit.Kg -> v * 2.2046226218
+    else -> v / 2.2046226218
 }
 
 /** The 1RM LS++ holds for [exercise] in [exerciseData], in [unit]; null when none is set. */
@@ -217,7 +260,7 @@ fun oneRepMax(exerciseData: JsonObject, exercise: LiftExercise, unit: WeightUnit
 
 /**
  * The day's exercises with their prescribed sets: for each used exercise its history entry from `next_history_entry`,
- * typed. Null when the day uses no exercise. [classOf] gives each exercise's [ExerciseClass] (the caller knows the main
+ * typed, held to [lifted] when it is given ([heldToLast]). Null when the day uses no exercise. [classOf] gives each exercise's [ExerciseClass] (the caller knows the main
  * lifts and the muscle table); the default is [ExerciseClass.Secondary].
  */
 fun ProgramEngine.liftPlan(
@@ -225,12 +268,13 @@ fun ProgramEngine.liftPlan(
     day: Int,
     programName: String,
     unit: WeightUnit,
+    lifted: LastLifted? = null,
     classOf: (exerciseId: String) -> ExerciseClass = { ExerciseClass.Secondary },
 ): LiftPlan? {
     val used = usedExercises(p, day)
     if (used.isEmpty()) return null
     val exercises = used.map { ex ->
-        val entry = entryFor(p, day, ex)
+        val entry = entryFor(p, day, ex, lifted)
         val type = entry["exercise"].obj()
         LiftExercise(
             key = ex.key,

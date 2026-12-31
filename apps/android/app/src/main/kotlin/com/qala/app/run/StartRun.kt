@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.qala.app.LocalAppContainer
+import com.qala.app.LocalPush
+import com.qala.app.Route
 import com.qala.app.today.distanceIn
 import com.qala.app.today.distanceUnit
 import com.qala.app.today.effortText
@@ -68,6 +70,7 @@ internal fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> 
     val container = LocalAppContainer.current
     val c = Qala.colors
     val unit = snapshot.unit
+    val push = LocalPush.current
     // A planned run names the screen only when it is today's: a run started on another day is just a run.
     val next = snapshot.nextRun?.takeIf { it.date == snapshot.date }?.plan
     var freeRun by rememberSaveable { mutableStateOf(false) }
@@ -78,7 +81,8 @@ internal fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> 
         else "${it.label} · ${distanceIn(unit, it.distanceM)} ${distanceUnit(unit)}"
     } ?: "Run"
     var blocked by remember { mutableStateOf(false) }
-    val gps = rememberGpsStatus(indoor)
+    // A first fix somewhere without a map fetches one, ready for the run.
+    val gps = rememberGpsStatus(indoor) { fix -> container.scope.launch { MapSetup.ensure(context.applicationContext, fix.lat, fix.lon) } }
 
     fun begin() {
         // The container's scope, not the screen's: starting the run swaps this screen for Live, and that must not cancel the service start.
@@ -246,6 +250,7 @@ internal fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> 
                     )
                 }
             }
+            LinkButton("Saved runs", onClick = { push(Route.Runs) }, color = Wash.Text)
         }
         Spacer(Modifier.height(StartButton))          // the pinned bar is this tall over the last row
     }
@@ -276,7 +281,7 @@ private class GpsStatus(val text: String, val good: Boolean)
  * the app is in the background or another screen is over this one: a listener left running keeps the phone's location indicator lit.
  */
 @Composable
-private fun rememberGpsStatus(indoor: Boolean): GpsStatus {
+private fun rememberGpsStatus(indoor: Boolean, onFix: (RawFix) -> Unit): GpsStatus {
     val context = LocalContext.current
     var status by remember { mutableStateOf(GpsStatus(if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) "Looking for GPS" else "Allow location to record", false)) }
     LifecycleResumeEffect(indoor) {
@@ -284,6 +289,7 @@ private fun rememberGpsStatus(indoor: Boolean): GpsStatus {
         if (!indoor && granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
             try {
                 source.start { fix ->
+                    if (fix.acc <= 500) onFix(fix)
                     val m = fix.acc.toInt()
                     status = when {
                         fix.acc <= 15 -> GpsStatus("GPS good, within $m m", true)

@@ -49,10 +49,17 @@ import com.qala.design.SheetCard
 
 /** The selected day on a sheet card. Today's eyebrow is ember, and its button is the one ember fill on the screen. */
 @Composable
-internal fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Destination) -> Unit, onExercise: (ExerciseRef) -> Unit) {
+internal fun DayCardView(
+    card: DayCard,
+    onPick: (PlanView) -> Unit,
+    onGo: (Destination) -> Unit,
+    onExercise: (ExerciseRef) -> Unit,
+    modifier: Modifier = Modifier,
+    runModifier: Modifier = Modifier,
+) {
     val c = Qala.colors
     val push = LocalPush.current
-    SheetCard {
+    SheetCard(modifier) {
         GroupLabel(card.eyebrow, color = if (card.hero) c.accent else c.fgMuted)
         if (card.reason != null) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -103,7 +110,7 @@ internal fun DayCardView(card: DayCard, onPick: (PlanView) -> Unit, onGo: (Desti
         card.run?.let { run ->
             Row(
                 // The last exercise row has its own bottom padding, so the rule sits right under it.
-                Modifier
+                runModifier
                     .padding(top = if (card.exercises.isEmpty()) 12.dp else 0.dp)
                     .fillMaxWidth()
                     .rule()

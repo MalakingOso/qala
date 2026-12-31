@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
  * Today's day timeline (DECISIONS S48): the same stages as the day rail, drawn as dots on the film. There are two versions of the
  * one list: a vertical list that is there while the sheet is closed, and a row that takes over as it comes up and then docks
  * into the day card. Each is told by its caller whether it is the one on show ([active]); only that one takes a tap (a tap on a stage
- * shows it) and is in the semantics tree for TalkBack, and the other is not.
+ * shows it or opens it on Plan) and is in the semantics tree for TalkBack, and the other is not.
  */
 
 private val VideoTeal = Color(0xFF2DD4BF)
@@ -56,8 +56,13 @@ fun RailStage.timelineTime(): String? = when {
     else -> null
 }
 
-/** What TalkBack gets for the timeline: the rail's description, the stage being viewed, and the two stepping actions. The stages are buttons of their own. */
-private fun Modifier.timelineAccess(stages: List<RailStage>, viewing: Int, onStep: (Int) -> Unit): Modifier = this
+private val RailStage.tapLabel: String get() = if (opensPlan) "Open $label in Plan" else "Show $label"
+
+/**
+ * What TalkBack gets for the timeline: the rail's description, the stage being viewed, the two stepping actions, and an action for each
+ * stage that opens Plan (the row's dots are not buttons of their own, as the vertical list's are).
+ */
+private fun Modifier.timelineAccess(stages: List<RailStage>, viewing: Int, onSelect: (Int) -> Unit, onStep: (Int) -> Unit): Modifier = this
     .semantics {
         contentDescription = railDescription(stages)
         if (viewing != nowIndex(stages)) stateDescription = "Viewing ${stages.getOrNull(viewing)?.label.orEmpty()}"
@@ -72,11 +77,11 @@ private fun Modifier.timelineAccess(stages: List<RailStage>, viewing: Int, onSte
                 if (next != viewing) onStep(-1)
                 next != viewing
             },
-        )
+        ) + stages.mapIndexedNotNull { i, stage -> if (stage.opensPlan) CustomAccessibilityAction(stage.tapLabel) { onSelect(i); true } else null }
     }
 
-private fun Modifier.timelineAccess(active: Boolean, stages: List<RailStage>, viewing: Int, onStep: (Int) -> Unit): Modifier =
-    if (active) timelineAccess(stages, viewing, onStep) else clearAndSetSemantics { }
+private fun Modifier.timelineAccess(active: Boolean, stages: List<RailStage>, viewing: Int, onSelect: (Int) -> Unit, onStep: (Int) -> Unit): Modifier =
+    if (active) timelineAccess(stages, viewing, onSelect, onStep) else clearAndSetSemantics { }
 
 /** The index the progress line runs to: the last stage that is done or now. */
 private fun progressIndex(stages: List<RailStage>): Int = stages.indexOfLast { it.state == StageDotState.Done || it.state == StageDotState.Now }.coerceAtLeast(0)
@@ -106,7 +111,7 @@ fun DayTimelineVertical(
     val nowAt = nowIndex(stages)
     Column(
         modifier
-            .timelineAccess(active, stages, viewing, onStep)
+            .timelineAccess(active, stages, viewing, onSelect, onStep)
             .drawBehind {
                 val pitch = RowPitch.toPx()
                 val x = 5.dp.toPx()
@@ -123,7 +128,7 @@ fun DayTimelineVertical(
         stages.forEachIndexed { i, stage ->
             Row(
                 Modifier
-                    .clickable(enabled = active, onClickLabel = "Show ${stage.label}", role = Role.Button) { onSelect(i) }
+                    .clickable(enabled = active, onClickLabel = stage.tapLabel, role = Role.Button) { onSelect(i) }
                     .height(RowPitch)
                     .padding(end = 24.dp),
             ) {
@@ -194,7 +199,7 @@ fun DayTimelineRow(
             }
         },
         modifier = modifier
-            .timelineAccess(active, stages, viewing, onStep)
+            .timelineAccess(active, stages, viewing, onSelect, onStep)
             // A tap shows the stage whose dot is nearest, so the whole height of the row is the target, not just the small labels.
             .pointerInput(active, stages, onSelect) {
                 if (active && stages.isNotEmpty()) detectTapGestures { tap ->

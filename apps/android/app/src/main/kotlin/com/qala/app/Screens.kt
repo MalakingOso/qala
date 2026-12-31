@@ -72,12 +72,16 @@ fun Screen(
 ) {
     when (route) {
         Route.Today -> TodayScreen(today, ui, scroll, onGo)
-        Route.Plan -> PlanScreen(snapshot, today, scroll, onGo, onChangePlan = { onPush(Route.PlanPicker) }, onExercise = onExercise)
+        Route.Plan -> PlanScreen(
+            snapshot, today, scroll, onGo, onChangePlan = { onPush(Route.PlanPicker) }, onExercise = onExercise,
+            focus = ui.planFocus, onFocused = { ui.planFocus = null },
+        )
         Route.Body -> BodyScreen(snapshot, scroll, onCheckIn = { onGo(Destination.CheckIn) })
         Route.Progress -> ProgressScreen(snapshot, scroll, onExercise)
         Route.SessionComplete -> SessionCompleteScreen(scroll, onBack, onToday)
         Route.Coach -> CoachTab(snapshot, scroll)
         Route.History -> HistoryScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) }, onLift = { onPush(Route.LiftDetail(it)) })
+        Route.Runs -> HistoryScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) }, runsOnly = true)
         is Route.LiftDetail -> LiftDetailScreen(route.id, scroll, onBack, onExercise)
         is Route.RunDetail -> RunDetailScreen(route.id, scroll, onBack)
         Route.Settings -> SettingsScreen(scroll, today, ui, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) })

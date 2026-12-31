@@ -1,6 +1,9 @@
 package com.qala.app.workout
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -23,10 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -35,15 +40,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.data.model.WeightUnit
+import com.qala.design.LocalTitleFamily
 import com.qala.design.Qala
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
+import com.qala.design.QalaTheme
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.ScalePicker
 import com.qala.design.SecondaryButton
 import com.qala.design.Stepper
+import com.qala.design.Wash
+import com.qala.design.beamerSurface
+
+/** The open set's card, how much smaller it starts before its spring brings it up, and what a done set fades to. */
+private val CreamFill = Color(0xFFF3E2C6)
+private const val PopFrom = 0.06f
+private const val DoneAlpha = 0.55f
 
 /** The RPE strip's cells, in half steps (DESIGN 7.5). */
 private val RpeValues = listOf(7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0)
@@ -62,7 +76,8 @@ private fun rpeMeaning(rpe: Double): String = when (rpe) {
 /**
  * One set of the exercise as a row, the progress of the exercise (DECISIONS U18): a number or a check, the prescription,
  * what was done once it is, and a "Saved" check for a moment after an edit of it was kept. A set a grind dropped is struck out
- * and one it lowered says so. The selected row opens into the logger ([logger]).
+ * and one it lowered says so. The selected row opens into the logger ([logger]) as a cream card that pops up on a spring, inside the list's
+ * own edges (S73). A done row is greyed.
  */
 @Composable
 internal fun SetRow(
@@ -77,7 +92,6 @@ internal fun SetRow(
     trailing: (@Composable () -> Unit)? = null,
     logger: @Composable () -> Unit,
 ) {
-    val c = Qala.colors
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(selected) { if (selected) bring.bringIntoView() }
     // A set still to do shows the load it is at now (lowered after a grind, or changed by the lifter, whose change carries to the sets after it);
@@ -87,68 +101,87 @@ internal fun SetRow(
     val target = weightTimesReps(shownWeight, unit, targetReps)
     val lifted = weightTimesReps(set.weight, null, formatWeight(set.reps))
     val done = if (set.done) lifted + rpeSuffix(set.rpe) else null
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .bringIntoViewRequester(bring)
-            .drawBehind { if (!last) drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) },
-    ) {
-        // The outline of the open row is on the outer row, so what sits at its right (the joint-pain flag) is inside it but is not part of the row's own tap.
-        Row(Modifier.fillMaxWidth().then(if (selected) Modifier.border(QalaTokens.borderWidth, c.fg, RoundedCornerShape(QalaTokens.radiusMd)) else Modifier), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    // The open row keeps the 44 dp touch height; the others are a little shorter so a five-set card fits under the weight, and are as wide as the card.
-                    .heightIn(min = if (selected) 44.dp else 40.dp)
-                    .clickable(enabled = !set.skipped, role = Role.Button, onClickLabel = "Go to set $number", onClick = onClick)
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = "Set $number, " + (if (set.skipped) "dropped after a grind" else if (done != null) "done, $done" else target) + if (set.amrap) ", as many reps as you can" else ""
-                        this.selected = selected
-                    }
-                    // The open row is outlined in ember, as the open node of the rail is filled with it.
-                    .then(if (selected) Modifier.padding(start = 6.dp) else Modifier),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+    // From nothing, so the open set also pops when its exercise comes on screen.
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(selected) { pop.animateTo(if (selected) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow)) }
+    val spent = set.done && !selected
+    val shape = RoundedCornerShape(QalaTokens.radiusLg)
+    // The open set is a cream card under either theme, so what is on it takes the light inks.
+    QalaTheme(dark = Qala.dark && !selected, titleFamily = LocalTitleFamily.current) {
+        val c = Qala.colors
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(bring)
+                .then(
+                    when {
+                        selected -> Modifier
+                            .padding(top = 2.dp, bottom = 6.dp)          // room for the card's shadow
+                            .graphicsLayer { scaleX = 1f - PopFrom * (1f - pop.value); scaleY = scaleX }
+                            .beamerSurface(CreamFill, CreamFill, QalaTokens.radiusLg, Wash.CardShadow)
+                            .padding(horizontal = 6.dp)
+                        spent -> Modifier.padding(vertical = 1.dp).background(c.fg.copy(alpha = 0.07f), shape)
+                        else -> Modifier.drawBehind { if (!last) drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
+                    },
+                ),
+        ) {
+            // The joint-pain flag is beside the row, not part of the row's own tap.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
                     Modifier
-                        .size(24.dp)
-                        .background(if (set.done) c.progressFill else Color.Transparent, CircleShape)
-                        .border(QalaTokens.borderWidth, if (set.done) c.progressFill else if (selected) c.fg else c.borderStrong, CircleShape),
-                    contentAlignment = Alignment.Center,
+                        .weight(1f)
+                        .alpha(if (spent) DoneAlpha else 1f)
+                        // The open row keeps the 44 dp touch height; the others are a little shorter so a five-set card fits under the weight, and are as wide as the card.
+                        .heightIn(min = if (selected) 44.dp else 40.dp)
+                        .clickable(enabled = !set.skipped, role = Role.Button, onClickLabel = "Go to set $number", onClick = onClick)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "Set $number, " + (if (set.skipped) "dropped after a grind" else if (done != null) "done, $done" else target) + if (set.amrap) ", as many reps as you can" else ""
+                            this.selected = selected
+                        }
+                        .then(if (selected) Modifier.padding(start = 2.dp) else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (set.done) QalaIcon(QalaIcons.Check, null, size = 16.dp, tint = Color.White)
-                    else QalaText("$number", style = QalaType.button.copy(fontSize = 12.sp, lineHeight = 14.sp), color = if (selected) c.fg else c.fgSecondary)
-                }
-                Column(Modifier.weight(1f)) {
-                    QalaText(
-                        if (set.skipped) "Set $number · dropped" else "Set $number · " + (done ?: target),
-                        style = QalaType.log.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
-                        color = if ((set.done && !selected) || set.skipped) c.fgMuted else c.fg,
-                        maxLines = 1,
-                    )
-                    // The target is a second line only when what was done differs from it ("205 × 3" is the same as "205 lb × 3").
-                    if (set.done && lifted != weightTimesReps(shownWeight, null, targetReps)) QalaText("target $target", style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = c.fgMuted, maxLines = 1)
-                    if (set.adjusted && !set.done) QalaText("lowered after a grind", style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = c.accent, maxLines = 1)
-                }
-                AnimatedVisibility(visible = saved, enter = fadeIn(), exit = fadeOut()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        QalaIcon(QalaIcons.Check, null, size = 14.dp, tint = c.progress)
-                        QalaText("Saved", style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 16.sp), color = c.progress, maxLines = 1)
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .background(if (set.done) c.progressFill else Color.Transparent, CircleShape)
+                            .border(QalaTokens.borderWidth, if (set.done) c.progressFill else if (selected) c.fg else c.borderStrong, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (set.done) QalaIcon(QalaIcons.Check, null, size = 16.dp, tint = Color.White)
+                        else QalaText("$number", style = QalaType.button.copy(fontSize = 12.sp, lineHeight = 14.sp), color = if (selected) c.fg else c.fgSecondary)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        QalaText(
+                            if (set.skipped) "Set $number · dropped" else "Set $number · " + (done ?: target),
+                            style = QalaType.log.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
+                            color = if ((set.done && !selected) || set.skipped) c.fgMuted else c.fg,
+                            maxLines = 1,
+                        )
+                        // The target is a second line only when what was done differs from it ("205 × 3" is the same as "205 lb × 3").
+                        if (set.done && lifted != weightTimesReps(shownWeight, null, targetReps)) QalaText("target $target", style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = c.fgMuted, maxLines = 1)
+                        if (set.adjusted && !set.done) QalaText("lowered after a grind", style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = c.accent, maxLines = 1)
+                    }
+                    AnimatedVisibility(visible = saved, enter = fadeIn(), exit = fadeOut()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            QalaIcon(QalaIcons.Check, null, size = 14.dp, tint = c.progress)
+                            QalaText("Saved", style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 16.sp), color = c.progress, maxLines = 1)
+                        }
+                    }
+                    if (set.amrap) {
+                        QalaText("AMRAP", Modifier.border(QalaTokens.borderWidth, c.accent, RoundedCornerShape(QalaTokens.radius)).padding(horizontal = 6.dp, vertical = 2.dp), QalaType.groupLabel.copy(fontSize = 10.sp), c.accent, maxLines = 1)
                     }
                 }
-                if (set.amrap) {
-                    QalaText("AMRAP", Modifier.border(QalaTokens.borderWidth, c.accent, RoundedCornerShape(QalaTokens.radius)).padding(horizontal = 6.dp, vertical = 2.dp), QalaType.groupLabel.copy(fontSize = 10.sp), c.accent, maxLines = 1)
+                if (selected) trailing?.invoke()
+            }
+            if (onRest != null) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.End) {
+                    SecondaryButton("Rest", onRest, Modifier.semantics { contentDescription = "Start rest after set $number" }, small = true, icon = QalaIcons.Hourglass)
                 }
             }
-            if (selected) trailing?.invoke()
+            if (selected) Column(Modifier.padding(top = 6.dp, bottom = 6.dp)) { logger() }
         }
-        if (onRest != null) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.End) {
-                SecondaryButton("Rest", onRest, Modifier.semantics { contentDescription = "Start rest after set $number" }, small = true, icon = QalaIcons.Hourglass)
-            }
-        }
-        if (selected) Column(Modifier.padding(top = 6.dp, bottom = 10.dp)) { logger() }
     }
 }
 

@@ -121,6 +121,33 @@ class BuiltinsTest {
     }
 
     @Test
+    fun aLoadNeverJumpsPastWhatWasLifted() {
+        val plan = Builtins.ExcitingLift
+        val data = StartingWeights.merge(plan, JsonObject(emptyMap()), mapOf("squat_barbell" to 285.0), WeightUnit.Lb)!!
+        val p = engine.evaluate(plan.text, plan.programName, WeightUnit.Lb, data)
+        val day = (1..p.dayCount).first { d -> engine.usedExercises(p, d).any { it.exerciseId == "squat" } }
+        fun squat(of: EvaluatedProgram, lifted: Double, on: Int = day) =
+            engine.liftPlan(of, on, plan.programName, WeightUnit.Lb, { listOf(LastSet(lifted, WeightUnit.Lb, 8.0)) })!!.exercises.first { it.exerciseId == "squat" }
+        fun load(of: EvaluatedProgram, lifted: Double, on: Int = day) = squat(of, lifted, on).sets.map { it.weight }.distinct().single()
+
+        assertEquals(230.0, load(p, 230.0)!!, 0.01)
+        // An earned step stays, and a heavier lift than asked is taken up.
+        assertEquals(285.0, load(p, 275.0)!!, 0.01)
+        assertEquals(295.0, load(p, 295.0)!!, 0.01)
+        // A deload states no progression and still does not jump.
+        assertEquals(230.0, load(p, 230.0, on = day + 60)!!, 0.01)
+
+        // Every set of 230 at the top of the range: the next session asks 240.
+        val held = squat(p, 230.0).entry
+        val own = engine.entryFor(p, day, engine.usedExercises(p, day).first { it.exerciseId == "squat" })
+        val done = withProgramWeights(completeEntry(held, held.getValue("sets").jsonArray.map { LoggedSet(230.0, 8.0) }), own)
+        val fd = QalaCore.finishDay(p.program, day, listOf(done), p.settings)
+        assertEquals(emptyList<String>(), fd.errors)
+        val next = engine.evaluate(fd.plannerText, plan.programName, WeightUnit.Lb, JsonObject(data + fd.exerciseData))
+        assertEquals(240.0, load(next, 230.0)!!, 0.01)
+    }
+
+    @Test
     fun theFourDayPlanHandsItsWeightsToTheSixDayOne() {
         val old = engine.evaluate(
             "# Week 1\n## Upper A\nBent Over Row, Barbell / 4x9 / 135lb / 90s / progress: dp(5lb, 8, 10)\n## Lower A\nLeg Press / 3x10 / 270lb / 60s\n",

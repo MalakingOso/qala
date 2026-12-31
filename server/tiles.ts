@@ -3,7 +3,8 @@
 // pre-caches (a service worker cannot cache 206 responses). Full Range
 // support, since MapLibre and the PMTiles client fetch by byte range.
 
-import { stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { type CommandRunner, runCommand } from "./exec.ts";
 
 const PMTILES_TYPE = "application/octet-stream";
 const MVT_TYPE = "application/vnd.mapbox-vector-tile";
@@ -121,12 +122,92 @@ export async function serveTileFile(
   return new Response(body, { status: 206, headers });
 }
 
+// ---- regions cut on demand ----
+
+/** A region is centred on a 0.05 degree grid point and reaches about 13 km each way, so a run from anywhere in the cell is on it. */
+const GRID = 0.05;
+const HALF_LAT = 0.12;
+const HALF_LON = 0.16;
+const BUILDS = "https://build.protomaps.com";
+/** Under the phone's read timeout, so it hears the failure instead of giving up first. */
+const EXTRACT_MS = 170_000;
+
+/** The archive name and `min_lon,min_lat,max_lon,max_lat` of the region holding a point. */
+export function regionCell(lat: number, lon: number): { name: string; bbox: string } {
+  const snap = (v: number) => Math.round(v / GRID) * GRID;
+  const [y, x] = [snap(lat), snap(lon)];
+  const bbox = [x - HALF_LON, y - HALF_LAT, x + HALF_LON, y + HALF_LAT]
+    .map((v) => v.toFixed(2)).join(",");
+  return { name: `region_${y.toFixed(2)}_${x.toFixed(2)}.pmtiles`, bbox };
+}
+
+/** The newest daily planet build, looking back a week: today's may not be up yet. */
+async function newestBuild(): Promise<string | null> {
+  for (let back = 0; back < 8; back++) {
+    const day = new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+    const url = `${BUILDS}/${day}.pmtiles`;
+    const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (res?.ok) return url;
+  }
+  return null;
+}
+
+/** `GET /tiles/region?lat=&lon=`: the region around a point, extracted the first time it is asked for and kept. */
+export function createRegionHandler(
+  tilesDir: string,
+  run: CommandRunner = runCommand,
+  build: () => Promise<string | null> = newestBuild,
+): (req: Request) => Promise<Response> {
+  const cutting = new Map<string, Promise<boolean>>();
+
+  async function cut(path: string, bbox: string): Promise<boolean> {
+    const source = await build();
+    if (source === null) return false;
+    await mkdir(tilesDir, { recursive: true });
+    const part = `${path}.part`;
+    const done = await run({
+      cmd: `${process.env.HOME}/go/bin/go-pmtiles`,
+      args: ["extract", source, part, `--bbox=${bbox}`, "--maxzoom=15"],
+      timeoutMs: EXTRACT_MS,
+    });
+    if (done.code !== 0) {
+      console.error("tile extract failed:", done.stderr);
+      await rm(part, { force: true });
+      return false;
+    }
+    await rename(part, path);
+    return true;
+  }
+
+  return async function handleRegion(req: Request): Promise<Response> {
+    const query = new URL(req.url).searchParams;
+    const lat = Number(query.get("lat") || NaN);
+    const lon = Number(query.get("lon") || NaN);
+    if (!(Math.abs(lat) <= 85 && Math.abs(lon) <= 180)) {
+      return Response.json({ error: "lat and lon are required" }, { status: 400 });
+    }
+    const { name, bbox } = regionCell(lat, lon);
+    const path = `${tilesDir.replace(/\/+$/, "")}/${name}`;
+    if (!(await Bun.file(path).exists())) {
+      let job = cutting.get(name);
+      if (!job) {
+        job = cut(path, bbox).finally(() => cutting.delete(name));
+        cutting.set(name, job);
+      }
+      if (!(await job)) return Response.json({ error: "could not cut that region" }, { status: 502 });
+    }
+    return await serveTileFile(req, path);
+  };
+}
+
 /** Route `/tiles/*` requests to the tile directory. */
 export function createTilesHandler(
   tilesDir: string,
 ): (req: Request) => Promise<Response> {
+  const handleRegion = createRegionHandler(tilesDir);
   return async function handleTiles(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname === "/tiles/region") return await handleRegion(req);
     const filePath = resolveTilePath(tilesDir, url.pathname);
     if (filePath === null) {
       return Response.json({ error: "bad tile request" }, { status: 400 });

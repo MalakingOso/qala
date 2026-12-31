@@ -47,6 +47,7 @@ import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.LiftHero
 import com.qala.data.program.ProgramEngine
 import com.qala.data.program.VacationProgram
+import com.qala.data.program.heldBy
 import com.qala.data.program.roundedTo
 import com.qala.data.today.DayKind
 import com.qala.data.today.DayRecords
@@ -160,7 +161,8 @@ data class EngineSnapshot(
 class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
     private fun heroOf(evaluated: EvaluatedProgram?, input: EngineInput, day: Int?): LiftHero? {
         if (evaluated == null || input.program == null || day == null) return null
-        return programs.liftHero(evaluated, day, input.settings.mainLifts, input.program.name)?.roundedTo(input.gym.plates)
+        val lifted = heldBy(input.program.id, input.liftSessions)
+        return programs.liftHero(evaluated, day, input.settings.mainLifts, input.program.name, lifted)?.roundedTo(input.gym.plates)
     }
 
     fun compute(input: EngineInput, nowMs: Long, zone: ZoneId): EngineSnapshot {

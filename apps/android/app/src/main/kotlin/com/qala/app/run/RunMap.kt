@@ -4,16 +4,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.qala.app.LocalAppContainer
 import com.qala.app.LocalPush
 import com.qala.app.Route
 import com.qala.app.charts.ChartCard
@@ -24,9 +26,8 @@ import com.qala.data.core.RunPoint
 import com.qala.data.core.RunSplit
 import com.qala.data.model.WeightUnit
 import com.qala.design.LinkButton
-import com.qala.design.QalaText
-import com.qala.design.QalaType
 import com.qala.design.Wash
+import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraFit
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expressions.dsl.Feature
@@ -65,13 +66,19 @@ fun RunMap(
 ) {
     val context = LocalContext.current
     val geometry = remember(points, splits) { routeGeometry(points, splits) }
-    val archive = remember { MapSetup.regionFile(context) }
-    val inRegion = remember(geometry) { geometry != null && regionCovers(MapSetup.REGION_BBOX, geometry.bounds) }
-    val styled = archive.exists() && inRegion
-    val style = remember(styled) {
-        if (styled) MapSetup.baseStyle(context, archive)
-        else BaseStyle.Empty
+    val container = LocalAppContainer.current
+    // The region holding the middle of the route, else any that touches it.
+    val archive = remember(geometry, MapSetup.version) {
+        geometry?.let { g ->
+            MapSetup.covering(context, g.center.latitude, g.center.longitude)
+                ?: MapSetup.regions(context).firstOrNull { regionCovers(it.bbox, g.bounds) }
+        }?.file
     }
+    LaunchedEffect(geometry) {
+        geometry?.center?.let { container.scope.launch { MapSetup.ensure(context.applicationContext, it.latitude, it.longitude) } }
+    }
+    val styled = archive != null
+    val style = remember(archive) { if (archive != null) MapSetup.baseStyle(context, archive) else BaseStyle.Empty }
     val initial = remember(geometry) {
         CameraPosition(center = geometry?.center ?: Position(latitude = 42.2808, longitude = -83.7430), zoom = 12.0)
     }
@@ -137,7 +144,7 @@ fun RunMap(
             surface = ChartSurface.Wash,
         ) {
             if (hasRoute) {
-                Box(Modifier.fillMaxWidth().height(MapHeight)) {
+                Box(Modifier.fillMaxWidth().height(MapHeight).clip(RoundedCornerShape(MapCorner))) {
                     MaplibreMap(
                         modifier = Modifier.matchParentSize(),
                         state = state,
@@ -150,17 +157,10 @@ fun RunMap(
                 }
             }
         }
-        QalaText(
-            "© OpenStreetMap contributors · Protomaps",
-            Modifier.padding(top = 6.dp),
-            QalaType.hint,
-            Wash.Text2,          // on the wash, where the sheet's inks are dark on dark
-        )
         if (!styled) {
             val push = LocalPush.current
             LinkButton(
-                if (!archive.exists()) "Map not downloaded. Get it in Settings, Running."
-                else "Outside the downloaded map. See Settings, Running.",
+                MapSetup.downloading?.let { "Downloading the map… $it%" } ?: "No map for here. Get it in Settings, Running.",
                 onClick = { push(Route.SettingsPage(SettingsSection.Running.name)) },
                 color = Wash.Text,
             )
@@ -170,6 +170,8 @@ fun RunMap(
 
 /** The map's fixed height in a summary: the route reads at a glance, the figures stay above it. */
 val MapHeight: Dp = 240.dp
+
+private val MapCorner = 24.dp
 
 /** The plain ground behind a route with no region: what the light style paints while loading. */
 private val PlainGround = Color(0xFFCCCCCC)

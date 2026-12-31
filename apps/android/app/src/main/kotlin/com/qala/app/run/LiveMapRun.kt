@@ -58,6 +58,7 @@ import com.qala.design.QalaText
 import com.qala.design.Wash
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -130,12 +131,16 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
     var at by remember { mutableStateOf<Position?>(last?.let(::positionOf)) }
     var street by remember { mutableStateOf<String?>(null) }
     val heading = remember(track) { headingOf(track) }
-    val archive = remember { MapSetup.regionFile(context) }
-    val inRegion = last == null || regionCovers(MapSetup.REGION_BBOX, doubleArrayOf(last.lon, last.lat, last.lon, last.lat))
-    // Looked for again with each fix, so a download that ends during the run is picked up.
-    val downloaded = remember(track) { archive.exists() }
-    val styled = downloaded && inRegion
-    val style = remember(styled) { if (styled) MapSetup.baseStyle(context, archive) else BaseStyle.Empty }
+    // Looked for again with each fix, so a download that ends during the run is picked up. The one in use is kept while it still holds
+    // the runner, so two that overlap don't swap back and forth.
+    val kept = remember { arrayOfNulls<MapRegion>(1) }
+    val region = remember(track, MapSetup.version) {
+        last?.let { fix -> kept[0]?.takeIf { it.file.exists() && it.holds(fix.lat, fix.lon, 0.005) } ?: MapSetup.covering(context, fix.lat, fix.lon) }.also { kept[0] = it }
+    }
+    LaunchedEffect(last) { last?.let { container.scope.launch { MapSetup.ensure(context.applicationContext, it.lat, it.lon) } } }
+    val archive = region?.file
+    val styled = archive != null
+    val style = remember(archive) { if (archive != null) MapSetup.baseStyle(context, archive) else BaseStyle.Empty }
 
     val map = rememberMapState(baseStyle = style, initialCameraPosition = CameraPosition(center = at ?: Downtown, zoom = zoomFor(last?.acc), pitch = Pitch)) {
         if (!styled) BackgroundLayer(id = "plain", color = const(Ground))
@@ -222,16 +227,17 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
         }
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { cardHeight = with(density) { it.height.toDp() } }.navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+            val percent = MapSetup.downloading
+            val missing = last != null && !styled && percent == null
             val note = when {
-                !downloaded -> "Map not downloaded. Get it in Settings, Running."
-                !inRegion -> "Outside the downloaded map. See Settings, Running."
                 at == null -> "Waiting for GPS"
-                else -> null
+                styled -> null
+                percent != null -> "Downloading the map… $percent%"
+                else -> "No map for here. Get it in Settings, Running."
             }
             val push = LocalPush.current
-            val toSettings = if (!downloaded || !inRegion) Modifier.clickable(role = Role.Button, onClickLabel = "Open Running settings") { push(Route.SettingsPage(SettingsSection.Running.name)) } else Modifier
+            val toSettings = if (missing) Modifier.clickable(role = Role.Button, onClickLabel = "Open Running settings") { push(Route.SettingsPage(SettingsSection.Running.name)) } else Modifier
             note?.let { QalaText(it, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).then(toSettings).card(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 4.dp), body(12, FontWeight.Bold), Ink) }
-            QalaText("© OpenStreetMap · Protomaps", Modifier.padding(start = 8.dp, bottom = 3.dp), body(9, FontWeight.Normal), Muted)
             BottomCard(state, unit)
         }
     }

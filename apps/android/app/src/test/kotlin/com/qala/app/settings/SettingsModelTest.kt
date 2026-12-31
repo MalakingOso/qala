@@ -96,7 +96,7 @@ class SettingsModelTest {
             SettingsHub.first { it.first == SettingsCategory.Gym }.second,
         )
         assertEquals(
-            listOf(SettingsSection.Running, SettingsSection.Appearance),
+            listOf(SettingsSection.Running, SettingsSection.Appearance, SettingsSection.About),
             SettingsHub.first { it.first == SettingsCategory.RunningApp }.second,
         )
     }
