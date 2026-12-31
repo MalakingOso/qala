@@ -59,7 +59,7 @@ val RunnerSkin.swatch: Color
 enum class Gait(val id: String, val periodNs: Long) {
     Stand("stand", 3_200_000_000),
     Walk("walk", 1_100_000_000),
-    Run("run", 700_000_000),
+    Run("run", 666_666_667),
 }
 
 /**

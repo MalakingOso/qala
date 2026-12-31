@@ -1,24 +1,29 @@
 """The runner on the run map, rendered in Blender.
 
     blender -b -P assets/3d/build_runner.py -- --out /tmp/qala-runner [--outfits ember,dune] \
-        [--gaits run,walk,stand] [--frames 0,3] [--view body|shoe|hat] [--tones deep:4E2E1E,...]
+        [--gaits run,walk,stand] [--frames 0,3] [--view body|shoe|hat|hand] [--tones deep:4E2E1E,...]
 
-Every frame is built from joint angles (no rig) and rendered as two transparent
-layers that add up to the finished picture: `base` with the skin cut out, and
-`skin` alone in neutral grey. `pack_runner.py` turns those into sprite sheets and
-fits one tint per skin tone, so a new tone costs no renders. `--tones` renders
-true-colour frames for that fit. Outfits and shoes are original, with no logos.
+The body is `runner_body.npz` (build_body.py: MakeHuman's CC0 mesh, weighted to bones). The run is
+`runner_motion.json` (capture_run.py: one stride fitted to video of real runners). Clothes are cut from the
+body's own surface, so they carry its weights and move with it. Each frame renders as two transparent layers
+that add up to the finished picture: `base` with the skin cut out, and `skin` alone in neutral grey.
+`pack_runner.py` turns those into sprite sheets and fits one tint per skin tone, so a new tone costs no
+renders. `--tones` renders true-colour frames for that fit. Outfits and shoes are original, with no logos.
 """
 
 import functools
+import json
 import math
+import os
 import sys
 
 import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index("--") + 1:]
 
 
@@ -33,7 +38,7 @@ FRAMES = opt("frames", "")
 VIEW = opt("view", "body")
 TONES = [t.split(":") for t in opt("tones", "").split(",") if t]
 NEUTRAL = "9A9A9A"
-N = {"run": 42, "walk": 66, "stand": 48}  # 60 a second while moving
+N = {"run": 40, "walk": 66, "stand": 48}  # 60 a second while moving
 
 
 # --------------------------------------------------------------- materials
@@ -109,7 +114,18 @@ def cloth(h, rough=0.78, sheen=0.25):
 
 
 def skin():
-    return mat(NEUTRAL, 0.55)
+    if "skin" not in MATS:
+        m = MATS["skin"] = mat(NEUTRAL, 0.50).copy()
+        nt = m.node_tree
+        at, ramp, mix = (nt.nodes.new(t) for t in ("ShaderNodeAttribute", "ShaderNodeMapRange", "ShaderNodeVectorMath"))
+        at.attribute_name = "relief"  # hollows a little darker, so muscle still reads at map size
+        for name, v in (("From Min", -3.0), ("From Max", 3.0), ("To Min", .55), ("To Max", 1.25)):
+            ramp.inputs[name].default_value = v
+        mix.operation, mix.inputs[0].default_value = "MULTIPLY", lin(NEUTRAL)[:3]
+        nt.links.new(at.outputs["Fac"], ramp.inputs["Value"])
+        nt.links.new(ramp.outputs["Result"], mix.inputs[1])
+        nt.links.new(mix.outputs["Vector"], next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"])
+    return MATS["skin"]
 
 
 # --------------------------------------------------------------- mesh helpers
@@ -180,35 +196,6 @@ def ball(c, r, m, scale=(1, 1, 1), rot=None):
     return link(bm, m)
 
 
-def fuse(objs, voxel=0.006, smooth=6, paint=None, **finish):
-    """Melt overlapping parts into one seamless form; `paint(points)` returns (rules, other colour)."""
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objs[0]
-    if len(objs) > 1:
-        bpy.ops.object.join()
-    o = bpy.context.view_layer.objects.active
-    first = o.data.materials[0]
-    r = o.modifiers.new("r", "REMESH")
-    r.mode, r.voxel_size = "VOXEL", voxel
-    s = o.modifiers.new("s", "SMOOTH")
-    s.factor, s.iterations = 0.6, smooth
-    me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    old = o.data
-    o.modifiers.clear()
-    o.data = me
-    bpy.data.meshes.remove(old)
-    me.materials.clear()
-    me.materials.append(first)
-    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
-    if paint:
-        points = np.empty(len(me.vertices) * 3, np.float32)
-        me.vertices.foreach_get("co", points)
-        paint_on(o, *paint(points.reshape(-1, 3)), **finish)
-    return o
-
-
 def catmull(p0, p1, p2, p3, t):
     return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3)
 
@@ -230,526 +217,743 @@ def key(ks, ph):
         2 / n * sum(k * math.cos(2 * math.pi * h * (i / n - ph)) for i, k in enumerate(ks)) for h in (1, 2, 3))
 
 
-G = {
-    "run": dict(thigh=[32, 16, -6, -24, -14, 24, 62, 54], knee=[22, 42, 32, 22, 72, 122, 100, 42],
-                foot=[12, 0, 0, -28, -62, -52, -12, 14], arm=[-48, -30, 0, 30, 46, 30, 0, -30],
-                elbow=[78, 86, 95, 104, 106, 100, 92, 82], lean=11),
-    "walk": dict(thigh=[29, 21, 8, -6, -14, -2, 22, 31], knee=[4, 17, 8, 4, 14, 44, 64, 28],
-                 foot=[18, 0, 0, 0, -18, -38, -12, 9], arm=[-22, -16, 0, 16, 26, 16, 0, -16],
-                 elbow=[18, 20, 24, 32, 38, 32, 24, 20], lean=4),
-}
-L_TH, L_SH, ANK, SHOE = 0.45, 0.43, 0.095, 1.14
+# Angles in degrees over one stride, from the right foot landing. The left side is the same half a stride later.
+# th, sh, ft: thigh, shin and foot, 0 hanging down and 90 pointing forward; ua, fa: upper arm and forearm, the same;
+# uaf, faf: how far each leans out to the side; pyaw, pobl and tyaw, tobl: turn and tilt of hips and chest.
+RUN = json.load(open(os.path.join(HERE, "runner_motion.json")))
+WALK = dict(th=[29, 21, 8, -6, -14, -2, 22, 31], sh=[25, 4, 0, -10, -28, -46, -42, 3], ft=[108, 90, 90, 88, 68, 50, 78, 101],
+            ua=[-22, -16, 0, 14, 21, 14, 0, -16], uaf=[9] * 8, fa=[-4, 4, 24, 44, 54, 42, 24, 6], faf=[2, 1, -4, -10, -14, -10, -4, 1],
+            pyaw=[4, 3, 0, -3, -4, -3, 0, 3], pobl=[-1, -4, -2, 0, 1, 4, 2, 0], tyaw=[-6, -4, 0, 4, 6, 4, 0, -4],
+            tobl=[0] * 8, lean=[4] * 8, sway=[0, -1, -1.5, -1, 0, 1, 1.5, 1])
+STAND = dict(th=(4, -3), sh=(0, -6), ft=(90, 90), ua=(-2, 1), uaf=(9, 9), fa=(17, 21), faf=(-1, -1),
+             pyaw=(0,), pobl=(1.5,), tyaw=(0,), tobl=(-1,), lean=(2,), sway=(0,))
+BOUNCE = {"run": (.032, .19), "walk": (.016, .04)}  # how far the hips rise and fall, and when they are lowest
+PLANTED = {"run": (.08, .30), "walk": (.06, .48)}  # when the right foot is flat or rolling on the ground
+
+
+def ch(gait, c, ph, side=-1):
+    if gait == "stand":
+        return STAND[c][-1 if side > 0 else 0]
+    ph += .5 if side > 0 else 0
+    if gait == "walk":
+        return key(WALK[c], ph)
+    m, *hs = RUN[c]
+    return m + sum(a * math.cos(2 * math.pi * k * ph) + b * math.sin(2 * math.pi * k * ph) for k, (a, b) in enumerate(hs, 1))
+
+
+def D(a, f=0, side=1):
+    """A unit vector `a` degrees forward of straight down, leaning `f` degrees out to its own side."""
+    a, f = math.radians(a), math.radians(f)
+    return np.array((math.sin(a) * math.cos(f), side * math.sin(f), -math.cos(a) * math.cos(f)))
+
+
+# --------------------------------------------------------------- the body
+SKIN = np.load(os.path.join(HERE, "runner_body.npz"))
+BONES, UP_FROM = [str(b) for b in SKIN["bones"]], SKIN["parent"]
+B = {b: i for i, b in enumerate(BONES)}
+J0 = {b: SKIN["head"][i] for b, i in B.items()}  # where each bone starts, at rest
+TAIL = {b: SKIN["tail"][i] for b, i in B.items()}
+V0, W0 = SKIN["v"].astype(float), np.zeros((len(SKIN["v"]), len(BONES)))
+np.put_along_axis(W0, SKIN["wi"].astype(int), SKIN["w"] / 65535, 1)
+S = {-1: ".R", 1: ".L"}
+HIP, KNEE, ANKLE, SHO, ELB, WRI = ({s: J0[b + S[s]] for s in S} for b in (
+    "upperleg01", "lowerleg01", "foot", "upperarm01", "lowerarm01", "wrist"))
+HIPS = (HIP[1] + HIP[-1]) / 2
+L_TH, L_SH = np.linalg.norm(KNEE[1] - HIP[1]), np.linalg.norm(ANKLE[1] - KNEE[1])
+ANK, SHOE = 0.095, 1.05
 SOLE_LINE = ((-0.082, -0.090), (-0.05, -0.095), (0.06, -0.095), (0.12, -0.095), (0.17, -0.086), (0.20, -0.070))
+LEFT = np.array((0, 1.0, 0))
+unit = lambda v: v / np.linalg.norm(v)
 
 
-def D(a, l):
-    a = math.radians(a)
-    return Vector((math.sin(a) * l, 0, -math.cos(a) * l))
+def axes(d, side_axis):
+    """A rotation whose columns are the hinge, the bone and what is square to both."""
+    d = unit(d)
+    h = unit(side_axis - d * (side_axis @ d))
+    return np.stack((h, d, np.cross(h, d)), 1)
 
 
-def foot_matrix(ank, pitch, yaw):
+def spin(axis, deg):
+    return np.array(Matrix.Rotation(math.radians(deg), 3, Vector(axis)))
+
+
+def part_way(a, b, t):
+    return np.array(Matrix(a).to_quaternion().slerp(Matrix(b).to_quaternion(), t).to_matrix())
+
+
+def shortest(a, b):
+    return np.array(Vector(a).rotation_difference(Vector(b)).to_matrix())
+
+
+def foot_matrix(ank, pitch, yaw=0):
     return (Matrix.Translation(ank) @ Matrix.Rotation(-math.radians(pitch), 4, "Y") @ Matrix.Rotation(yaw, 4, "Z")
             @ Matrix.Translation((0, 0, -ANK)) @ Matrix.Scale(SHOE, 4) @ Matrix.Translation((0, 0, ANK)))
 
 
-def smooth_loop(values, harmonics):
-    """The low-frequency part of one cycle of samples, as a function of phase."""
-    spectrum = np.fft.rfft(values) / len(values)
-    terms = [(h, spectrum[h] * (1 if h == 0 else 2)) for h in harmonics]
-    return lambda ph: float(sum((c * np.exp(2j * math.pi * h * ph)).real for h, c in terms))
+def toe_bend(x, z, bend):
+    """Curl a shoe up at the ball of the foot. Works on arrays."""
+    t = np.clip((np.asarray(x) - .085) / .045, 0, 1)
+    a = np.radians(bend) * t * t * (3 - 2 * t)
+    dx, dz = x - .10, z + .080
+    return np.where(t > 0, .10 + dx * np.cos(a) - dz * np.sin(a), x), np.where(t > 0, -.080 + dx * np.sin(a) + dz * np.cos(a), z)
 
 
 def sole_depth(pitch):
-    """How far the sole reaches below the ankle with the foot at this pitch."""
-    z = np.array([-(foot_matrix(Vector((0, 0, 0)), pitch, 0) @ Vector((x, 0, z))).z for x, z in SOLE_LINE])
-    return float(z.max() + 0.004 * math.log(np.exp((z - z.max()) / 0.004).sum()))
+    """How far the sole reaches below the ankle with the foot at this pitch and the toes giving way."""
+    x, z = toe_bend(*np.array(SOLE_LINE).T, min(32, max(0, -pitch)))
+    depth = np.array([-(foot_matrix((0, 0, 0), pitch) @ Vector((a, 0, b))).z for a, b in zip(x, z)])
+    return float(depth.max() + 0.004 * math.log(np.exp((depth - depth.max()) / 0.004).sum()))
+
+
+def hips_turn(gait, ph):
+    y, o, lean = (ch(gait, c, ph) for c in ("pyaw", "pobl", "lean"))
+    return spin((0, 0, 1), y) @ spin((1, 0, 0), o) @ spin((0, 1, 0), lean * .4)
+
+
+def leg_reach(gait, ph, side):
+    """Where the video puts the ankle, seen from between the hips."""
+    return (hips_turn(gait, ph) @ (HIP[side] - HIPS) + D(ch(gait, "th", ph, side)) * L_TH + D(ch(gait, "sh", ph, side)) * L_SH)
 
 
 @functools.cache
-def curves(gait):
-    """Hip height, and one foot's place and pitch, over a cycle."""
-    g, n = G[gait], 120
-    hip_z, foot_x, foot_z, pitch = [], [], [], []
-    for i in range(n):
-        feet = []
-        for ph in (i / n, i / n + .5):
-            th, kn, ft = (key(g[k], ph) for k in ("thigh", "knee", "foot"))
-            a = D(th, L_TH) + D(th - kn, L_SH)
-            feet.append((a.x, a.z, ft))
-        z = max(sole_depth(f) - az for _, az, f in feet)
-        if gait == "run":
-            z += 0.075 * max(0, math.sin(4 * math.pi * (i / n - .27)))
-        hip_z.append(z)
-        foot_x.append(feet[0][0])
-        foot_z.append(feet[0][1] + z)
-        pitch.append(feet[0][2])
-    bounce = smooth_loop(hip_z, (0, 2))  # one clean rise and fall each step
-    return bounce, smooth_loop(foot_x, range(6)), smooth_loop(foot_z, range(7)), smooth_loop(pitch, range(5))
+def hip_height(gait):
+    """The middle of the hips' rise and fall, set so the planted foot meets the ground."""
+    rise, low = BOUNCE[gait]
+    return float(np.mean([sole_depth(ch(gait, "ft", p) - 90) - leg_reach(gait, p, -1)[2] + rise * math.cos(4 * math.pi * (p - low))
+                          for p in np.arange(*PLANTED[gait], .01)]))
 
 
-def knee_for(hip, ankle):
-    """Two-bone reach: the knee bends forward, and the leg never snaps straight."""
-    v = ankle - hip
-    d, most = v.length, (L_TH + L_SH) * .997
-    if d > .83:
-        d = .83 + (most - .83) * math.tanh((d - .83) / (most - .83))
-    ankle = hip + v.normalized() * d
-    bend = math.degrees(math.acos((L_TH ** 2 + d * d - L_SH ** 2) / (2 * L_TH * d)))
-    return hip + D(math.degrees(math.atan2(v.x, -v.z)) + bend, L_TH), ankle
+# How far each joint of the index to little finger has turned, and which way the thumb's bones point (fingers, thumb side, palm).
+HAND = {"fist": (((50, 122, 160), (58, 132, 170), (63, 138, 175), (66, 140, 176)), ((.72, .42, .55), (.80, .02, .60), (.74, -.30, .60))),
+        "loose": (((18, 40, 54), (22, 48, 66), (27, 56, 76), (33, 62, 84)), ((.80, .42, .42), (.90, .16, .40), (.92, .02, .38)))}
 
 
 def pose(gait, ph):
-    legs = []
+    """Every bone's move from rest as a 4x4, then each foot as (ankle, pitch, toe bend)."""
+    R, feet = {}, {}
+    low = BOUNCE.get(gait, (0, 0))[1]
+    hips = hips_turn(gait, ph)
     if gait == "stand":
-        for side in (-1, 1):
-            hip = Vector((0, side * 0.103, 0))
-            th, kn = (4, 5) if side < 0 else (-4, 2)
-            knee = hip + D(th, L_TH) + Vector((0, side * 0.022, 0))
-            ank = knee + D(th - kn, L_SH) + Vector((0, side * 0.02, 0))
-            legs.append((side, hip, knee, ank, 0, side * 0.14))
-        return legs, -min((foot_matrix(a, f, y) @ Vector((x, 0, z))).z for _, _, _, a, f, y in legs for x, z in SOLE_LINE)
-    bounce, fx, fz, fp = curves(gait)
-    z = bounce(ph) - (.024 if gait == "run" else .016)  # soft knees, so the leg can reach
-    for side, off in ((-1, 0.0), (1, 0.5)):
-        hip = Vector((0, side * 0.103, 0))
-        pitch = fp(ph + off)
-        floor = sole_depth(pitch)
-        lift = fz(ph + off) - floor - .014  # the smoothed stance ripple, pressed flat onto the ground
-        lift = lift if lift > .05 else .005 * math.log1p(math.exp(lift / .005))
-        knee, ank = knee_for(hip, Vector((fx(ph + off), side * 0.103, floor + lift - z)))
-        legs.append((side, hip, knee, ank, pitch, 0))
-    return legs, z
-
-
-def bent(A, J, B, t, w=0.18):
-    """A point along the two-bone limb A-J-B, t in 0..2, with the joint rounded off."""
-    at = lambda u: A.lerp(J, u) if u <= 1 else J.lerp(B, u - 1)
-    if 1 - w < t < 1 + w:
-        u = (t - (1 - w)) / (2 * w)
-        return at(1 - w) * (1 - u) ** 2 + J * 2 * (1 - u) * u + at(1 + w) * u ** 2
-    return at(t)
-
-
-def limb(point, radius, t0, t1, m, ease=0.0, flare=0.0, caps=("round", "round"), squash=1.0, slim_top=False):
-    ts = sorted({t0, t1, *[t0 + (t1 - t0) * k / 22 for k in range(23)]})
-    rs = [(radius(t) + ease) * (.78 + .22 * min(1, t / .4) if slim_top else 1) + flare * ((t - t0) / (t1 - t0)) ** 2
-          for t in ts]
-    return tube([point(t) for t in ts], rs, m, caps=caps, squash=squash)
-
-
-def joint(point, J, r, m):
-    """Fills out the corner of a knee or elbow. `r` is the limb's radius there; only a hint stands proud of it."""
-    p = point(1.0)
-    return ball((J + p) / 2, max(r * .6, r + .0015 - (J - p).length / 2), m)
-
-
-def front_of(a, b):
-    """The forward normal of a bone from a down to b."""
-    d = (b - a).normalized()
-    return Vector((-d.z, 0, d.x))
-
-
-def radius_of(rows):
-    return lambda t: table(rows, t)[0]
-
-
-# thigh, knee and calf, then ankle: t runs 0 hip, 1 knee, 2 ankle
-LEG_R = radius_of([(0, .094), (.3, .087), (.6, .072), (.86, .057), (1.0, .058), (1.14, .055), (1.34, .064),
-                   (1.54, .056), (1.78, .041), (2.0, .039)])
-# bicep, elbow, forearm, wrist
-ARM_ROWS = [(0, .058), (.35, .055), (.62, .050), (.87, .042), (1.0, .042), (1.22, .046), (1.48, .040), (1.78, .032),
-            (2.0, .029)]
-ARM_R = radius_of(ARM_ROWS)
-
-# --------------------------------------------------------------- outfits
-OUTFIT = {
-    "ember": dict(ease=.004, sleeve=.66, tight=.80, flare=0, sock=("FFF4E2", "0F766E"), lens="FFB45A",
-                  hat=("FFF4E2", "F6DFC0", "C2410C"), shoe="glide"),
-    "dune": dict(ease=.019, sleeve=1.42, tight=.64, flare=.020, sock=("E8DDC7", "B79A76"), lens="C98B55",
-                 hat=("8C9A7B", "7D8B6D", "E8DDC7"), shoe="foam"),
-    "night": dict(ease=.012, sleeve=1.93, tight=1.86, flare=0, sock=("2A1D17", "2DD4BF"), lens="5FE3D0",
-                  hat=("3A2A22", "2F211A", "2DD4BF"), shoe="retro_night"),
-    "tide": dict(ease=.010, sleeve=.56, tight=.42, flare=.016, sock=("FFF4E2", "0F766E"), lens="FFB45A",
-                 hat=None, shoe="retro_tide"),
-}
-TORSO = [(-.01, .100, .134, -.008), (.08, .098, .128, -.006), (.17, .093, .120, -.004), (.27, .111, .147, .004),
-         (.37, .128, .179, .012), (.45, .114, .188, .006), (.51, .086, .144, 0), (.55, .055, .072, 0)]
-REFLECT = lambda: mat("2DD4BF", 0.25, 0.3, glow=0.22)
-
-
-class Frame:
-    """The body's local axes for one moment."""
-
-    def __init__(self, hz, lean):
-        self.O = Vector((0, 0, hz))
-        a = math.radians(lean)
-        self.up, self.fw = Vector((math.sin(a), 0, math.cos(a))), Vector((math.cos(a), 0, -math.sin(a)))
-
-    def spine(self, h, f=0):
-        return self.O + self.up * h + self.fw * f
-
-    def local(self, p):
-        v = p - self.O
-        return v.dot(self.up), v.dot(self.fw), v.y
-
-    def torso(self, h, t, g, ease, breathe=0.0):
-        dx, wy, off = table(TORSO, h)
-        s = 1 + 0.018 * breathe if .2 < h < .46 else 1
-        e = ease * (1 if h < .47 else max(0, (.55 - h) / .08))
-        return (self.spine(h, off) + self.fw * math.cos(t) * (dx * s + e + g) + Vector((0, math.sin(t) * (wy * s + e + g), 0)))
-
-
-def local_arrays(F, P):
-    v = P - np.array(F.O, np.float32)
-    return v @ np.array(F.up, np.float32), v @ np.array(F.fw, np.float32), v[:, 1]
-
-
-def jersey_paint(name, F, ease, arms):
-    """Which colour each part of the top is."""
-    def on_arms(P):
-        """Distance to the nearer arm, and how far along it (0 shoulder, 1 elbow, 2 wrist)."""
-        dist, along = np.full(len(P), 9.0), np.zeros(len(P))
-        for _, S, E, W in arms:
-            for first, a, b in ((0, S, E), (1, E, W)):
-                a, ab = np.array(a), np.array(b) - np.array(a)
-                u = np.clip((P - a) @ ab / (ab @ ab), 0, 1)
-                d = np.linalg.norm(P - a - u[:, None] * ab, axis=1)
-                nearer = d < dist
-                dist, along = np.where(nearer, d, dist), np.where(nearer, first + u, along)
-        return dist, along
-
-    def paint(P):
-        d, t = on_arms(P)
-        h, f, s = local_arrays(F, P)
-        rows = np.array(TORSO)
-        wy, off = np.interp(h, rows[:, 0], rows[:, 2]), np.interp(h, rows[:, 0], rows[:, 3])
-        sleeve = both(np.interp(t, *np.array(ARM_ROWS).T) + ease + .014 - d, np.abs(s) - wy * .86)
-        body = -sleeve
-        if name == "ember":
-            return [(both(sleeve, t - .56), "2A1A10"), (both(sleeve, .22 - t), "F59E4B"), (sleeve, "E8641C"),
-                    (h - (.42 - .18 * f), "F59E4B"), (both(np.abs(s) - wy * .80, .40 - h), "9A3412"),
-                    (.22 + .55 * (f - off) - h, "B8430F")], "E8641C"
-        if name == "dune":
-            return [(either(both(body, .088 - h), both(sleeve, t - 1.30), h - .505), "B7A17F")], "CDB89A"
-        if name == "night":
-            return [(either(both(sleeve, t - 1.82), both(body, .09 - h)), "241813"),
-                    (both(body, np.abs(s) - wy * .78, .42 - h), "2A1D17")], "3A2A22"
-        return [(either(both(sleeve, t - .50), h - .525), "0B5A54"),
-                (either(both(sleeve, t - .37, .45 - t), both(body, h - .352, .384 - h)), "FFF4E2"),
-                (both(body, h - .328, .343 - h), "E8641C")], "0F766E"
-    return paint
-
-
-def build_body(name, gait, ph):
-    o = OUTFIT[name]
-    ease = o["ease"]
-    legs, hz = pose(gait, ph)
-    breathe = math.sin(2 * math.pi * ph) if gait == "stand" else 0
-    lean = G[gait]["lean"] if gait in G else 0
-    F = Frame(hz, lean)
-    O = F.O
-
-    # arms first: the top needs to know where they are
-    arms = []
-    for side, off in ((-1, 0.0), (1, 0.5)):
-        if gait == "stand":
-            sh, el, splay = 3, 14, 0.052
-        else:
-            g = G[gait]
-            sh, el, splay = key(g["arm"], ph + off), key(g["elbow"], ph + off), 0.03
-        S = F.spine(0.418 + 0.004 * breathe) + Vector((0, side * (0.177 + ease * .4), 0))
-        E = S + D(sh, 0.285) + Vector((0, side * (splay + ease * .6), 0))
-        W = E + D(sh + el, 0.250) + Vector((0, side * (-0.02 if gait == "run" else 0.008), 0))
-        arms.append((side, S, E, W))
-
-    # the top: torso and sleeves melted together, then painted
-    rings = []
-    for i in range(29):
-        h = .055 + .495 * i / 28
-        hem = .008 * min(1, max(0, (.17 - h) / .08))
-        rings.append([F.torso(h, 2 * math.pi * k / 56, hem, ease, breathe) for k in range(56)])
-    base = cloth({"ember": "E8641C", "dune": "CDB89A", "night": "3A2A22", "tide": "0F766E"}[name])
-    top = [loft(rings, base)]
-    for side, S, E, W in arms:
-        pt = lambda t: bent(S, E, W, t)
-        top.append(tube([S.lerp(F.spine(.43), .40), S, pt(.30)], [.051 + ease * .5, .056 + ease * .5, .052 + ease * .5], base))
-        top.append(tube([F.spine(.525, -.006) + Vector((0, side * .030, 0)), S + Vector((0, 0, .012))],
-                        [.040 + ease * .4, .042 + ease * .4], base))  # the slope from neck to shoulder
-        top.append(limb(pt, ARM_R, .22, o["sleeve"], base, ease * .7 + .005, flare=.006 if name in ("tide", "dune") else 0,
-                        caps=("round", "flat")))
-        if o["sleeve"] > 1.1:
-            top.append(joint(pt, E, ARM_R(1) + ease * .7 + .004, base))
-    fuse(top, 0.0028, 11, jersey_paint(name, F, ease, arms),
-         rough=.9 if name == "dune" else .6 if name == "night" else .78, sheen=.5 if name == "dune" else .25)
-
-    # shorts or tights
-    pants = {"ember": "2A1A10", "dune": "8C9A7B", "night": "2A1D17", "tide": "FFF4E2"}[name]
-    bottom = [ball(F.spine(0.012), 0.107, cloth(pants), (1.02 + ease * 3, 1.34, 0.95)),
-              tube([F.spine(-0.02), F.spine(0.10)], [0.106, 0.095], cloth(pants), squash=1.24, caps=("round", "flat"))]
-    for side, hip, knee, ank, ft, yaw in legs:
-        h, k, a = hip + O, knee + O, ank + O
-
-        def pt(t, h=h, k=k, a=a):
-            p = bent(h, k, a, t)
-            if .1 < t < .9:  # quads in front
-                p += front_of(h, k) * 0.007 * math.sin(math.pi * (t - .1) / .8)
-            if 1.02 < t < 1.82:  # the calf sits behind the shin
-                p -= front_of(k, a) * 0.008 * math.sin(math.pi * (t - 1.02) / .8)
-            return p
-        o_ease = .005 if o["flare"] == 0 else .012
-        lag = 0 if gait == "stand" else (key(G[gait]["thigh"], ph + (0 if side < 0 else .5) + .04)
-                                          - key(G[gait]["thigh"], ph + (0 if side < 0 else .5) - .04))
-        swing = lambda t, pt=pt: pt(t) + Vector((-lag * 0.0011 * o["flare"] / .02 * max(0, t / o["tight"]) ** 2, 0, 0))
-        bottom.append(limb(swing, LEG_R, .04, o["tight"], cloth(pants), o_ease, o["flare"], caps=("round", "flat"),
-                           slim_top=True))
-        # bare leg, from just inside the hem
-        if o["tight"] < 1.6:
-            fuse([limb(pt, LEG_R, o["tight"] - .16, 2.0, skin()), joint(pt, k, LEG_R(1), skin())],
-                 0.0032, 9)
-        else:
-            bottom.append(joint(pt, k, LEG_R(1) + o_ease, cloth(pants)))
-        sock, band = o["sock"]
-        limb(pt, LEG_R, 1.74, 1.99, cloth(sock), .0065)
-        limb(pt, LEG_R, 1.775, 1.815, cloth(band), .0078, caps=("flat", "flat"))
-        if name in ("ember", "tide"):
-            hem = o["tight"]
-            limb(swing, LEG_R, hem - .045, hem + .006, cloth("E8641C" if name == "ember" else "0F766E"),
-                 o_ease + .0022 + o["flare"] * .92, caps=("flat", "flat"))
-        if name == "night":  # reflective piping down the outside of each leg
-            ts = [.1 + 1.6 * i / 24 for i in range(25)]
-            tube([pt(t) + Vector((0, side * (LEG_R(t) + o_ease + .0015), 0)) for t in ts], [.0042] * 25, REFLECT(), 10)
-
-    def pants_paint(P):
-        h, f, s = local_arrays(F, P)
-        rules = [(h - .078, {"ember": "1B0E05", "dune": "7D8B6D", "night": "1B0E05", "tide": "0F766E"}[name])]
-        if name == "ember":
-            rules.append((both(-.10 - h, np.abs(s) - .15), "3B2416"))
-        return rules, pants
-    fuse(bottom, 0.0028, 11, pants_paint)
-
-    # trim on the top
-    front = lambda h0, h1, g=.004: [F.torso(h0 + (h1 - h0) * i / 8, 0, g, ease, breathe) for i in range(9)]
-    seam = lambda pts, m, r=.0038: tube(pts, [r] * len(pts), m, 10)
-    if name == "ember":
-        seam(front(.06, .50), mat("FFF4E2", .4))
-        tube([F.spine(.515), F.spine(.562)], [.072, .062], cloth("9A3412"), caps=("flat", "flat"))
-    elif name == "dune":
-        seam(front(.30, .535), mat("5B4A38", .5))
-        ball(F.torso(.33, 0, .008, ease), .008, mat("5B4A38", .4), (1, 1, 2.2))
-        tube([F.spine(.505), F.spine(.585)], [.074, .068], cloth("B7A17F", .9), caps=("flat", "flat"))
-        for s in (-1, 1):  # front pocket seam
-            seam([F.torso(h, s * t, .003, ease) for h, t in ((.07, 1.15), (.12, .75), (.17, .50), (.19, .2))],
-                 cloth("A8926F"), .0035)
-    elif name == "night":
-        seam(front(.05, .53), REFLECT())
-        tube([F.spine(.505), F.spine(.585)], [.073, .064], cloth("241813"), caps=("flat", "flat"))
-        for s in (-1, 1):
-            seam([F.torso(h, s * t, .004, ease) for h, t in ((.50, .55), (.45, .95), (.37, 1.2), (.30, 1.3))], REFLECT())
-        for side, S, E, W in arms:
-            ts = [.25 + 1.55 * i / 20 for i in range(21)]
-            seam([bent(S, E, W, t) + Vector((0, side * (ARM_R(t) + ease + .0075), 0)) for t in ts], REFLECT(), .0036)
+        z = max(sole_depth(0) - leg_reach(gait, 0, s)[2] for s in S) - .004
+        at = np.array((0, 0, z))
     else:
-        tube([F.spine(.522), F.spine(.548)], [.070, .064], cloth("0B5A54"), caps=("flat", "flat"))
+        at = np.array((0, -.012 * math.cos(2 * math.pi * (ph - low)),
+                       hip_height(gait) - .006 - BOUNCE[gait][0] * math.cos(4 * math.pi * (ph - low))))
+    R["root"] = hips
+    for side, e in S.items():
+        hip, ank = at + hips @ (HIP[side] - HIPS), at + leg_reach(gait, ph, side)
+        pitch = ch(gait, "ft", ph, side) - 90
+        floor = sole_depth(pitch)
+        lift = ank[2] - floor - .010  # pressed flat onto the ground while planted
+        lift = .006 * math.log1p(math.exp(lift / .006))
+        ank[1:] = side * (.062 if gait == "run" else .085 if gait == "walk" else .125), floor + lift
+        v, l1, l2 = ank - hip, L_TH, L_SH
+        d, most = np.linalg.norm(v), (L_TH + L_SH) * .998
+        if d > most - .04:  # ease into a straight leg, never a locked one
+            d = most - .04 + .04 * math.tanh((d - most + .04) / .04)
+        ank = hip + unit(v) * d
+        bend = math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))
+        fwd = unit(np.cross(unit(v), LEFT))
+        knee = hip + (unit(v) * math.cos(bend) + fwd * math.sin(bend)) * l1
+        thigh = axes(knee - hip, LEFT) @ axes(KNEE[side] - HIP[side], LEFT).T
+        shin = axes(ank - knee, LEFT) @ axes(ANKLE[side] - KNEE[side], LEFT).T
+        R["upperleg01" + e], R["upperleg02" + e] = part_way(hips, thigh, .75), thigh
+        R["lowerleg01" + e] = R["lowerleg02" + e] = shin
+        R["foot" + e] = spin((0, 1, 0), -pitch)
+        t = min(1, lift / .05)
+        feet[side] = ank, pitch, min(32, max(0, -pitch)) * (1 - t * t * (3 - 2 * t))
+    ty, to, lean, sway = (ch(gait, c, ph) for c in ("tyaw", "tobl", "lean", "sway"))
+    chest = spin((0, 0, 1), ty) @ spin((1, 0, 0), to - sway) @ spin((0, 1, 0), lean - 1)
+    for b, t in (("spine05", .1), ("spine04", .3), ("spine03", .55), ("spine02", .8), ("spine01", 1)):
+        R[b] = part_way(hips, chest, t)
+    look = spin((0, 0, 1), ty * .12) @ spin((0, 1, 0), 2 + lean * .25)  # the head stays level and faces ahead
+    for b, t in (("neck01", .3), ("neck02", .5), ("neck03", .75), ("head", 1)):
+        R[b] = part_way(chest, look, t)
+    for side, e in S.items():
+        ua, uaf, fa, faf = (ch(gait, c, ph, side) for c in ("ua", "uaf", "fa", "faf"))
+        R["clavicle" + e] = clav = chest @ spin((0, 0, 1), -side * max(-9, min(9, ua * .2)))
+        upper, lower = D(ua, uaf + 3, side), D(fa, faf, side)
+        rest_u, rest_l = ELB[side] - SHO[side], WRI[side] - ELB[side]
+        hinge0, hinge = np.cross(rest_u, rest_l), np.cross(upper, lower)
+        turned = axes(upper, hinge) @ axes(rest_u, hinge0).T
+        swung = shortest(clav @ rest_u, upper) @ clav
+        R["shoulder01" + e] = part_way(clav, swung, .35)
+        R["upperarm01" + e], R["upperarm02" + e] = part_way(swung, turned, .4), turned
+        R["lowerarm01" + e] = fore = axes(lower, hinge) @ axes(rest_l, hinge0).T
+        dir0 = unit(J0["finger3-1" + e] - WRI[side])
+        thumb0 = J0["finger2-1" + e] - J0["finger5-1" + e]
+        thumb = np.cross(lower, LEFT) * math.cos(.5) - LEFT * side * math.sin(.5)
+        hand = axes(lower, thumb) @ axes(dir0, thumb0).T
+        R["lowerarm02" + e], R["wrist" + e] = part_way(fore, hand, .5), hand
+        t0 = unit(thumb0 - dir0 * (thumb0 @ dir0))
+        palm = np.cross(dir0, t0) * side  # out of the palm
+        curl = np.cross(dir0, palm)
+        bends, thumb_way = HAND["loose" if gait != "run" else "fist"]
+        for f, (close, bend) in enumerate(zip((-8, -1, 5, 11) if gait == "run" else (-11, -1, 6, 13), bends), 2):  # neighbours touch, and curl more towards the little finger
+            along = dir0 * math.cos(math.radians(close)) + t0 * math.sin(math.radians(close))
+            shut = shortest(J0[f"finger{f}-2{e}"] - J0[f"finger{f}-1{e}"], along)
+            for k, a in enumerate(bend, 1):
+                R[f"finger{f}-{k}{e}"] = hand @ spin(curl, a) @ shut
+        for k, way in enumerate(thumb_way, 1):  # folds across the palm, on its own hinge
+            tip = J0[f"finger1-{k + 1}{e}"] if k < 3 else TAIL[f"finger1-3{e}"]
+            R[f"finger1-{k}{e}"] = hand @ shortest(tip - J0[f"finger1-{k}{e}"], dir0 * way[0] + t0 * way[1] + palm * way[2])
+    M = np.tile(np.eye(4), (len(BONES), 1, 1))
+    for i, b in enumerate(BONES):
+        p = UP_FROM[i]
+        r, joint = R.get(b, M[p, :3, :3]), HIPS if p < 0 else J0[b]
+        M[i, :3, :3] = r
+        M[i, :3, 3] = (at if p < 0 else M[p, :3, :3] @ joint + M[p, :3, 3]) - r @ joint
+    return M, feet
 
-    # bare arms, wrists and hands
-    for side, S, E, W in arms:
-        pt = lambda t: bent(S, E, W, t)
-        d = (W - E).normalized()
-        if o["sleeve"] < 1.85:
-            fuse([limb(pt, ARM_R, max(.2, o["sleeve"] - .2), 2.0, skin()), joint(pt, E, ARM_R(1), skin())], 0.0032, 7)
-        place_hand(side, W, d)
-        if side < 0:
-            tube([pt(1.80), pt(1.90)], [ARM_R(1.85) + .006] * 2, mat("1B0E05", .45), caps=("flat", "flat"))
-            ball(pt(1.85) + Vector((0, side * (ARM_R(1.85) + .006), 0)), .017, mat("FFB45A", .15, .8, 1), (1, .5, 1))
 
-    # neck and the rigid parts
-    head = F.spine(.678, .016)
-    fuse([tube([F.spine(.50), F.spine(.60, .006), head + Vector((0, 0, -.04))], [.062, .054, .052], skin())], 0.0032, 6)
-    M = Matrix.Translation(head) @ Matrix.Rotation(math.radians(lean * .35), 4, "Y")
-    for p in HEAD:
-        p.matrix_world = M
-    for (side, hip, knee, ank, ft, yaw), shoe in zip(legs, SHOES):
-        M = foot_matrix(ank + O, ft, yaw)
-        for p in shoe:
-            p.matrix_world = M
+def bend_to(V, W, M):
+    """Skin points to posed bones. Mostly dual quaternions, which keep a bent or twisted limb's volume."""
+    flat = np.einsum("nij,nj->ni", (W @ M.reshape(-1, 16)).reshape(-1, 4, 4)[:, :3, :3], V) + (W @ M[:, :3, 3])
+    q = np.array([Matrix(m[:3, :3]).to_quaternion() for m in M])
+    t = M[:, :3, 3]
+    qd = .5 * np.concatenate((-(t * q[:, 1:]).sum(1, keepdims=True), t * q[:, :1] + np.cross(t, q[:, 1:])), 1)
+    w = W * np.where((q @ q.T)[W.argmax(1)] < 0, -1, 1)
+    r, d = w @ q, w @ qd
+    n = np.linalg.norm(r, axis=1, keepdims=True)
+    r, d = r / n, d / n
+    r0, rv, d0, dv = r[:, :1], r[:, 1:], d[:, :1], d[:, 1:]
+    dual = V + 2 * np.cross(rv, np.cross(rv, V) + r0 * V) + 2 * (r0 * dv - d0 * rv + np.cross(rv, dv))
+    return flat * .3 + dual * .7
 
 
-# --------------------------------------------------------------- hands
-HANDS = {}
+# --------------------------------------------------------------- clothes
+UNIT = (SHO[1][2] - HIPS[2]) / .418  # the outfits were drawn on a torso .418 from hip to shoulder
 
 
-def make_hand(side):
-    """Loosely closed, wrist at the origin, pointing along +x with the thumb up."""
-    n = -side
-    parts = [tube([(-.004, 0, 0), (.028, 0, .001), (.050, 0, .001)], [.022, .027, .025], skin(), squash=.62)]
-    for z, r, reach in ((.019, .0114, .082), (.004, .0118, .086), (-.011, .0112, .082), (-.024, .0102, .074)):
-        parts.append(tube([(.046, 0, z), (reach, n * .004, z), (reach - .004, n * .022, z), (reach - .024, n * .024, z)],
-                          [r, r, r * .95, r * .85], skin(), 14))
-    parts.append(tube([(.016, n * .006, .020), (.042, n * .014, .034), (.064, n * .026, .026)],
-                      [.015, .012, .0095], skin(), 14))
-    return fuse(parts, 0.0026, 5)
+class At:
+    """Where points sit on the resting body, in the terms a tailor would use."""
+
+    def __init__(self, P, W, N=None):
+        self.P, self.W, self.N = P, W, N
+        self.h, self.f, self.s = (P[:, 2] - HIPS[2]) / UNIT, (P[:, 0] - HIPS[0]) / UNIT, P[:, 1] / UNIT
+        self.arm, self.leg = (sum(W[:, i] for b, i in B.items() if b.startswith(names)) for names in (
+            ("upperarm", "lowerarm", "wrist", "finger", "metacarpal"), ("upperleg", "lowerleg", "foot")))
+        self.arm_t, self.leg_t = self.along(SHO, ELB, WRI), self.along(HIP, KNEE, ANKLE)
+
+    def along(self, *joints):
+        """0 at the shoulder or hip, 1 at the elbow or knee, 2 at the wrist or ankle."""
+        side = np.where(self.P[:, 1] > 0, 1, -1)
+        a, b, c = (np.stack([j[-1], j[1]])[(side > 0).astype(int)] for j in joints)
+        out, near = np.zeros(len(side)), np.full(len(side), 9.0)
+        for first, p, q in ((0, a, b), (1, b, c)):
+            d = q - p
+            u = np.clip(((self.P - p) * d).sum(1) / (d * d).sum(1), 0, 1)
+            gap = np.linalg.norm(self.P - p - u[:, None] * d, axis=1)
+            out, near = np.where(gap < near, first + u, out), np.minimum(gap, near)
+        return out
 
 
-def place_hand(side, wrist, d):
-    ref = Vector((1, 0, 1)).normalized()
-    u = (ref - d * ref.dot(d)).normalized()
-    y = u.cross(d)
-    M = Matrix((d, y, u)).transposed().to_4x4()
-    M.translation = wrist
-    HANDS[side].matrix_world = M @ Matrix.Scale(1.16, 4)
+def on_limb(joints, side, t):
+    a, b, c = (j[side] for j in joints)
+    return (a + (b - a) * t, unit(b - a)) if t < 1 else (b + (c - b) * (t - 1), unit(c - b))
 
 
-# --------------------------------------------------------------- head, hair, hats
-def shell(radii, rim, mats, pick=None, keep=None, noise_amp=0.0, thick=.004, top=math.pi / 2, bump=None, grain=11):
-    """A head-hugging surface from elevation rim(theta) up to `top`."""
-    nt, nph = 160, 44
+def across(joints, t, reach):
+    """Cuts square through both limbs at `t`."""
+    return [(p, d, lambda P, p=p: np.linalg.norm(P - p, axis=1) < reach) for p, d in (on_limb(joints, s, t) for s in S)]
+
+
+ARM, LEG = (SHO, ELB, WRI), (HIP, KNEE, ANKLE)
+NECK, NECK_N = J0["neck01"] + np.array((0, 0, -.004)), unit(np.array((.42, 0, 1.0)))
+above_neck = lambda P, up=0.0: (P - NECK) @ NECK_N - up
+level = lambda h: [((0, 0, HIPS[2] + h * UNIT), (0, 0, 1), lambda P: (np.abs(P[:, 1]) < .24) & (np.abs(P[:, 2] - HIPS[2] - h * UNIT) < .06))]
+round_neck = lambda up: [(NECK + NECK_N * up, NECK_N, lambda P: np.linalg.norm(P - NECK, axis=1) < .16)]
+HANG = []  # the loose ones: (object, how tightly each point is held to the body, 0 to 1)
+PARTS = []  # everything that bends with the body: (object, rest points, weights)
+
+
+def body_mesh():
     bm = bmesh.new()
-    grid = []
-    for i in range(nph + 1):
-        row = []
-        for j in range(nt):
-            th = 2 * math.pi * j / nt
-            lo = rim(th)
-            hi = top(th) if callable(top) else top
-            ph = lo + (hi - lo) * i / nph
-            u = Vector((math.cos(ph) * math.cos(th), math.cos(ph) * math.sin(th), math.sin(ph)))
-            p = Vector((u.x * radii[0], u.y * radii[1], u.z * radii[2]))
-            # the noise fades out at the edge, so a hairline never dips into the scalp
-            k = 1 + (noise_amp * min(1, i / 7) * noise.noise(u * grain) if noise_amp else 0) + (bump(th, ph) if bump else 0)
-            row.append((bm.verts.new(p * k), th, ph))
-        grid.append(row)
-    for a, b in zip(grid, grid[1:]):
-        for j in range(nt):
-            q = (a[j], a[(j + 1) % nt], b[(j + 1) % nt], b[j])
-            th = 2 * math.pi * (j + .5) / nt
-            ph = (a[j][2] + b[j][2]) / 2
-            if keep and not keep(th, ph):
-                continue
-            try:
-                f = bm.faces.new([v[0] for v in q])
-            except ValueError:
-                continue
-            if pick:
-                f.material_index = pick(Vector((math.cos(ph) * math.cos(th), math.cos(ph) * math.sin(th), math.sin(ph))))
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = link(bm, mats if isinstance(mats, list) else [mats])
-    s = o.modifiers.new("t", "SOLIDIFY")
-    s.thickness, s.offset = thick, 1
+    dl = bm.verts.layers.deform.new()
+    vs = [bm.verts.new(v) for v in V0]
+    for v, ii, ww in zip(vs, SKIN["wi"], SKIN["w"]):
+        for i, w in zip(ii, ww):
+            if w:
+                v[dl][int(i)] = w / 65535
+    for f in SKIN["f"]:
+        bm.faces.new([vs[i] for i in f])
+    bm.normal_update()
+    return bm
+
+
+@functools.cache
+def whole():
+    bm = body_mesh()
+    return bm, BVHTree.FromBMesh(bm)
+
+
+def carve(cuts, keep):
+    """The part of the body's surface where `keep(At)` holds, cut cleanly along planes."""
+    bm = whole()[0].copy()
+    dl = bm.verts.layers.deform.active
+    for co, no, near in cuts:
+        fs = np.array(bm.faces[:], object)
+        fs = fs[near(np.array([f.calc_center_median() for f in bm.faces]))]
+        bmesh.ops.bisect_plane(bm, geom=[*fs, *{e for f in fs for e in f.edges}, *{v for f in fs for v in f.verts}],
+                               dist=1e-5, plane_co=co, plane_no=no)
+    bm.verts.index_update()
+    P = np.array([v.co for v in bm.verts])
+    W = np.zeros((len(P), len(BONES)))
+    for v in bm.verts:
+        for i, w in v[dl].items():
+            W[v.index, i] = w
+    W /= W.sum(1, keepdims=True)
+    faces = [[v.index for v in f.verts] for f in bm.faces]
+    bm.free()
+    ok = keep(At(np.array([P[f].mean(0) for f in faces]), np.array([W[f].mean(0) for f in faces])))
+    faces = [f for f, k in zip(faces, ok) if k]
+    used = np.unique(np.concatenate(faces))
+    new = np.zeros(len(P), int)
+    new[used] = np.arange(len(used))
+    return P[used], W[used], [[int(new[i]) for i in f] for f in faces]
+
+
+def mesh(P, faces, m, name="part"):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(P.tolist(), [], faces)
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
+    o = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(o)
+    me.materials.append(m)
     return o
 
 
-def on_head(th, ph, radii):
-    return Vector((math.cos(ph) * math.cos(th) * radii[0], math.cos(ph) * math.sin(th) * radii[1], math.sin(ph) * radii[2]))
+def garment(cuts, keep, m, ease, smooth=6, thick=.0022, shape=None):
+    """Cloth cut from the body: lifted off the skin by `ease`, then relaxed so it spans hollows as fabric does."""
+    P, W, faces = carve(cuts, keep)
+    o = mesh(P, faces, m)
+    me = o.data
+    N = np.empty(len(P) * 3)
+    me.vertices.foreach_get("normal", N)
+    N = N.reshape(-1, 3)
+    at = At(P, W, N)
+    E = np.array([e.vertices[:] for e in me.edges])
+    count = np.zeros(len(E), int)
+    ids = {tuple(sorted(e)): i for i, e in enumerate(E.tolist())}
+    for f in faces:
+        for a, b in zip(f, f[1:] + f[:1]):
+            count[ids[tuple(sorted((a, b)))]] += 1
+    rim = np.zeros(len(P), bool)
+    rim[E[count == 1].ravel()] = True
+    link_ = E[(count == 1) | ~(rim[E[:, 0]] | rim[E[:, 1]])]  # an edge moves along itself, never inwards
+    inner = E[(count > 1) & (rim[E[:, 0]] != rim[E[:, 1]])]
+    loose = P + N * ease
+    if shape is not None:
+        loose = loose + shape(at)
+    tree = whole()[1]
+    for step in range(3 if smooth else 0):
+        for _ in range(smooth):
+            total, n = np.zeros_like(P), np.zeros((len(P), 1))
+            for a, b in ((0, 1), (1, 0)):
+                np.add.at(total, link_[:, a], loose[link_[:, b]])
+                np.add.at(n, link_[:, a], 1)
+                hit = ~rim[inner[:, a]]
+                np.add.at(total, inner[hit, a], loose[inner[hit, b]])
+                np.add.at(n, inner[hit, a], 1)
+            loose = np.where(n > 0, loose * .4 + total / np.maximum(n, 1) * .6, loose)
+        for i, p in enumerate(loose):  # never inside the skin
+            q, nn, *_ = tree.find_nearest(p)
+            gap = (Vector(p) - q).dot(nn)
+            if gap < ease:
+                loose[i] += np.array(nn) * (ease - gap)
+    if thick:
+        s = o.modifiers.new("t", "SOLIDIFY")
+        s.thickness, s.offset = thick, 1
+    PARTS.append((o, loose, W))
+    return o, at
 
 
-def cap(colors):
-    """Low-profile five-panel running cap with a curved brim and a back strap."""
-    main, side, accent = colors
-    R = (.117, .111, .127)
-
-    def rim(th):
-        c = math.cos(th)
-        return .27 + .15 * c if c >= 0 else .27 + .36 * c ** 3
-
-    def opening(th, ph):
-        x = (th - math.pi) / .55
-        return abs(x) >= 1 or ph > rim(th) + .30 * math.sqrt(1 - x * x)
-
-    crown = lambda th, ph: (.050 * max(0, math.cos(th)) ** 2 * max(0, math.sin((ph - rim(th)) * 2.6))
-                            - .055 * max(0, math.sin(ph)) ** 6)
-    shell(R, rim, [cloth(main, .8), cloth(side, .85)], keep=opening, bump=crown,
-          pick=lambda u: 0 if abs(u.y) < .50 or (u.x > .72 and u.z < .55) else 1)
-    seam = cloth(accent)
-    for s in (-1, 1):  # the two seams that frame the top panel
-        pts = []
-        for i in range(30):
-            a = .50 + 2.05 * i / 29  # front to back over the crown
-            u = Vector((math.cos(a) * math.sqrt(1 - .25), s * .50, math.sin(a) * math.sqrt(1 - .25)))
-            th, ph = math.atan2(u.y, u.x), math.asin(u.z)
-            if ph > rim(th) + .05:
-                pts.append(on_head(th, ph, R) * (1.028 + crown(th, ph)))
-        tube(pts, [.0014] * len(pts), seam, 8)
-        for i in range(3):  # eyelets
-            ball(on_head(s * (1.35 + .2 * i), .62, R) * 1.035, .0025, mat("1B0E05", .4))
-        a = s * 2.15
-        phs = [rim(a) + (.94 - rim(a)) * i / 10 for i in range(11)]  # up to where it meets the top panel
-        pts = [on_head(a, ph, R) * (1.026 + crown(a, ph)) for ph in phs]
-        tube(pts, [.0013] * 11, seam, 8)
-    pts = [on_head(t, rim(math.pi) + .10, R) * 1.02 for t in (math.pi - .62 + 1.24 * i / 14 for i in range(15))]
-    tube(pts, [.0075] * 15, cloth(accent, .6), 10, squash=.5)
-    around = [math.pi + .58 + (2 * math.pi - 1.16) * i / 64 for i in range(65)]
-    tube([on_head(t, rim(t) + .012, R) * 1.03 for t in around], [.0034] * 65, cloth(side), 8)
-    brim = []
-    edge = []
-    for k in range(33):
-        s = -1 + 2 * k / 32
-        t = s * .92
-        inner = on_head(t, rim(t) + .01, R) * 1.02
-        L = .084 * max(0, 1 - abs(s) ** 2.2) ** .75 + .001
-        outer = inner + Vector((L, math.sin(t) * L * .25, -.014 * L / .085 - .010 * s * s))
-        dz = Vector((0, 0, .0070 * (1 - abs(s) ** 3) + .0004))
-        brim.append([inner + dz, outer + dz * .7, outer, inner])
-        edge.append(outer + dz * .35)
-    o = loft(brim, [cloth(main, .7), cloth(accent, .7)], pick=lambda i, j: 1 if j >= 1 else 0)
-    b = o.modifiers.new("b", "BEVEL")
-    b.width, b.segments = .002, 2
-    tube(edge, [.0036] * len(edge), cloth(accent), 8)
+def pipe(path, m, r, off):
+    """A cord laid on the body: each step is a point inside a limb and the way out to the skin."""
+    tree, pts = whole()[1], []
+    for p, out in path:
+        q, nn, *_ = tree.ray_cast(Vector(p) + Vector(out).normalized() * .16, -Vector(out))
+        pts.append(q + nn * off)
+    pts = [sum(pts[max(0, i - 2):i + 3], Vector()) / len(pts[max(0, i - 2):i + 3]) for i in range(len(pts))]
+    o = tube(pts, [r] * len(pts), m, 8)
+    P = np.array([v.co for v in o.data.vertices])
+    PARTS.append((o, P, W0[[np.argmin(((V0 - p) ** 2).sum(1)) for p in P]]))
 
 
-def hair(headband):
-    R = (.108, .102, .121)
-    col = mat("2B1A12", .66, bump=.35)
-    edge = [(0, .55), (1.0, .45), (1.3, .25), (1.6, .24), (1.95, -.06), (2.4, -.28), (math.pi, -.34)]
-    rim = lambda th: table(edge, abs(math.atan2(math.sin(th), math.cos(th))))[0]
-    full = lambda ph: min(1, max(0, (ph - .70) / .45))  # volume only well above any band
-    shell(R, rim, col, noise_amp=.028, thick=.004, grain=24, top=math.pi / 2 if headband else .60,
-          bump=(lambda th, ph: .085 * full(ph) * (1 + .3 * math.cos(th))) if headband else None)
-    if headband:
-        band = lambda th: (.19 + .20 * math.cos(th)) if math.cos(th) >= 0 else .19 + .22 * math.cos(th) ** 3
-        shell((.116, .110, .129), band, cloth("FFF4E2", .85), top=lambda th: band(th) + .26, thick=.004)
-        shell((.1175, .1115, .1305), lambda th: band(th) + .095, cloth("0F766E"), top=lambda th: band(th) + .155,
-              thick=.003)
+def stick(o, bone):
+    """Fix a small part to one bone."""
+    P = np.empty(len(o.data.vertices) * 3)
+    o.data.vertices.foreach_get("co", P)
+    W = np.zeros((len(P) // 3, len(BONES)))
+    W[:, B[bone]] = 1
+    PARTS.append((o, P.reshape(-1, 3), W))
 
 
-def glasses(lens):
-    """A shield lens with a thin brow line and slim arms, all kept under the cap rim and headband."""
-    R, span = (.106, .100), 1.18
-    top = lambda u: .037 - .014 * u * u
+# --------------------------------------------------------------- outfits
+REFLECT = lambda: mat("2DD4BF", 0.25, 0.3, glow=0.22)
+OUTFIT = {
+    "ember": dict(ease=.004, sleeve=.60, tight=.62, flare=0, sock=("FFF4E2", "0F766E"), shades=("5B2E14", "33200F"),
+                  hat=("FFF4E2", "C2410C", "C2410C"), shoe="glide", top="E8641C", pants="2A1A10"),
+    "dune": dict(ease=.013, sleeve=1.42, tight=.60, flare=.022, sock=("E8DDC7", "B79A76"), shades=("7A4A22", "26332A"),
+                 hat=("8C9A7B", "8C9A7B", "E8DDC7"), shoe="foam", top="CDB89A", pants="8C9A7B"),
+    "night": dict(ease=.006, sleeve=1.93, tight=1.86, flare=0, sock=("2A1D17", "2DD4BF"), shades=("15100D", "0F5A54"),
+                  hat=("3A2A22", "3A2A22", "2DD4BF"), shoe="retro_night", top="3A2A22", pants="2A1D17"),
+    "tide": dict(ease=.007, sleeve=.50, tight=.40, flare=.020, sock=("FFF4E2", "0F766E"), shades=("15100D", "1C2B25"),
+                 hat=None, shoe="retro_tide", top="0F766E", pants="FFF4E2"),
+}
 
-    def at(u, z, grow):
-        r = math.sqrt(max(.2, 1 - (z / .119) ** 2))
-        return Vector((math.cos(u * span) * (R[0] * r + grow), math.sin(u * span) * (R[1] * r + grow), z))
-    us = [-1 + 2 * k / 56 for k in range(57)]
+
+def top_paint(name, a, sleeve_end):
+    """Which colour each part of the top is."""
+    arm = either(a.arm - .5, np.abs(a.P[:, 1]) - .21)  # past the armhole seam
+    sleeve = both(np.abs(a.P[:, 1]) - .15, arm)
+    body, t, h, side = -arm, a.arm_t, a.h, np.abs(a.N[:, 1])
+    line = lambda w, lo, hi: both(w - np.abs(a.P[:, 1]), a.f, h - lo, hi - h)
+    if name == "ember":
+        return [(both(sleeve, t - sleeve_end + .09), "2A1A10"), (line(.0032, .06, .50), "FFF4E2"), (both(sleeve, t - .24), "E8641C"),
+                (h - (.40 - .30 * a.f - .9 * np.maximum(0, np.abs(a.s) - .16)), "F59E4B"), (both(body, .21 + .45 * a.f - h), "B8430F")]
+    if name == "dune":
+        return [(line(.0035, .28, .56), "5B4A38"), (either(both(body, .088 - h), both(sleeve, t - 1.32)), "B7A17F")]
+    if name == "night":
+        return [(line(.0032, .05, .56), "2DD4BF"),
+                (either(both(sleeve, t - 1.84), both(body, .09 - h)), "241813"), (both(body, side - .80, .40 - h), "2A1D17")]
+    return [(either(both(sleeve, t - sleeve_end + .06), h - .60), "0B5A54"),
+            (either(both(sleeve, t - sleeve_end + .16, sleeve_end - .10 - t), both(body, h - .330, .368 - h)), "FFF4E2"),
+            (both(body, h - .305, .322 - h), "E8641C")]
+
+
+def pants_paint(name, a, end):
+    band = {"ember": "1B0E05", "dune": "7D8B6D", "night": "1B0E05", "tide": "0F766E"}[name]
+    rules = [(a.h - .064, band)]
+    if name in ("ember", "tide"):
+        rules.append((both(a.leg_t - end + .05, a.leg - .3), "E8641C" if name == "ember" else "0F766E"))
+    if name == "tide":  # a stripe down each side
+        rules.append((both(.011 - np.abs(a.P[:, 0] - HIPS[0] + .004), np.abs(a.N[:, 1]) - .5), "0F766E"))
+    return rules
+
+
+@functools.cache
+def relief():
+    """How far each point of the skin stands out from its surroundings, in millimetres."""
+    E = np.concatenate([SKIN["f"][:, [i, (i + 1) % 4]] for i in range(4)]).astype(int)
+    deg, X = np.maximum(1, np.bincount(E.ravel(), minlength=len(V0)))[:, None], V0
+    for _ in range(60):
+        X = X * .4 + np.stack([np.bincount(E[:, 0], X[E[:, 1], i], len(X)) + np.bincount(E[:, 1], X[E[:, 0], i], len(X))
+                               for i in range(3)], 1) / deg * .6
+    n = np.empty(len(V0) * 3)
+    whole_body = mesh(V0, SKIN["f"].tolist(), skin())
+    whole_body.data.vertices.foreach_get("normal", n)
+    bpy.data.objects.remove(whole_body)
+    r = ((V0 - X) * n.reshape(-1, 3)).sum(1) * 1000
+    for _ in range(5):
+        r = r * .4 + (np.bincount(E[:, 0], r[E[:, 1]], len(r)) + np.bincount(E[:, 1], r[E[:, 0]], len(r))) / deg[:, 0] * .6
+    return r
+
+
+def dress(name):
+    """Build the outfit on the resting body, and the skin it leaves bare."""
+    o = OUTFIT[name]
+    ease, end, hem = o["ease"], o["sleeve"], o["tight"]
+    no_arm = lambda a: a.arm < .5
+    part, a = garment(across(ARM, end, .10) + level(.055) + round_neck(0),
+                      lambda a: (above_neck(a.P) < 0) & np.where(no_arm(a), a.h > .055, a.arm_t < end),
+                      cloth(o["top"]), ease, 22 if ease > .008 else 9,
+                      shape=lambda a: a.N * (np.array((1, 1, 0)) * np.clip((.20 - a.h) / .06, 0, 1)[:, None] * .013 * no_arm(a)[:, None]))
+    paint_on(part, top_paint(name, a, end), o["top"], rough=.9 if name == "dune" else .6 if name == "night" else .78,
+             sheen=.5 if name == "dune" else .25)
+    if ease > .01:  # hangs from the shoulders
+        HANG.append((part, np.clip(np.where(no_arm(a), (a.h - .10) / .28, 1.2 - .7 * a.arm_t), .02, 1) ** 2))
+    tall = {"dune": .040, "night": .036}.get(name, .011)
+    garment(round_neck(-.004) + round_neck(tall), lambda a: (above_neck(a.P) > -.004) & (above_neck(a.P) < tall) & no_arm(a),
+            cloth({"ember": "9A3412", "dune": "B7A17F", "night": "241813", "tide": "0B5A54"}[name]), ease + .002, 3, .003)
+
+    def flare(a):  # loose legs stand off the thigh, more towards the hem
+        side = np.where(a.P[:, 1] > 0, 1, -1)
+        axis = np.stack([HIP[s] + (KNEE[s] - HIP[s]) * np.clip(a.leg_t, 0, 1)[:, None] for s in S])[(side > 0).astype(int), np.arange(len(side))]
+        out = a.P - axis
+        out[:, 2] = 0
+        return out / np.linalg.norm(out, axis=1, keepdims=True) * (o["flare"] * np.clip(a.leg_t / hem, 0, 1) ** 1.5 * (a.leg > .3))[:, None]
+    snug = o["flare"] == 0
+    part, a = garment(across(LEG, hem, .17 if hem < 1 else .10) + level(.080), lambda a: no_arm(a) & (a.h < .080) & (a.leg_t < hem),
+                      cloth(o["pants"]), .0032 if snug else .007, 4 if snug else 16, shape=flare)
+    paint_on(part, pants_paint(name, a, hem), o["pants"])
+    if not snug:  # hangs from the waistband
+        HANG.append((part, np.where(a.h > .06, 1, np.clip(.30 - a.leg_t / hem * .30, .012, .3))))
+    sock, band = o["sock"]
+    garment(across(LEG, 1.74, .12), lambda a: (a.leg_t > 1.74) & (a.P[:, 2] > .072), cloth(sock), .0030, 2)
+    if hem < 1.74:
+        garment(across(LEG, 1.775, .12) + across(LEG, 1.82, .12), lambda a: (a.leg_t > 1.775) & (a.leg_t < 1.82) & (a.leg > .5), cloth(band),
+                .0040, 2)
+    if name == "night":  # reflective piping down the outside of each arm and leg
+        for side in S:
+            for joints, t0, t1, out in ((ARM, .12, 1.80, (0, side * .7, .7)), (LEG, .02, 1.78, (0, side, 0))):
+                pipe([(on_limb(joints, side, t)[0], out) for t in np.linspace(t0, t1, 44)], REFLECT(), .0034, ease + .003)
+
+    garment(across(ARM, 1.80, .08) + across(ARM, 1.88, .08), lambda a: (a.P[:, 1] < 0) & (a.arm_t > 1.80) & (a.arm_t < 1.88) & (a.arm > .5),
+            mat("1B0E05", .45), .0035, 4, .003)
+    p, along = on_limb(ARM, -1, 1.84)
+    back = unit(np.cross(along, J0["finger2-1.R"] - J0["finger5-1.R"]))  # the back of the hand
+    stick(ball(p + back * .031, .017, mat("FFB45A", .15, .8, 1), (1, 1, .55), Vector((0, 0, 1)).rotation_difference(Vector(back)).to_matrix()),
+          "lowerarm02.R")
+
+    bare = At(np.array([V0[f].mean(0) for f in SKIN["f"]]), np.array([W0[f].mean(0) for f in SKIN["f"]]))
+    under = (np.where(no_arm(bare), (bare.h > .09) & (above_neck(bare.P) < -.025), bare.arm_t < end - .10)
+             | (no_arm(bare) & (bare.h < .10) & (bare.leg_t < hem - .14)) | (bare.leg_t > 1.80))
+    part = mesh(V0, SKIN["f"][~under].tolist(), skin())
+    part.data.attributes.new("relief", "FLOAT", "POINT").data.foreach_set("value", relief().astype(np.float32))
+    part["skin"] = 1
+    PARTS.append((part, V0, W0))
+
+
+def struts(V, E, reach=4):
+    """Links straight across a few rows of the weave, which stop a hem from curling."""
+    near = [[] for _ in V]
+    for a, b in E:
+        near[a].append(b)
+        near[b].append(a)
+    out = set()
+    for v, first in enumerate(near):
+        for at in first:
+            was = v
+            for _ in range(reach - 1):
+                d = V[at] - V[was]
+                on = max(near[at], key=lambda n: (V[n] - V[at]) @ d / (np.linalg.norm(V[n] - V[at]) + 1e-9))
+                if (V[on] - V[at]) @ d <= 0:
+                    break
+                was, at = at, on
+            else:
+                out.add((min(v, at), max(v, at)))
+    return np.array(sorted(out))
+
+
+def drape(gait):
+    """Let the loose clothes swing: a small cloth solver, run for three strides so the last one loops."""
+    held = {o.name: (V, W) for o, V, W in PARTS}
+    if not HANG:
+        return {}
+    n, sub, strides = (N[gait], 3, 3) if gait != "stand" else (1, 60, 1)
+    a = At(V0, W0)
+    solid = (a.arm < .4) & (a.h < .52) & (a.leg_t < 1.25)
+    F = SKIN["f"][solid[SKIN["f"]].all(1)]
+    used = np.unique(F)
+    new = np.zeros(len(V0), int)
+    new[used] = np.arange(len(used))
+    F, BV, BW = new[F].tolist(), V0[used], W0[used]
+    cloths = []
+    for o, hold in HANG:
+        V, W = held[o.name]
+        E = np.array([e.vertices[:] for e in o.data.edges])
+        stiff = struts(V, E)
+        soft = np.concatenate((np.full(len(E), .22), np.full(len(stiff), .5)))
+        E = np.concatenate((E, stiff))
+        cloths.append(dict(name=o.name, V=V, W=W, E=E, soft=soft, gap=.013 if o.name == HANG[0][0].name and len(HANG) > 1 else .005, L=np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), hold=hold[:, None], free=np.where(hold < .5)[0],
+                           deg=np.maximum(1, np.bincount(E.ravel(), minlength=len(V)))[:, None], frames=[]))
+    dt = {"run": .667, "walk": 1.1, "stand": 1}[gait] / (n * sub)
+    push = np.array((-5.5 if gait == "run" else -1.5 if gait == "walk" else 0, 0, -9.8)) * dt * dt  # headwind and gravity
+    for step in range(n * sub * strides + 1):
+        M, _ = pose(gait, 0 if gait == "stand" else step / (n * sub) % 1)
+        tree = BVHTree.FromPolygons(bend_to(BV, BW, M).tolist(), F)
+        for c in cloths:
+            home = bend_to(c["V"], c["W"], M)
+            if step == 0:
+                c["x"] = c["was"] = home
+            x, was, E = c["x"], c["was"], c["E"]
+            nx = x + (x - was) * .965 + push
+            nx += (home - nx) * c["hold"]
+            for _ in range(10):
+                d = nx[E[:, 1]] - nx[E[:, 0]]
+                long = np.linalg.norm(d, axis=1)
+                k = (long - c["L"]) / np.maximum(long, 1e-6)
+                d *= (np.where(k > 0, .5, c["soft"]) * k)[:, None]  # cloth resists stretching more than folding
+                fix = np.stack([np.bincount(E[:, 0], d[:, i], len(x)) - np.bincount(E[:, 1], d[:, i], len(x)) for i in range(3)], 1)
+                nx += fix / c["deg"] * 1.6 * (1 - c["hold"])
+            mean = np.stack([np.bincount(E[:, 0], nx[E[:, 1], i], len(x)) + np.bincount(E[:, 1], nx[E[:, 0], i], len(x)) for i in range(3)], 1)
+            nx += (mean / c["deg"] - nx) * .10 * (1 - c["hold"])  # stiff enough that folds stay broad
+            for i in c["free"]:
+                p = nx[i]
+                q, nn, *_ = tree.find_nearest(p, .06)
+                if q is not None:
+                    gap = (Vector(p) - q).dot(nn)
+                    if gap < c["gap"]:
+                        nx[i] += np.array(nn) * (c["gap"] - gap)
+            c["was"], c["x"] = x, nx
+            if step % sub == 0:
+                c["frames"].append(nx)
+    out = {}
+    for c in cloths:
+        if gait == "stand":
+            out[c["name"]] = [c["frames"][-1]] * N[gait]
+            continue
+        two, three = c["frames"][n:2 * n], c["frames"][2 * n:3 * n]
+        k = n // 4  # the end of the stride leans into the one before it, so the last frame meets the first
+        out[c["name"]] = [three[i] + (two[i] - three[i]) * max(0, (i - n + k + 1) / (k + 1)) for i in range(n)]
+    return out
+
+
+def build_body(name, gait, f):
+    M, feet = pose(gait, f / N[gait])
+    for o, V, W in PARTS:
+        P = DRAPED[o.name][f] if o.name in DRAPED else bend_to(V, W, M)
+        o.data.vertices.foreach_set("co", P.astype(np.float32).ravel())
+        o.data.update()
+    H = Matrix(M[B["head"]])
+    for p in HEAD:
+        p.matrix_world = H
+    for side, shoe in zip(S, SHOES):
+        ank, pitch, bend = feet[side]
+        for p, rest in shoe:
+            p.matrix_world = foot_matrix(ank, pitch)
+            x, z = toe_bend(rest[:, 0], rest[:, 2], bend)
+            p.data.vertices.foreach_set("co", np.stack((x, rest[:, 1], z), 1).astype(np.float32).ravel())
+            p.data.update()
+
+
+# --------------------------------------------------------------- head, hair, hats
+
+
+# The hats and glasses were made for a rounder head: where they sit on this one, and how much they shrink.
+CROWN = Vector((.0525, 0, 1.718))  # the middle of the skull: hats, bands and hair are measured out from here
+
+
+def out(th, ph):
+    return Vector((math.cos(ph) * math.cos(th), math.cos(ph) * math.sin(th), math.sin(ph)))
+
+
+def scalp(u):
+    """How far the skin is from the middle of the skull, that way."""
+    return .2 - whole()[1].ray_cast(CROWN + u * .2, -u)[3]
+
+
+def around(z, slope):
+    """The line where a tilted plane meets the head, as an elevation for each way round."""
+    line = []
+    for j in range(121):
+        th, lo, hi = 2 * math.pi * j / 120, -1.2, 1.5
+        for _ in range(18):
+            ph = (lo + hi) / 2
+            p = CROWN + out(th, ph) * scalp(out(th, ph))
+            lo, hi = (lo, ph) if p.z > z + slope * (p.x - CROWN.x) else (ph, hi)
+        line.append(ph)
+
+    def at(th):
+        t = th % (2 * math.pi) / math.pi * 60
+        return line[int(t)] + (line[int(t) + 1] - line[int(t)]) * (t - int(t))
+    return at
+
+
+def wrap(lo, hi, lift, m, thick=.0018, n=160, pick=None):
+    """Something worn on the head, from the line `lo` up to `hi`, `lift` clear of the skin."""
     rings = []
-    for u in us:
-        bot = -.022 + .022 * u ** 4 + .019 * math.exp(-(u / .15) ** 2)
-        rings.append([at(u, z, g) for z, g in ((bot, .015), ((bot + top(u)) / 2, .019), (top(u), .015),
-                                               (top(u), .007), (bot, .007))])
-    loft(rings, mat(lens, .08, .9, 1.0))
-    ink = mat("1B0E05", .35)
-    tube([at(u, top(u), .0165) for u in us], [.0023] * len(us), ink, 10)
-    for s in (-1, 1):  # from the lens corner, over the ear, hooking down behind it
-        tube([at(s, .019, .0165), (.018, s * .111, .019), (-.008, s * .1115, .019), (-.024, s * .110, .013),
-              (-.034, s * .105, -.001)], [.0027, .0025, .0024, .0024, .0023], ink, 10)
+    for i in range(49):
+        ring = []
+        for j in range(n):
+            th = 2 * math.pi * j / n
+            ph = lo(th) + (hi(th) - lo(th)) * i / 48
+            ring.append(CROWN + out(th, ph) * (scalp(out(th, ph)) + lift(th, ph)))
+        rings.append(ring)
+    o = loft(rings, m, caps=False, pick=pick)
+    if thick:
+        s = o.modifiers.new("t", "SOLIDIFY")
+        s.thickness, s.offset = thick, 1
+    return o
+
+
+def cap(main, visor, trim):
+    """A six-panel cap: a rounded crown down to the tops of the ears and a curved visor."""
+    rim = around(1.733, .24)
+
+    def lift(th, ph):
+        u = out(th, ph)
+        dome = ((math.hypot(u.x / .102, u.y / .0800)) ** 2.35 + abs(u.z / .110) ** 2.35) ** (-1 / 2.35)
+        gap = dome - scalp(u) - .0045
+        return .0045 + (gap + math.sqrt(gap * gap + 1.6e-5)) / 2  # whichever is further out, blended
+    on = lambda th, ph, more=0.0: CROWN + out(th, ph) * (scalp(out(th, ph)) + lift(th, ph) + more)
+    wrap(rim, lambda th: math.pi / 2, lift, cloth(main, .82))
+    seam = cloth(main, .9)
+    for k in range(6):
+        th = k * math.pi / 3
+        tube([on(th, rim(th) + (math.pi / 2 - rim(th)) * i / 40, .0018) for i in range(41)], [.0009] * 41, seam, 6)
+        ball(on(th + math.pi / 6, 1.02, .0006), .0019, seam)
+    ball(on(0, math.pi / 2, .002), .0062, cloth(trim), scale=(1, 1, .55))
+    rows = []
+    for i in range(61):
+        s = -1 + i / 30
+        a, th = s * math.pi / 2, s * 1.22
+        inner = on(th, rim(th) + .012, .0005)
+        y = .0755 * math.sin(a) + .0085 * math.sin(2 * a)
+        tip = Vector((.093 + .133 * math.cos(a) ** .72 if abs(s) < 1 else .093, y, inner.z - .006 - .013 * (y / .08) ** 2))
+        tip = inner.lerp(tip, min(1, 2.2 * math.cos(a)) if abs(s) < 1 else 0)  # the corners run out into the crown
+        row = [inner.lerp(tip, t) + Vector((0, 0, .004 * math.sin(math.pi * t) * math.cos(a))) for t in (k / 10 for k in range(11))]
+        half = Vector((0, 0, .0004 + .0012 * min(1, 3 * math.cos(a))))
+        rows.append([p + half for p in row] + [p - half for p in reversed(row)])
+    loft(rows, [cloth(visor, .8), cloth(trim, .8)], pick=lambda i, j: 1 if 11 <= j < 21 else 0)
+
+
+HAIRLINE = [(0, 1.7720), (.55, 1.7680), (.80, 1.7560), (.98, 1.7400), (1.06, 1.7060), (1.24, 1.7060), (1.36, 1.7160), (1.80, 1.7160),
+            (2.05, 1.6900), (2.40, 1.6640), (math.pi, 1.6560)]  # way round from the front, and how low the hair comes
+
+
+def hair(volume):
+    """Cropped hair grown from the scalp: shaved close at the edges, `volume` deep on top."""
+    def line(th):
+        z = table(HAIRLINE, abs(math.atan2(math.sin(th), math.cos(th))))[0]
+        lo, hi = -1.0, 1.4
+        for _ in range(18):
+            ph = (lo + hi) / 2
+            lo, hi = (lo, ph) if CROWN.z + math.sin(ph) * scalp(out(th, ph)) > z else (ph, hi)
+        return ph
+
+    def lift(th, ph):
+        u = out(th, ph)
+        p = CROWN + u * scalp(u)
+        top = min(1, max(0, (p.z - 1.752 - .24 * (p.x - CROWN.x)) / .028))
+        edge = min(1, max(0, (ph - line(th)) / .10))
+        return .0003 + .0019 * edge + volume * top * top * (3 - 2 * top) * (1 + .22 * noise.noise(p * 260))
+    wrap(line, lambda th: math.pi / 2, lift, mat("2B1A12", .72, bump=.35), thick=0)
+
+
+
+
+def glasses(frame, lens):
+    """Classic acetate sunglasses: softly squared lenses, a heavier brow, a saddle bridge and flat temples."""
+    fit = Vector
+    front = lambda y: .1675 - 4.0 * y * y  # the front curves back around the face
+    acetate, tint = mat(frame, .22, coat=1.0), mat(lens, .05, .35, 1.0)
+    turns = [2 * math.pi * i / 48 for i in range(48)]
+
+    def edge(side, t, size=1.0):
+        c, s = math.cos(t), math.sin(t)
+        out, up = (math.copysign(abs(v) ** (2 / 3.1), v) * size for v in (c, s))
+        y = .0350 + .0282 * out * (1 + .10 * up)
+        return fit((front(y), side * y, 1.6910 + .0222 * up + .0030 * out * (up > 0) * up))
+    for side in (-1, 1):
+        rim = [edge(side, t) for t in turns]
+        tube([*rim, rim[0]], [.0028 + .0016 * max(0, math.sin(t)) for t in (*turns, 0)], acetate, 12, caps=("flat", "flat"))
+        rings = [[edge(side, t, r) + Vector((.0022 * (1 - r * r), 0, 0)) for t in turns] for r in (1, .85, .65, .4, .15, .02)]
+        loft(rings, tint, caps=False)
+        hinge = edge(side, math.radians(28))
+        tube([hinge, fit((.146, side * .0672, 1.7045)), fit((.128, side * .0715, 1.7055)), fit((.085, side * .0765, 1.7075)),
+              fit((.050, side * .0800, 1.7085)), fit((.030, side * .0800, 1.7020)), fit((.018, side * .0775, 1.6860))],
+             [.0040, .0044, .0042, .0036, .0034, .0034, .0030], acetate, 12, squash=.55)
+    tube([edge(-1, math.radians(158)), fit((.1705, -.0045, 1.7005)), fit((.1705, .0045, 1.7005)), edge(1, math.radians(158))],
+         [.0030, .0034, .0034, .0030], acetate, 12)
 
 
 def make_head(name):
     o = OUTFIT[name]
-    parts = [ball((0, 0, 0), .108, skin(), (.98, .92, 1.10)),
-             ball((.028, 0, -.052), .068, skin(), (1.0, .95, .85)),
-             tube([(.092, 0, .002), (.112, 0, -.022), (.115, 0, -.029)], [.0085, .0100, .0095], skin(), 16)]
-    for s in (-1, 1):
-        ear = [(-.012 + math.cos(a) * .016, s * .101, -.004 + math.sin(a) * .026)
-               for a in (2 * math.pi * i / 20 for i in range(21))]
-        parts += [tube(ear, [.0065] * 21, skin(), 12), ball((-.010, s * .097, -.004), .017, skin(), (.8, .35, 1.3))]
-    fuse(parts, 0.003, 4)
-    glasses(o["lens"])
-    hair(o["hat"] is None)
+    glasses(*o["shades"])
+    hair(0 if o["hat"] else .010)
     if o["hat"]:
-        cap(o["hat"])
+        cap(*o["hat"])
+    else:  # a fat towelling sweatband in three colours
+        lo, hi = around(1.722, .24), around(1.757, .24)
 
-
+        def terry(th, ph):
+            t = 2 * (ph - lo(th)) / (hi(th) - lo(th)) - 1
+            loops = noise.noise(out(th, ph) * 95) * .0011 + noise.noise(out(th, ph) * 40) * .0004
+            seam = min(1, abs(abs(t) - 1 / 3) / .05)  # each colour is knitted as its own roll
+            return .0024 + .0056 * max(0, 1 - t ** 4) ** .5 - .0012 * (1 - seam) + loops
+        wrap(lo, hi, terry, [mat(c, .95, sheen=.6, bump=.5) for c in ("0F766E", "FFF4E2", "E8641C")], .002, 560, lambda i, j: i // 16)
 # --------------------------------------------------------------- shoes
 class Last:
     """The shape of an upper: rows of (x, half-width, bottom, top)."""
@@ -1011,43 +1215,51 @@ def clear(keep):
                 bpy.data.meshes.remove(me)
 
 
+def points(o):
+    P = np.empty(len(o.data.vertices) * 3, np.float32)
+    o.data.vertices.foreach_get("co", P)
+    return P.reshape(-1, 3)
+
+
 rig = set(bpy.data.objects)
 for name in OUTFITS:
     clear(rig)
+    PARTS.clear()
+    HANG.clear()
     if VIEW == "shoe":
         SHOE_KIND[OUTFIT[name]["shoe"]]()
         camera((.055, 0, -.035), 1.62, float(opt("yaw", "24")), 0.20)
         render(f"{OUT}/{name}_shoe.png")
         continue
-    if VIEW == "hat":
-        make_head(name)
-        next(n for n in skin().node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = lin("8C93AD")
-        camera((.02, 0, .025), 1.75, float(opt("yaw", "42")), 0.16)
-        render(f"{OUT}/{name}_hat.png")
-        continue
-    camera((0.02, 0, 0.90), 7.6, float(opt("yaw", "28")))
+    camera((0.0, 0, 0.92), float(opt("dist", "7.6")), float(opt("yaw", "28")))
+    dress(name)
     HEAD = group(lambda: make_head(name))
     shoe = group(SHOE_KIND[OUTFIT[name]["shoe"]])
-    other = []
+    SHOES = [[(o, points(o)) for o in shoe], []]
     for o in shoe:
         c = o.copy()
+        c.data = o.data.copy()
         sc.collection.objects.link(c)
-        other.append(c)
-    SHOES = [shoe, other]
-    HANDS.update({s: make_hand(s) for s in (-1, 1)})
-    static = set(bpy.data.objects)
+        SHOES[1].append((c, points(o)))
+    objs = [o for o in bpy.data.objects if o.type == "MESH"]
+    grey = next(n for n in skin().node_tree.nodes if n.type == "VECT_MATH").inputs[0]
     for gait in GAITS:
+        DRAPED = drape(gait)
         for f in ([int(a) for a in FRAMES.split(",")] if FRAMES else range(N[gait])):
-            clear(static)
-            build_body(name, gait, f / N[gait])
+            build_body(name, gait, f)
             stem = f"{OUT}/{name}_{gait}_{f:02d}"
-            objs = [o for o in bpy.data.objects if o.type == "MESH"]
+            if VIEW == "hat":
+                camera(HEAD[0].matrix_world @ CROWN, 1.75, float(opt("yaw", "42")), 0.10)
+            if VIEW == "hand":  # the right one
+                P = pose(gait, f / N[gait])[0][B["wrist.R"]]
+                camera(P[:3, :3] @ J0["finger3-1.R"] + P[:3, 3], 1.1, float(opt("yaw", "28")), 0.07)
+            if VIEW != "body":
+                stem += "_" + VIEW
             if TONES:
-                b = next(n for n in skin().node_tree.nodes if n.type == "BSDF_PRINCIPLED")
                 for tone, hexc in TONES:
-                    b.inputs["Base Color"].default_value = lin(hexc)
+                    grey.default_value = lin(hexc)[:3]
                     render(f"{stem}_true_{tone}.png")
-                b.inputs["Base Color"].default_value = lin(NEUTRAL)
+                grey.default_value = lin(NEUTRAL)[:3]
                 continue
             for layer in ("base", "skin"):
                 for o in objs:
