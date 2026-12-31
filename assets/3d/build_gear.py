@@ -2,17 +2,17 @@
 
 Run headless:
 
-    blender -b -P assets/3d/build_gear.py -- --out /tmp/qala-gear [--only roller,theragun,treadmill] [--samples 96]
+    blender -b -P assets/3d/build_gear.py -- --out /tmp/qala-gear [--only roller,theragun,treadmill] [--samples 96] [--size 768]
 
 Each object is built from scratch in code (1 Blender unit = 1 inch), from the
-owner's own product photos, and rendered once from a three-quarter view into a
-transparent PNG with its own orthographic camera fitted to its bounding box.
+owner's own product photos (the treadmill from NordicTrack's Ultra 1), and rendered once from a three-quarter view into a
+transparent PNG with its own camera fitted to its bounding box.
 `pack_gear.py` trims and shrinks them into `apps/web/public/gear/`.
 
 These are looks-like models: the shape, proportions, colours and the features
 that make each one read as itself (the roller's raised grid blocks and lime core,
-the Theragun's triangle handle and ball head, the treadmill's leaning uprights
-and tablet). Brand names and logos are left off, as the QALA plates did with
+the Theragun's triangle handle and ball head, the treadmill's V-shaped maple
+and bronze stands). Brand names and logos are left off, as the QALA plates did with
 the bar maker's.
 
 The studio is the plates' (bright sky, hard horizon, dark floor), copied rather
@@ -26,13 +26,14 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+import numpy as np
+from mathutils import Euler, Matrix, Vector
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = args[args.index("--out") + 1] if "--out" in args else "/tmp/qala-gear"
 ONLY = set(args[args.index("--only") + 1].split(",")) if "--only" in args else None
 SAMPLES = int(args[args.index("--samples") + 1]) if "--samples" in args else 96
-SIZE = 768
+SIZE = int(args[args.index("--size") + 1]) if "--size" in args else 768
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -79,8 +80,8 @@ nt.links.new(cr.outputs["Color"], bg.inputs["Color"])
 nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
 
-def lights(scale):
-    """The plates' key, fill, rim and rake lights, moved out and scaled up with the object."""
+def lights(scale, side=1):
+    """The plates' key, fill, rim and rake lights, moved out and scaled up with the object; side -1 mirrors them."""
     for o in [o for o in bpy.data.objects if o.type == "LIGHT"]:
         bpy.data.objects.remove(o, do_unlink=True)
     for name, loc, size, energy in (
@@ -94,7 +95,7 @@ def lights(scale):
         d.energy, d.size = energy * scale * scale, size * scale
         o = bpy.data.objects.new(name, d)
         sc.collection.objects.link(o)
-        o.location = Vector(loc) * scale
+        o.location = Vector((loc[0] * side, loc[1], loc[2])) * scale
         o.rotation_euler = (Vector((0, 0, 0)) - o.location).to_track_quat("-Z", "Y").to_euler()
 
 
@@ -219,16 +220,16 @@ def fillet(pts, rs, n=12):
     return out
 
 
-def camera(az, el, objs):
-    """An orthographic camera at (az, el), its frame fitted round the objects' bounding boxes."""
+def camera(az, el, objs, dist=None):
+    """A camera at (az, el), its frame fitted round the objects' bounding boxes: orthographic, or in perspective from `dist`."""
     for o in [o for o in bpy.data.objects if o.type == "CAMERA"]:
         bpy.data.objects.remove(o, do_unlink=True)
     a, e = math.radians(az), math.radians(el)
     cd = bpy.data.cameras.new("Gear")
-    cd.type = "ORTHO"
+    cd.type = "PERSP" if dist else "ORTHO"
     cam = bpy.data.objects.new("Gear", cd)
     sc.collection.objects.link(cam)
-    cam.location = Vector((-math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))) * 400
+    cam.location = Vector((-math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))) * (dist or 400)
     cam.rotation_euler = (Vector((0, 0, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     sc.camera = cam
     bpy.context.view_layer.update()
@@ -239,10 +240,14 @@ def camera(az, el, objs):
         ev = ob.evaluated_get(dg)
         for c in ev.bound_box:
             p = inv @ (ob.matrix_world @ Vector(c))
-            xs.append(p.x)
-            ys.append(p.y)
+            k = -1 / p.z if dist else 1
+            xs.append(p.x * k)
+            ys.append(p.y * k)
     ext = max(max(xs) - min(xs), max(ys) - min(ys)) * 1.06
-    cd.ortho_scale = ext
+    if dist:
+        cd.lens = cd.sensor_width / ext
+    else:
+        cd.ortho_scale = ext
     cd.shift_x, cd.shift_y = (max(xs) + min(xs)) / 2 / ext, (max(ys) + min(ys)) / 2 / ext
     return cam
 
@@ -250,9 +255,9 @@ def camera(az, el, objs):
 meta = {}
 
 
-def render(name, fr, az, el, scale):
-    lights(scale)
-    camera(az, el, [c for c in fr.children if c.type in {"MESH", "CURVE"}])
+def render(name, fr, az, el, scale, side=1, dist=None):
+    lights(scale, side)
+    camera(az, el, [c for c in fr.children if c.type in {"MESH", "CURVE"}], dist)
     sc.render.filepath = os.path.join(OUT, name + ".png")
     bpy.ops.render.render(write_still=True)
     meta[name] = {"file": name + ".png", "size": SIZE}
@@ -337,38 +342,182 @@ def build_theragun():
 
 
 # ---------------------------------------------------------------------------
-# treadmill: a black belt deck on rails, a motor hood at the front and two uprights
-# leaning back to a console with a tablet. Inches; X across, Y along the belt (front +Y), Z up.
+# treadmill: a low fluted deck between two V-shaped stands, the rear leg of each V maple and the
+# front one dark bronze, handrails across their tops, a bronze control hoop and a thin screen on an
+# arm. Looks like a NordicTrack Ultra 1. Inches; X across, Y along the belt (front +Y), Z up.
+def prism(name, pts, x0, x1, mat, parent, bevel=0.3, seg=4, long=None):
+    """A side profile, (y, z) points, extruded across from x0 to x1 and soft-edged; `long` softens only the edges longer than that."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    a, b = ([bm.verts.new((x, y, z)) for y, z in pts] for x in (x0, x1))
+    n = len(pts)
+    bm.faces.new(a)
+    bm.faces.new(b)
+    for i in range(n):
+        bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if long:
+        weight = bm.edges.layers.float.new("bevel_weight_edge")
+        for e in bm.edges:
+            e[weight] = float(e.calc_length() > long)
+    bm.to_mesh(me)
+    bm.free()
+    ob = link(bpy.data.objects.new(name, me), mat, parent)
+    m = ob.modifiers.new("Bevel", "BEVEL")
+    m.width, m.segments, m.angle_limit = bevel, seg, math.radians(25)
+    m.limit_method = "WEIGHT" if long else "ANGLE"
+    smooth(ob, 40)
+    return ob
+
+
+def tube(name, pts, r, mat, parent):
+    """A round bar through 3D points."""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = "3D", r, 8, True
+    s = cu.splines.new("POLY")
+    s.points.add(len(pts) - 1)
+    for p, co in zip(s.points, pts):
+        p.co = (*co, 1.0)
+    return link(bpy.data.objects.new(name, cu), mat, parent)
+
+
+def wood(name, light, dark, lean):
+    """Straight-grained timber, the grain running up a leg that leans `lean` degrees from upright."""
+    m = principled(name, light, 0.42)
+    nt = m.node_tree
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tc, turn, fine, broad, mix, ramp = (nt.nodes.new(t) for t in (
+        "ShaderNodeTexCoord", "ShaderNodeVectorRotate", "ShaderNodeTexNoise", "ShaderNodeTexNoise",
+        "ShaderNodeMath", "ShaderNodeValToRGB"))
+    turn.rotation_type = "X_AXIS"
+    turn.inputs["Angle"].default_value = math.radians(-lean)
+    nt.links.new(tc.outputs["Object"], turn.inputs["Vector"])
+    for tex, scale, detail in ((fine, (5.0, 5.0, 0.12), 4), (broad, (0.7, 0.7, 0.035), 2)):
+        mp = nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Scale"].default_value = scale
+        nt.links.new(turn.outputs["Vector"], mp.inputs["Vector"])
+        nt.links.new(mp.outputs["Vector"], tex.inputs["Vector"])
+        tex.inputs["Scale"].default_value, tex.inputs["Detail"].default_value = 1.0, detail
+    mix.operation = "MULTIPLY_ADD"
+    mix.inputs[1].default_value = 0.4
+    scaled = nt.nodes.new("ShaderNodeMath")
+    scaled.operation = "MULTIPLY"
+    scaled.inputs[1].default_value = 0.6
+    nt.links.new(broad.outputs[0], scaled.inputs[0])
+    nt.links.new(fine.outputs[0], mix.inputs[0])
+    nt.links.new(scaled.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], ramp.inputs["Fac"])
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.36, (*lin(dark), 1)
+    els[1].position, els[1].color = 0.60, (*lin(light), 1)
+    nt.links.new(ramp.outputs["Color"], b.inputs["Base Color"])
+    return m
+
+
+def scenery(w=640, h=370):
+    """The screen's picture, drawn here so it needs no file: a lake and ridges at sunset."""
+    x, y = np.meshgrid(np.linspace(0, 1, w), np.linspace(0, 1, h))      # y runs up, as Blender's pixels do
+
+    def mixc(a, b, t):
+        return np.array(a) * (1 - t[..., None]) + np.array(b) * t[..., None]
+
+    img = mixc((1.0, 0.72, 0.42), (0.13, 0.33, 0.52), np.clip((y - 0.45) / 0.5, 0, 1) ** 0.75)
+    glow = np.exp(-(((x - 0.66) / 0.20) ** 2 + ((y - 0.56) / 0.16) ** 2))
+    img = mixc((0, 0, 0), (1.0, 0.90, 0.66), glow) + img * (1 - glow[..., None])
+    for base, amp, f, ph, col in ((0.56, 0.085, 7, 0.4, (0.47, 0.42, 0.50)), (0.47, 0.10, 5, 2.1, (0.24, 0.29, 0.38)),
+                                  (0.38, 0.07, 9, 4.0, (0.09, 0.19, 0.20))):
+        ridge = base + amp * (np.sin(f * x + ph) + 0.45 * np.sin(2.7 * f * x + 2 * ph) + 0.18 * np.sin(7.1 * f * x))
+        img[y < ridge] = col
+    lake = mixc((0.05, 0.16, 0.22), (0.85, 0.55, 0.34), np.exp(-((x - 0.66) / 0.13) ** 2) * (0.55 + 0.45 * np.sin(y * 170)))
+    img[y < 0.27] = lake[y < 0.27]
+    out = bpy.data.images.new("Scenery", w, h)
+    out.pixels.foreach_set(np.dstack([np.clip(img, 0, 1), np.ones((h, w))]).astype(np.float32).ravel())
+    out.update()
+    return out
+
+
 def build_treadmill():
     fr = root("treadmill")
-    plastic = principled("Plastic", (0.10, 0.10, 0.115), 0.34)
-    frame = principled("Frame", (0.14, 0.14, 0.16), 0.30, 0.5)
-    belt = principled("Belt", (0.04, 0.04, 0.045), 0.78)
-    rubber = principled("Rubber", (0.05, 0.05, 0.055), 0.85)
-    glass = principled("Glass", (0.012, 0.014, 0.02), 0.07, 0.0, emit=((0.05, 0.22, 0.34), 0.55))
-    # the deck: belt, side rails, rear cap
-    box("Belt", (22, 60, 1.6), (0, -1, 8.2), belt, fr, bevel=0.4)
+    bronze = principled("DarkBronze", (0.27, 0.245, 0.23), 0.38, 0.55)
+    black = principled("Black", (0.09, 0.085, 0.085), 0.42)
+    core = principled("Core", (0.035, 0.035, 0.038), 0.7)
+    flute = principled("Flute", (0.17, 0.16, 0.155), 0.34, 0.5)
+    belt = principled("Belt", (0.115, 0.115, 0.125), 0.72)
+    brass = principled("Brass", (0.66, 0.50, 0.36), 0.30, 0.9)
+    glow = principled("Glow", (1.0, 0.66, 0.34), 0.5, emit=((1.0, 0.56, 0.24), 0.85))
+    maple = wood("Maple", (0.90, 0.70, 0.47), (0.76, 0.53, 0.31), 23)
+    slat = wood("Slat", (0.74, 0.55, 0.37), (0.56, 0.38, 0.24), -21)
+
+    # the deck: the belt round its rear roller, then the flush motor cover
+    wrap = [(-35.0 - 1.7 * math.sin(math.pi * k / 16), 8.4 + 1.7 * math.cos(math.pi * k / 16)) for k in range(17)]
+    prism("Belt", [(17.5, 10.1), *wrap, (17.5, 6.7)], -11, 11, belt, fr, bevel=0.05, seg=1)
+    box("Cover", (22.2, 18.4, 3.6), (0, 27.0, 8.7), black, fr, bevel=0.5)
+    box("Seam", (22.2, 0.35, 0.3), (0, 17.6, 10.2), brass, fr, bevel=0.1)
+    box("RearBeam", (23, 2.4, 2.6), (0, -35.2, 4.6), flute, fr, bevel=0.6)
+    box("Under", (22, 66, 2.0), (0, 0, 5.4), core, fr)
     for sx in (-1, 1):
-        box("Rail", (6.5, 66, 6.0), (sx * 15.2, 0, 7.0), plastic, fr, bevel=1.1, seg=4)
-    box("RearCap", (36, 4.5, 6.5), (0, -33.5, 6.6), plastic, fr, bevel=1.5, seg=4)
-    box("RearRoller", (22.5, 2.2, 3.4), (0, -31.8, 8.6), frame, fr, bevel=0.9)
-    # the motor hood
-    box("Hood", (36.5, 17, 12), (0, 31, 10.5), plastic, fr, bevel=2.2, seg=5)
-    box("HoodTop", (30, 12, 4), (0, 29, 16.2), plastic, fr, rot=(-14, 0, 0), bevel=1.4, seg=4)
-    # feet
-    for fx, fy in ((-14, -30), (14, -30), (-14, 33), (14, 33)):
-        box("Foot", (6, 6, 3.2), (fx, fy, 1.6), rubber, fr, bevel=1.0)
-    # uprights, leaning back toward the lifter
+        # each side: a dark core, fluted on top and in two bands down the side, a warm light in the gap
+        box("Side", (4.0, 71, 6.8), (sx * 13.2, 0, 6.8), core, fr, bevel=0.2)
+        for i in range(5):
+            box("TopFlute", (0.62, 71, 0.5), (sx * (11.6 + i * 0.80), 0, 10.3), flute, fr, bevel=0.16)
+        for z in (9.75, 9.0, 8.25, 7.5, 5.3, 4.55, 3.8):
+            box("SideFlute", (0.6, 71, 0.56), (sx * 15.25, 0, z), flute, fr, bevel=0.17)
+        box("Glow", (0.2, 69, 0.26), (sx * 15.22, 0, 6.4), glow, fr, bevel=0.05, seg=1)
+        # the end blocks lean out toward the floor
+        x0, x1 = sorted((sx * 11.2, sx * 15.9))
+        prism("RearCap", [(-36.4, 11.0), (-33.0, 11.0), (-35.0, 2.8), (-38.6, 2.8)], x0, x1, black, fr, bevel=0.55)
+        prism("FrontCap", [(34.6, 10.9), (36.2, 10.9), (37.4, 3.0), (35.6, 3.0)], x0, x1, black, fr, bevel=0.4)
+        wheel = revolve("Wheel", [(0, -0.6), (1.2, -0.6), (1.3, -0.4), (1.3, 0.4), (1.2, 0.6), (0, 0.6)], core, fr, steps=48)
+        wheel.location, wheel.rotation_euler = (sx * 14.2, -26, 1.5), (0, math.radians(90), 0)
+        prism("Fork", [(-27.2, 1.0), (-24.8, 1.0), (-19, 3.6), (-29, 3.6)], *sorted((sx * 12.0, sx * 13.7)), core, fr, bevel=0.2)
+    box("FrontPanel", (22, 1.2, 7), (0, 36.0, 7.0), black, fr, bevel=0.4)
+    box("Plinth", (27, 11, 2.6), (0, 28, 1.7), core, fr, bevel=0.5)
+
     for sx in (-1, 1):
-        box("Upright", (3.6, 6.2, 52), (sx * 18.6, 29.5, 38), frame, fr, rot=(14, 0, 0), bevel=1.2, seg=4)
-    # handrails run back from the uprights, a crossbar and the console between the tops
+        x0, x1 = sorted((sx * 16.1, sx * 19.7))
+        # the V: a maple leg leaning to the rear, a bronze one to the front, both widest at the floor
+        prism("RearLeg", [(-5.2, 40.8), (0.2, 40.8), (17.6, 0), (6.6, 0)], x0, x1, maple, fr, bevel=1.3, seg=8, long=30)
+        prism("FrontLeg", [(14.1, 9.0), (25.6, 41), (31.4, 41), (24.2, 0), (17.9, 0)], x0, x1, bronze, fr, bevel=0.6, seg=5, long=30)
+        # reeded timber down the inside of the front leg
+        p0, p1 = Vector((14.4, 10.2)), Vector((25.2, 40.3))
+        mid, run = (p0 + p1) / 2, p1 - p0
+        for i in range(5):
+            box("Reed", (0.52, 0.9, run.length), (sx * 17.9 + (i - 2) * 0.64, mid.x, mid.y), slat, fr,
+                rot=(-math.degrees(math.atan2(run.x, run.y)), 0, 0), bevel=0.2)
+        prism("Handrail", [(-5.5, 40.3), (-5.6, 42.5), (32.0, 43.2), (31.6, 40.7)], x0 - 0.1, x1 + 0.1, black, fr, bevel=0.75, seg=6)
+
+    # between the handrails: a crossbar and tray, the brass hoop, and the lever standing on it
+    box("Crossbar", (33, 3.4, 1.9), (0, 29.2, 42.0), black, fr, bevel=0.7)
+    box("Tray", (24, 6.5, 1.0), (0, 25.4, 41.9), bronze, fr, bevel=0.4)
     for sx in (-1, 1):
-        box("Rail2", (2.6, 30, 2.6), (sx * 19.2, 15.5, 50), frame, fr, bevel=1.1, seg=4)
-        box("RailPost", (2.9, 2.9, 43), (sx * 19.2, 0.6, 30.5), frame, fr, bevel=1.2, seg=4)
-    box("Console", (34, 8, 6.5), (0, 22.5, 62), plastic, fr, rot=(-14, 0, 0), bevel=2.0, seg=5)
-    # the tablet: a bezel and a lit glass face, tilted back
-    box("Bezel", (28, 2.4, 17), (0, 21.3, 73.5), plastic, fr, rot=(-20, 0, 0), bevel=0.9)
-    box("Screen", (26.4, 0.4, 15.4), (0, 20.2, 73.6), glass, fr, rot=(-20, 0, 0), bevel=0.15, seg=2)
+        cup = revolve("Cup", [(1.5, 0), (2.1, 0), (2.1, 0.5), (1.5, 0.5), (1.5, 0)], maple, fr, steps=64)
+        cup.location = (sx * 8.4, 25.4, 42.3)
+    hoop = fillet([(-16.2, 27.5), (-12.0, 17.0), (12.0, 17.0), (16.2, 27.5)], [4.5, 4.5])
+    tube("Hoop", [(x, y, 42.6) for x, y in hoop], 0.85, brass, fr)
+    for sx in (-1, 1):
+        tube("LeverArm", [(sx * 1.3, 17.0, 42.8), (sx * 1.3, 18.8, 46.6)], 0.5, brass, fr)
+    arc = [(0.8 * math.cos(a), 5.0 + 0.8 * math.sin(a)) for a in (math.radians(9 * k) for k in range(11))]
+    lever = revolve("Lever", [(r, z) for r, z in reversed(arc)] + [(r, -z) for r, z in arc], brass, fr, steps=48)
+    lever.location, lever.rotation_euler = (0, 18.8, 46.8), (0, math.radians(90), 0)
+
+    # the screen, tilted back and turned a little to the viewer
+    box("Arm", (3.0, 1.1, 13), (0, 27.6, 47.6), bronze, fr, rot=(20, 0, 0), bevel=0.35)
+    turn = (-10, 0, 14)
+    out = Euler([math.radians(a) for a in turn]).to_matrix() @ Vector((0, -1, 0))
+    at = Vector((0, 24.6, 57.2))
+    box("Bezel", (22.4, 1.1, 13.2), at, black, fr, rot=turn, bevel=0.4)
+    screen = principled("Screen", (0.01, 0.01, 0.012), 0.12)
+    nt = screen.node_tree
+    b, tex = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), nt.nodes.new("ShaderNodeTexImage")
+    tex.image = scenery()
+    nt.links.new(tex.outputs["Color"], b.inputs["Emission Color"])
+    b.inputs["Emission Strength"].default_value = 0.95
+    me = bpy.data.meshes.new("Picture")
+    me.from_pydata([(-10.7, 0, -6.1), (10.7, 0, -6.1), (10.7, 0, 6.1), (-10.7, 0, 6.1)], [], [(0, 1, 2, 3)])
+    for loop, uv in zip(me.uv_layers.new().data, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        loop.uv = uv
+    pic = link(bpy.data.objects.new("Picture", me), screen, fr)
+    pic.location, pic.rotation_euler = at + out * 0.57, [math.radians(a) for a in turn]
     return fr
 
 
@@ -383,7 +532,7 @@ if wanted("theragun"):
     delete_tree(fr)
 if wanted("treadmill"):
     fr = build_treadmill()
-    render("treadmill", fr, 38.0, 16.0, 3.4)
+    render("treadmill", fr, -52.0, 13.0, 3.4, side=-1, dist=260)
     delete_tree(fr)
 
 with open(os.path.join(OUT, "meta_raw.json"), "w") as f:

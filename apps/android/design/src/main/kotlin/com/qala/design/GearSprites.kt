@@ -12,5 +12,5 @@ import androidx.annotation.DrawableRes
 enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int) {
     Roller(R.drawable.gear_roller, 360, 194),
     Theragun(R.drawable.gear_theragun, 360, 331),
-    Treadmill(R.drawable.gear_treadmill, 283, 360),
+    Treadmill(R.drawable.gear_treadmill, 360, 327),
 }
