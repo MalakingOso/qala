@@ -243,7 +243,7 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
             )
         }
         return Completed(
-            record = LiftEntryRecord(ex.exerciseId, logged),
+            record = LiftEntryRecord(ex.exerciseId, logged, ex.equipment),
             json = JsonObject(entry + ("sets" to JsonArray(done))),
             missed = missed,
             rpe9 = rpe9,

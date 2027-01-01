@@ -45,6 +45,9 @@ pub struct LiftEntryRecord {
     pub exercise_id: String,
     #[serde(default)]
     pub sets: Vec<LiftSetRecord>,
+    /// `barbell`, `dumbbell`, ...; absent reads as the exercise's default equipment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipment: Option<String>,
 }
 
 /// A lifting session. A `stub` session is a "Mark done" placeholder with no sets.

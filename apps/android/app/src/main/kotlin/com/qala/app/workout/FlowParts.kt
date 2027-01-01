@@ -6,12 +6,10 @@ import com.qala.design.FlowNode
 import com.qala.design.QalaIcons
 import com.qala.design.StageDotState
 
-/** The names in `exercises.json`'s `equipmentNames`, which `LiftService` appends to a lift done with other than its usual equipment. */
-private val EquipmentNames = setOf("Barbell", "Cable", "Dumbbell", "Smith Machine", "Band", "Kettlebell", "Bodyweight", "Leverage Machine", "Medicine Ball", "EZ Bar", "Trap Bar")
+private val LeadingEquipment = Regex("^(?:Barbell|Dumbbell|Smith Machine|Machine) ")
 
-/** The name under a rail node: the lift's, without a trailing ", equipment". Other commas belong to the name. */
-internal fun railName(name: String): String =
-    if (name.substringAfterLast(", ", "") in EquipmentNames) name.substringBeforeLast(", ") else name
+/** The name under a rail node, three narrow lines: a title too long for them loses its equipment, which the lift's own page shows. */
+internal fun railName(title: String): String = if (title.length > 22) title.replace(LeadingEquipment, "") else title
 
 /**
  * The rail of Workout and Rest (S49): the warm-up first (done: the lifting began after it or without it), then one node per

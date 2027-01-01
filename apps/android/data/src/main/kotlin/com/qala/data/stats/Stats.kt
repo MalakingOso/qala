@@ -14,6 +14,8 @@ import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.SessionRecord
 import com.qala.data.model.WeightUnit
 import com.qala.data.model.toRecord
+import com.qala.data.program.equipmentOfEngineKey
+import com.qala.data.program.liftTitle
 import java.time.ZoneId
 
 /*
@@ -22,8 +24,8 @@ import java.time.ZoneId
  * the JVM tests need no emulator. Weights are in the lifter's unit; the engine works in it, so e1RMs need no conversion.
  */
 
-/** One main lift's strength line: the e1RM each session gave, oldest first. */
-data class LiftTrend(val exerciseId: String, val name: String, val points: List<DatedValue>)
+/** One main lift's strength line on one piece of equipment: the e1RM each session gave, oldest first. [key] is its `engineLiftKey`. */
+data class LiftTrend(val key: String, val exerciseId: String, val equipment: String?, val name: String, val points: List<DatedValue>)
 
 /** Progress: strength per main lift, this week's sets by muscle, and the last weeks of running. */
 data class ProgressStats(
@@ -45,11 +47,17 @@ object Stats {
     /** "benchPress" as "Bench Press". */
     fun liftName(id: String): String = id.replace(WordBreak, "$1 $2").replaceFirstChar { it.uppercase() }
 
-    /** The e1RM series of each main lift the engine has seen, the last [limit] of each, in the engine's lift order. */
+    /**
+     * The e1RM series of each main lift the engine has seen, the last [limit] of each, in the engine's lift order. A lift done on more than
+     * one kind of equipment has a series for each, its usual one first.
+     */
     fun lifts(snapshot: EngineSnapshot, limit: Int = 12): List<LiftTrend> {
         val view = snapshot.stateView ?: return emptyList()
-        return view.mainLifts.mapNotNull { id ->
-            view.e1rmObs[id]?.takeIf { it.isNotEmpty() }?.let { LiftTrend(id, liftName(id), it.takeLast(limit)) }
+        return view.mainLifts.flatMap { id ->
+            view.e1rmObs.filter { (key, obs) -> key.substringBefore('_') == id && obs.isNotEmpty() }.toSortedMap().map { (key, obs) ->
+                val equipment = equipmentOfEngineKey(key)
+                LiftTrend(key, id, equipment, liftTitle(id, equipment) ?: liftName(id), obs.takeLast(limit))
+            }
         }
     }
 

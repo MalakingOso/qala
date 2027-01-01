@@ -110,6 +110,31 @@ data class CatalogExercise(
     val targetMuscles: List<String> = emptyList(),
     val synergistMuscles: List<String> = emptyList(),
     val description: String = "",
+) {
+    /**
+     * The title this lift is shown and tracked under, what it is done with first: "Dumbbell Bench Press". [on] null is the usual equipment.
+     * Free weights are always named. A machine, cable or band is left out when it is the only way to do the lift ("Lat Pulldown"), as is
+     * bodyweight when it is the usual way ("Pull Up"), and nothing is said twice ("Trap Bar Deadlift"). [shown] stands in for the name when
+     * the plan has its own. Plan text keeps [name]: LS++ finds the lift by it.
+     */
+    fun title(on: String? = null, shown: String = name): String {
+        val kind = on ?: defaultEquipment ?: return shown
+        val word = TitleWords[kind] ?: return shown
+        val implied = when (kind) {
+            in FreeWeights -> false
+            "bodyweight" -> kind == defaultEquipment
+            else -> equipment.size < 2
+        }
+        val said = shown.contains(word, ignoreCase = true) || (kind == "barbell" && " Bar " in shown)
+        return if (implied || said) shown else "$word $shown"
+    }
+}
+
+private val FreeWeights = setOf("barbell", "dumbbell", "kettlebell", "ezbar", "trapbar")
+private val TitleWords = mapOf(
+    "barbell" to "Barbell", "dumbbell" to "Dumbbell", "kettlebell" to "Kettlebell", "ezbar" to "EZ Bar", "trapbar" to "Trap Bar",
+    "cable" to "Cable", "smith" to "Smith Machine", "leverageMachine" to "Machine", "band" to "Band", "bodyweight" to "Bodyweight",
+    "medicineball" to "Medicine Ball",
 )
 
 /** Every built-in exercise, and the display name of each kind of equipment. */

@@ -1,5 +1,6 @@
 package com.qala.data.program
 
+import com.qala.data.core.CatalogExercise
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
 import com.qala.data.core.exerciseCatalog
@@ -91,15 +92,14 @@ private val TierTag = Regex("[a-z0-9]+")
 fun exerciseDisplayName(label: String?, typeName: String): String =
     if (label.isNullOrBlank() || label.matches(TierTag)) typeName else label
 
-/**
- * The name to show for a program exercise: [exerciseDisplayName], with the equipment after a comma when it is not the exercise's usual one,
- * so a plan that swapped the barbell bench for the dumbbell one reads "Bench Press, Dumbbell". A label the plan wrote is shown as it is.
- */
+/** The name to show for a program exercise: [exerciseDisplayName] with its equipment in front ([CatalogExercise.title]). */
 fun exerciseTitle(label: String?, typeName: String, exerciseId: String, equipment: String?): String {
     val shown = exerciseDisplayName(label, typeName)
-    if (shown != typeName || equipment == null || equipment == catalogDefaults[exerciseId]?.first) return shown
-    return "$shown, ${catalogDefaults[exerciseId]?.second?.get(equipment) ?: equipment.replaceFirstChar { it.uppercase() }}"
+    return catalogById[exerciseId]?.title(equipment, shown) ?: shown
 }
+
+/** The title of a stored lift, by its library id and equipment; null for an id the library does not have. */
+fun liftTitle(exerciseId: String, equipment: String?): String? = catalogById[exerciseId]?.title(equipment)
 
 /** A program day ready to lift. */
 data class LiftPlan(
@@ -311,12 +311,16 @@ fun ProgramEngine.afterSet(p: EvaluatedProgram, day: Int, exerciseKey: String, e
 fun ProgramEngine.finishDay(p: EvaluatedProgram, day: Int, entries: List<JsonObject>): FinishDayResult =
     QalaCore.finishDay(p.program, day, entries, p.settings)
 
-/** The default equipment of each library exercise, read once: what an entry stored without equipment (before v3) was done with. */
-private val catalogDefaults: Map<String, Pair<String?, Map<String, String>>> by lazy {
-    val c = QalaCore.exerciseCatalog()
-    c.exercises.associate { it.id to (it.defaultEquipment to c.equipmentNames) }
-}
-private val defaultEquipment: Map<String, String?> by lazy { catalogDefaults.mapValues { it.value.first } }
+/** The library exercises by id, read once. */
+private val catalogById: Map<String, CatalogExercise> by lazy { QalaCore.exerciseCatalog().exercises.associateBy { it.id } }
 
 /** The lift this stored entry is: its id with its equipment, or with the exercise's default when none was stored. */
-fun LiftEntryEntity.liftKey(): String = liftKey(exerciseId, equipment ?: defaultEquipment[exerciseId])
+fun LiftEntryEntity.liftKey(): String = liftKey(exerciseId, equipment ?: catalogById[exerciseId]?.defaultEquipment)
+
+/** What qala-core files this lift's e1RMs under (`lift_key` in adapter.rs): the bare id on the usual equipment, else [liftKey]. */
+fun engineLiftKey(exerciseId: String, equipment: String?): String =
+    if (equipment == null || equipment == catalogById[exerciseId]?.defaultEquipment) exerciseId else liftKey(exerciseId, equipment)
+
+/** The equipment in an [engineLiftKey]. */
+internal fun equipmentOfEngineKey(key: String): String? =
+    key.substringAfter('_', "").ifEmpty { catalogById[key]?.defaultEquipment }

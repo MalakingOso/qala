@@ -51,7 +51,7 @@ class EngineComputeTest {
         )
         val mon = compute.compute(input, ms("2026-10-05", 12), zone)
         assertEquals(1, mon.today!!.programDay)
-        assertEquals("Squat", mon.liftHero!!.exerciseName)
+        assertEquals("Barbell Squat", mon.liftHero!!.exerciseName)
         assertEquals(listOf(StageId.CHECK_IN, StageId.WARM_UP, StageId.LIFT), mon.today.stages.map { it.id })
         assertTrue("quads" in mon.sessionMuscles && mon.weekLoad!!.planned[0] > 0 && mon.weekLoad.planned[1] > 0 && mon.weekLoad.planned[6] == 0.0)
         assertEquals("2026-10-06", mon.nextRun!!.date)

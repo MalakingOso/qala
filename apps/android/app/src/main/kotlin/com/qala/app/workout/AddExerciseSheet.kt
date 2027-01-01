@@ -80,7 +80,7 @@ fun AddExerciseSheet(open: Boolean, onClose: () -> Unit, onAdded: () -> Unit) {
         hint = "It goes at the end of today's lift. The program does not see it, but History and your stats do.",
         footer = {
             PrimaryButton(
-                if (picked != null) "Add ${picked.name}" else "Add",
+                if (picked != null) "Add ${picked.title(equipment)}" else "Add",
                 onClick = {
                     val ex = picked ?: return@PrimaryButton
                     val chosen = equipment ?: ex.defaultEquipment
@@ -95,7 +95,7 @@ fun AddExerciseSheet(open: Boolean, onClose: () -> Unit, onAdded: () -> Unit) {
             )
         },
     ) {
-        ExercisePicker(catalog, matches, query, { query = it }, pickedId) { ex -> pickedId = ex.id; equipment = ex.defaultEquipment }
+        ExercisePicker(catalog, matches, query, { query = it }, pickedId, equipment) { ex, on -> pickedId = ex.id; equipment = on }
         if (picked != null) EquipmentPicker(catalog, picked, equipment) { equipment = it }
         Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Stepper("Sets", "$sets", { sets = (sets + it).coerceIn(1, 10) }, "Fewer sets", "More sets", Modifier.weight(1f), canDecrease = sets > 1, canIncrease = sets < 10)
@@ -105,15 +105,19 @@ fun AddExerciseSheet(open: Boolean, onClose: () -> Unit, onAdded: () -> Unit) {
     }
 }
 
-/** The exercises whose name has every word of [query]. */
-internal fun List<CatalogExercise>.matching(query: String): List<CatalogExercise> {
-    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    return filter { ex -> words.all { it in ex.name.lowercase() } }
-}
+/** The exercises with a title, on any of their equipment, that has every word of [query]. */
+internal fun List<CatalogExercise>.matching(query: String): List<CatalogExercise> = filter { it.fits(query, it.found(query)) }
+
+private fun CatalogExercise.fits(query: String, on: String?): Boolean =
+    title(on).lowercase().let { t -> query.trim().lowercase().split(' ').all { it in t } }
+
+/** The equipment [query] asks for ("dumbbell bench"): the usual one when its title fits, else the first that does. */
+internal fun CatalogExercise.found(query: String): String? =
+    if (fits(query, defaultEquipment)) defaultEquipment else equipment.firstOrNull { fits(query, it) } ?: defaultEquipment
 
 /** The search box over a list of [matches] (the first [MaxShown]), the picked one marked: what Add exercise and Swap share. */
 @Composable
-internal fun ExercisePicker(catalog: ExerciseCatalog?, matches: List<CatalogExercise>, query: String, onQuery: (String) -> Unit, pickedId: String?, onPick: (CatalogExercise) -> Unit) {
+internal fun ExercisePicker(catalog: ExerciseCatalog?, matches: List<CatalogExercise>, query: String, onQuery: (String) -> Unit, pickedId: String?, equipment: String?, onPick: (CatalogExercise, String?) -> Unit) {
     val c = Qala.colors
     val focus = LocalFocusManager.current
     KitField(query, onQuery, "Search the exercises", "Search exercises") { focus.clearFocus() }
@@ -125,20 +129,22 @@ internal fun ExercisePicker(catalog: ExerciseCatalog?, matches: List<CatalogExer
         else if (matches.isEmpty()) QalaText("No exercise matches \"${query.trim()}\".", style = QalaType.hint, color = Qala.colors.fgMuted)
         matches.take(MaxShown).forEach { ex ->
             val on = ex.id == pickedId
+            val kind = if (on) equipment else ex.found(query)
+            val title = ex.title(kind)
             // `.q-opt`: a ruled row, filled in cream when picked.
             Row(
                 Modifier
                     .fillMaxWidth()
                     .background(if (on) c.fg else Color.Transparent)
                     .drawBehind { drawRect(c.fg.copy(alpha = 0.18f), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-                    .clickable(role = Role.RadioButton, onClickLabel = "Pick ${ex.name}") { onPick(ex) }
+                    .clickable(role = Role.RadioButton, onClickLabel = "Pick $title") { onPick(ex, kind) }
                     .semantics { selected = on }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                QalaText(ex.name, Modifier.weight(1f), KitType.ui(14f, FontWeight.SemiBold), if (on) c.bg else c.fg)
-                gearOf(ex.defaultEquipment)?.let { GearSlot(it, width = 52.dp, height = 30.dp, onDark = Qala.onDark != on) }
+                QalaText(title, Modifier.weight(1f), KitType.ui(14f, FontWeight.SemiBold), if (on) c.bg else c.fg)
+                gearOf(kind)?.let { GearSlot(it, width = 52.dp, height = 30.dp, onDark = Qala.onDark != on) }
             }
         }
     }

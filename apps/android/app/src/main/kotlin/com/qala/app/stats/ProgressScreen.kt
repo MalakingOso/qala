@@ -80,18 +80,18 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
     var picked by rememberSaveable { mutableStateOf("") }
     // Running is a tab of its own, after the lifts; with no lifts it is the whole page.
     val running = picked == RunTab || lifts.isEmpty()
-    val lift = if (running) null else lifts.firstOrNull { it.exerciseId == picked } ?: lifts.first()
+    val lift = if (running) null else lifts.firstOrNull { it.key == picked } ?: lifts.first()
     val runs by container.runs.runs.collectAsState(initial = emptyList())
     var plate by rememberSaveable { mutableStateOf<Int?>(null) }          // the stamped plate being held up
     val history = snapshot.input?.liftSessions.orEmpty()
     // The engine's e1RM of every session of the lift; the graph takes the last of them, the rack looks at all.
-    val observed = lift?.let { snapshot.stateView?.e1rmObs?.get(it.exerciseId) }.orEmpty()
-    val days = remember(history, lift?.exerciseId, observed, unit) {
+    val observed = lift?.let { snapshot.stateView?.e1rmObs?.get(it.key) }.orEmpty()
+    val days = remember(history, lift?.key, observed, unit) {
         val byStart = observed.associate { it.date to it.value }
-        liftDays(liftSessions(history, unit) { it.exerciseId == lift?.exerciseId }.filter { it.startedAt in byStart }, byStart).takeLast(GraphDays)
+        liftDays(liftSessions(history, unit) { it.liftKey() == lift?.let { l -> liftKey(l.exerciseId, l.equipment) } }.filter { it.startedAt in byStart }, byStart).takeLast(GraphDays)
     }
-    val barbell = remember(history, lift?.exerciseId, unit) {
-        lift?.let { l -> liftSessions(history, unit) { it.liftKey() == liftKey(l.exerciseId, "barbell") } }.orEmpty()
+    val barbell = remember(history, lift?.key, unit) {
+        lift?.takeIf { it.equipment == "barbell" }?.let { l -> liftSessions(history, unit) { it.liftKey() == liftKey(l.exerciseId, "barbell") } }.orEmpty()
     }
     // Plate marks are pounds on a barbell.
     val rackLift = lift?.exerciseId?.takeIf { unit == WeightUnit.Lb && barbell.isNotEmpty() && hasRack(it) }
@@ -108,9 +108,14 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
                 } else if (lifts.isEmpty() && s.weeklyRunM.all { it.second == 0.0 } && runs.isEmpty()) {
                     Note("Nothing to chart yet. Lift or run and it shows up here.")
                 } else {
-                    if (lifts.isNotEmpty()) KitChips(lifts.map { it.exerciseId to chipName(it) } + (RunTab to "Running"), lift?.exerciseId ?: RunTab, { picked = it; plate = null })
+                    if (lifts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy((-2).dp)) {
+                        // Two across, so a name with its equipment fits.
+                        (lifts.map { it.key to chipName(it) } + (RunTab to "Running")).chunked(2).forEach { row ->
+                            KitChips(row, lift?.key ?: RunTab, { picked = it; plate = null })
+                        }
+                    }
                     if (lift != null) {
-                        if (days.isNotEmpty()) LiftCard(lift, rackLift, days, unit) { onExercise(ExerciseRef(lift.exerciseId, from = "Progress")) }
+                        if (days.isNotEmpty()) LiftCard(lift, rackLift, days, unit) { onExercise(ExerciseRef(lift.exerciseId, lift.equipment, from = "Progress")) }
                         if (rackLift != null) RackCard(rackLift, barbell, observed.map { it.date to it.value }) { plate = it }
                     } else {
                         if (s.weeklyRunM.all { it.second == 0.0 } && runs.isEmpty()) Note("No runs yet.")
@@ -128,12 +133,8 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
 
 private const val RunTab = "running"
 
-/** The name a chip carries: the program's lifts fit four across when the two presses lose a word. */
-private fun chipName(t: LiftTrend) = when (t.exerciseId) {
-    "benchPress" -> "Bench"
-    "overheadPress" -> "Press"
-    else -> t.name
-}
+/** The name a chip carries: the two presses lose a word. */
+private fun chipName(t: LiftTrend) = t.name.replace("Bench Press", "Bench").replace("Overhead Press", "Press")
 
 /** The strength card under its headline: what the estimate did over the graph's span, and the ways to the lift's page and the rows. */
 @OptIn(ExperimentalLayoutApi::class)

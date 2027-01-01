@@ -31,7 +31,7 @@ use crate::engine::state::{
 use crate::js::{js_max, js_round};
 use crate::muscles::exercise_muscles;
 use crate::records::{
-    CheckInRecord, LiftSessionRecord, RunRecord, SessionRecord, SettingsRecord, Unit,
+    CheckInRecord, LiftEntryRecord, LiftSessionRecord, RunRecord, SessionRecord, SettingsRecord, Unit,
 };
 use crate::time::{days_between, local_date_key, parse_iso, TimeError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -218,6 +218,16 @@ pub fn parse_checkins(checkins: &[CheckInRecord]) -> Result<Vec<ParsedCheckin>, 
     Ok(out)
 }
 
+/// What the engine files a lift's strength under: the library id on its default equipment, `benchPress_dumbbell` on any
+/// other, so a barbell and a dumbbell bench never share an e1RM.
+fn lift_key(e: &LiftEntryRecord) -> String {
+    let default = qala_lspp::exercise::db().get(&e.exercise_id).and_then(|x| x.default_equipment.as_deref());
+    match e.equipment.as_deref() {
+        Some(eq) if Some(eq) != default => format!("{}_{eq}", e.exercise_id),
+        _ => e.exercise_id.clone(),
+    }
+}
+
 fn lift_to_workout(
     rec: &LiftSessionRecord,
     settings: &SettingsRecord,
@@ -252,7 +262,7 @@ fn lift_to_workout(
             });
         }
         entries.push(LiftEntry {
-            exercise_id: e.exercise_id.clone(),
+            exercise_id: lift_key(e),
             targets: muscles.targets,
             synergists: muscles.synergists,
             sets,
@@ -457,7 +467,7 @@ pub fn build_engine_state(
 mod tests {
     use super::*;
     use crate::engine::session::calibrate;
-    use crate::records::{GradeSegment as RecordGrade, LiftEntryRecord, LiftSessionRecord, LiftSetRecord, RunRecord};
+    use crate::records::{GradeSegment as RecordGrade, LiftSessionRecord, LiftSetRecord, RunRecord};
 
     fn set(weight: f64, unit: Unit, reps: f64, rpe: Option<f64>) -> LiftSetRecord {
         LiftSetRecord {
@@ -474,7 +484,7 @@ mod tests {
     }
 
     fn squat_session(id: &str, at: &str) -> SessionRecord {
-        lift(id, at, vec![LiftEntryRecord { exercise_id: "squat".into(), sets: vec![set(225.0, Unit::Lb, 5.0, Some(8.0))] }])
+        lift(id, at, vec![LiftEntryRecord { exercise_id: "squat".into(), equipment: None, sets: vec![set(225.0, Unit::Lb, 5.0, Some(8.0))] }])
     }
 
     fn run(id: &str, at: &str, distance_m: f64) -> RunRecord {
@@ -555,7 +565,7 @@ mod tests {
     fn equal_instants_tie_break_by_id_and_order_invariance() {
         let at = "2026-09-14T17:30:00-04:00";
         let a = squat_session("a", at);
-        let b = lift("b", at, vec![LiftEntryRecord { exercise_id: "benchPress".into(), sets: vec![set(135.0, Unit::Lb, 5.0, Some(8.0))] }]);
+        let b = lift("b", at, vec![LiftEntryRecord { exercise_id: "benchPress".into(), equipment: None, sets: vec![set(135.0, Unit::Lb, 5.0, Some(8.0))] }]);
         let r = SessionRecord::Run(run("a-run", at, 5000.0));
         let forward = vec![a.clone(), b.clone(), r.clone()];
         let backward = vec![r, b, a];
@@ -589,7 +599,7 @@ mod tests {
         assert_eq!(out.state.runs[0].moving_sec, 3200.0);
         assert_eq!(out.state.srpe_rtss_pairs.len(), 1);
 
-        let nan = vec![lift("n", "2026-09-14T17:30:00-04:00", vec![LiftEntryRecord { exercise_id: "squat".into(), sets: vec![set(f64::NAN, Unit::Lb, 5.0, None)] }])];
+        let nan = vec![lift("n", "2026-09-14T17:30:00-04:00", vec![LiftEntryRecord { exercise_id: "squat".into(), equipment: None, sets: vec![set(f64::NAN, Unit::Lb, 5.0, None)] }])];
         assert_eq!(build_engine_state(&nan, &[], &lb()), Err(AdapterError::NonFinite("n: weight".into())));
         assert!(matches!(build_engine_state(&[], &[checkin("i", "2026-09-14T08:00:00-04:00", f64::INFINITY, &[])], &lb()), Err(AdapterError::NonFinite(_))));
 

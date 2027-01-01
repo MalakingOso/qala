@@ -220,7 +220,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
             programName = programName.removeSuffix(".md"),
             dayName = QalaCore.dayName(p.program, day) ?: "Day $day",
             exerciseId = used[main].exerciseId,
-            exerciseName = views[main].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content,
+            exerciseName = exerciseTitle(used[main].label, views[main].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content, used[main].exerciseId, used[main].equipment),
             topSet = TopSet(
                 weight = weightOf(top),
                 unit = unit,

@@ -115,7 +115,7 @@ class BuiltinsTest {
 
         // Week 1's progress reaches the deload, and finishing a deload day moves nothing.
         val moved = finishDay(plan, p, data60, 1, WeightUnit.Lb)
-        assertTrue(day(61, moved).exercises.first { it.name == "Bent Over Row" }.sets.first().reps > day(61).exercises.first { it.name == "Bent Over Row" }.sets.first().reps)
+        assertTrue(day(61, moved).exercises.first { it.name == "Barbell Bent Over Row" }.sets.first().reps > day(61).exercises.first { it.name == "Barbell Bent Over Row" }.sets.first().reps)
         val rested = finishDay(plan, p, data60, 61, WeightUnit.Lb)
         assertEquals((1..12).map { d -> day(d).exercises.map { it.sets } }, (1..12).map { d -> day(d, rested).exercises.map { it.sets } })
     }
@@ -158,7 +158,7 @@ class BuiltinsTest {
         // The row carries its weight; the leg press left the plan.
         assertEquals(setOf("bentOverRow_barbell"), data.keys)
         val six = engine.evaluate(Builtins.ExcitingLift.text, Builtins.ExcitingLift.programName, WeightUnit.Lb, data)
-        val row = engine.liftPlan(six, 1, "x", WeightUnit.Lb)!!.exercises.first { it.name == "Bent Over Row" }
+        val row = engine.liftPlan(six, 1, "x", WeightUnit.Lb)!!.exercises.first { it.name == "Barbell Bent Over Row" }
         assertEquals(135.0, row.sets.first().weight!!, 0.01)
     }
 }

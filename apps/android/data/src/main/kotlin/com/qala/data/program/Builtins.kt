@@ -16,7 +16,10 @@ data class StartingLift(
     val name: String,
     val reps: Int,
     val share: Double,
-)
+) {
+    /** [name] with its equipment in front. */
+    val title: String get() = exerciseTitle(null, name, key.substringBefore('_'), key.substringAfter('_'))
+}
 
 /** A plan the picker offers. Adding another is one text and its list of [startingLifts]. */
 data class BuiltinPlan(

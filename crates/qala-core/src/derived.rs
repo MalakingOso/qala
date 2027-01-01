@@ -720,6 +720,7 @@ mod tests {
             minutes: None, srpe: None,
             entries: vec![LiftEntryRecord {
                 exercise_id: "squat".into(),
+                equipment: None,
                 sets: (0..sets).map(|_| working_set(8.0)).collect(),
             }],
         })

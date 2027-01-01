@@ -68,9 +68,9 @@ class StatsTest {
         )
 
         val obs = (1..20).map { DatedValue("2026-10-%02d".format(it), 200.0 + it) }
-        val snap = EngineSnapshot(stateView = EngineStateView(updated = "", mainLifts = listOf("squat", "benchPress", "deadlift"), e1rmObs = mapOf("squat" to obs, "deadlift" to emptyList(), "benchPress" to obs.take(3))))
+        val snap = EngineSnapshot(stateView = EngineStateView(updated = "", mainLifts = listOf("squat", "benchPress", "deadlift"), e1rmObs = mapOf("squat" to obs, "deadlift" to emptyList(), "benchPress" to obs.take(3), "benchPress_dumbbell" to obs.take(2))))
         val lifts = Stats.lifts(snap, limit = 12)
-        assertEquals(listOf("Squat", "Bench Press"), lifts.map { it.name })
+        assertEquals(listOf("Barbell Squat", "Barbell Bench Press", "Dumbbell Bench Press"), lifts.map { it.name })
         assertEquals(12 to 220.0, lifts[0].points.size to lifts[0].points.last().value)
 
         val wInput = EngineInput(weights = listOf(BodyWeightEntity("b2", "2026-11-02", 80.0, false), BodyWeightEntity("b1", "2026-11-01", 81.0, false), BodyWeightEntity("b3", "2026-11-03", 70.0, true)))

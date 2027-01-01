@@ -145,6 +145,9 @@ class PlanLift(val exercise: CatalogExercise, val equipment: String?, private va
     /** The lift's key in LS++'s `exerciseData` and in the history lookups. */
     val key: String get() = liftKey(exercise.id, equipment ?: exercise.defaultEquipment)
 
+    /** The name the lifter reads. */
+    val title: String get() = exercise.title(equipment)
+
     /** The name as a plan line writes it: bare for the exercise's usual equipment, else with the equipment after a comma ("Bench Press, Dumbbell"). */
     val written: String
         get() = if (equipment == null || equipment == exercise.defaultEquipment) exercise.name else "${exercise.name}, ${equipmentNames[equipment] ?: equipment}"
@@ -316,12 +319,12 @@ class LiftService(
         if (from.key == to.key) return@withContext PlanSwap.Refused("That is the same lift.")
         fun keysOf(p: EvaluatedProgram) = (1..p.dayCount).flatMap { d -> engine.usedExercises(p, d) }.map { liftKey(it.exerciseId, it.equipment) }.toSet()
         val before = keysOf(l.evaluated)
-        if (from.key !in before) return@withContext PlanSwap.Refused("${from.exercise.name} is not in this plan.")
-        if (to.key in before) return@withContext PlanSwap.Refused("${to.exercise.name} is already in this plan. Swapping would merge the two.")
+        if (from.key !in before) return@withContext PlanSwap.Refused("${from.title} is not in this plan.")
+        if (to.key in before) return@withContext PlanSwap.Refused("${to.title} is already in this plan. Swapping would merge the two.")
         // A line may carry a label ("Supinated Row: Bent Over Row, Barbell"), which is part of what the rename matches, so each written name is renamed as it stands.
         val written = l.program.text.lineSequence().map { it.substringBefore('/').trim() }
             .filter { it.substringAfter(':').trim() in from.forms }.toSet()
-        if (written.isEmpty()) return@withContext PlanSwap.Refused("${from.exercise.name} is not written in this plan's text.")
+        if (written.isEmpty()) return@withContext PlanSwap.Refused("${from.title} is not written in this plan's text.")
         var text = l.program.text
         for (name in written) {
             val target = if (':' in name) name.substringBefore(':') + ": " + to.written else to.written

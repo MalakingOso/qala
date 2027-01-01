@@ -618,7 +618,7 @@ class WorkoutStore(
      */
     suspend fun addExercise(exercise: CatalogExercise, equipment: String?, sets: Int, reps: Int) {
         val start = startOf(exercise, equipment)
-        edit { it.addExercise(exercise.id, exercise.name, equipment, start.unit, start.cls, start.weight, sets, reps, start.lastTime) }
+        edit { it.addExercise(exercise.id, exercise.title(equipment), equipment, start.unit, start.cls, start.weight, sets, reps, start.lastTime) }
     }
 
     /** What a lift that joins today's workout starts from: its weight, its class and muscles, and the line of its last time. */
@@ -656,7 +656,7 @@ class WorkoutStore(
             val first = old.sets.firstOrNull { !it.skipped }
             val plan = withContext(env.work) {
                 planWarmupFor(
-                    listOf(WarmupExercise(exercise.id, exercise.name, start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, bar = BarKind.of(equipment ?: exercise.defaultEquipment))),
+                    listOf(WarmupExercise(exercise.id, exercise.title(equipment), start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, bar = BarKind.of(equipment ?: exercise.defaultEquipment))),
                     start.unit,
                 )
             }
@@ -667,7 +667,7 @@ class WorkoutStore(
             Log.w("WorkoutStore", "the warm-up ramp of the swapped lift could not be planned", e)
             emptyList()
         }
-        edit { it.swapExercise(index, exercise.id, exercise.name, equipment, start.cls, start.weight, start.lastTime, ramps) }
+        edit { it.swapExercise(index, exercise.id, exercise.title(equipment), equipment, start.cls, start.weight, start.lastTime, ramps) }
     }
 
     /**

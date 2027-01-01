@@ -61,7 +61,7 @@ fun LiftDetailScreen(id: String, scroll: ScrollState, onBack: () -> Unit, onExer
             val sets = entry.sets.filter { it.completed }.sortedBy { it.position }
             if (sets.isEmpty()) return@forEach
             val exercise = catalog?.exercises?.firstOrNull { it.id == entry.entry.exerciseId }
-            val name = exercise?.name ?: entry.entry.exerciseId
+            val name = exercise?.title(entry.entry.equipment) ?: entry.entry.exerciseId
             KitBox(modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Open $name") { onExercise(ExerciseRef(entry.entry.exerciseId, entry.entry.equipment, from = "Exercise")) }) {
                 val c = Qala.colors
                 // `.q-row.head`: the lift's name and a chevron over a cream rule.

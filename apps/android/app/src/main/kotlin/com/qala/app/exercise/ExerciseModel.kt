@@ -82,8 +82,8 @@ private fun convert(weight: Double, from: WeightUnit, to: WeightUnit): Double = 
     else -> Math.round(weight / 2.2046226218 * 2) / 2.0
 }
 
-/** The search the Watch videos button opens: the name and equipment, and what to look for. */
-fun videoSearchUrl(name: String, equipmentName: String?): String {
-    val query = listOfNotNull(name, equipmentName, "exercise form").joinToString(" ")
+/** The search the Watch videos button opens: the lift's title, equipment included, and what to look for. */
+fun videoSearchUrl(title: String): String {
+    val query = "$title exercise form"
     return "https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8")
 }

@@ -20,6 +20,7 @@ import com.qala.data.program.PlannedSet
 import com.qala.data.program.ProgramEngine
 import com.qala.data.program.VacationProgram
 import com.qala.data.program.heldBy
+import com.qala.data.program.liftTitle
 import com.qala.data.program.roundedTo
 import com.qala.data.stats.Stats
 import com.qala.data.today.DayKind
@@ -247,7 +248,6 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
     }
 
     private fun loggedLift(session: LiftSessionWithEntries, programDay: Int, evaluated: EvaluatedProgram?, names: DayOverview?, vacation: Boolean = false): PlanLift {
-        val byId = names?.exercises?.associateBy { it.exerciseId }.orEmpty()
         val exercises = session.entries.sortedBy { it.entry.position }.mapNotNull { e ->
             val done = e.sets.filter { it.completed }.sortedBy { it.position }
             val work = done.filter { !it.warmup }.map(::loggedSet)
@@ -255,10 +255,11 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             if (work.isEmpty() && warm.isEmpty()) {
                 null
             } else {
-                val info = byId[e.entry.exerciseId]
+                // On other equipment than the plan's it is another lift; an entry that does not say is taken for the plan's.
+                val info = names?.exercises?.firstOrNull { it.exerciseId == e.entry.exerciseId && (e.entry.equipment == null || it.equipment == e.entry.equipment) }
                 ExerciseOverview(
                     e.entry.exerciseId,
-                    info?.name ?: Stats.liftName(e.entry.exerciseId),
+                    info?.name ?: liftTitle(e.entry.exerciseId, e.entry.equipment) ?: Stats.liftName(e.entry.exerciseId),
                     work,
                     warm,
                     equipment = info?.equipment ?: e.entry.equipment ?: "",

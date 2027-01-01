@@ -188,14 +188,14 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
         plan.startingLifts.forEachIndexed { i, lift ->
             GroupRow(last = i == plan.startingLifts.lastIndex) {
                 Column(Modifier.weight(1f)) {
-                    QalaText(lift.name, style = QalaType.bodyStrong, color = Qala.colors.fg)
+                    QalaText(lift.title, style = QalaType.bodyStrong, color = Qala.colors.fg)
                     QalaText("heaviest for ${lift.reps} clean reps", style = QalaType.hint, color = Qala.colors.fgMuted)
                 }
                 QalaTextField(
                     value = texts[i],
                     onValueChange = { v -> texts = texts.toMutableList().also { it[i] = v.replace(',', '.').filter { ch -> ch.isDigit() || ch == '.' } } },
                     placeholder = "0",
-                    label = "${lift.name} weight in ${unitLabel(unit)}",
+                    label = "${lift.title} weight in ${unitLabel(unit)}",
                     modifier = Modifier.width(96.dp),
                     keyboardType = KeyboardType.Decimal,
                 )

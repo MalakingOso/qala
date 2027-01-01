@@ -39,6 +39,7 @@ import com.qala.data.core.CatalogExercise
 import com.qala.data.core.ExerciseCatalog
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.engineLiftKey
 import com.qala.data.program.liftKey
 import com.qala.design.GearImage
 import com.qala.design.Kit
@@ -73,17 +74,18 @@ fun ExerciseScreen(ref: ExerciseRef, scroll: ScrollState, onBack: () -> Unit) {
     val equipment = ref.equipment ?: exercise?.defaultEquipment
     val equipmentName = equipment?.let { catalog?.equipmentNames?.get(it) }
     val sessions = remember(history, ref, catalog, equipment, unit) { if (catalog == null) emptyList() else exerciseSessions(history, liftKey(ref.id, equipment), unit) }
-    // The engine reads a lift by its id alone, so its figures stand for the barbell only; the other kinds are worked out from their own sets.
     val barbell = equipment == "barbell"
-    val observed = remember(snapshot.stateView, ref.id, barbell) {
-        if (barbell) snapshot.stateView?.e1rmObs?.get(ref.id).orEmpty().associate { it.date to it.value } else emptyMap()
+    // The engine's figures for this lift on this equipment; it only keeps them for the main lifts.
+    val observed = remember(snapshot.stateView, ref.id, equipment, catalog) {
+        if (catalog == null) emptyMap() else snapshot.stateView?.e1rmObs?.get(engineLiftKey(ref.id, equipment)).orEmpty().associate { it.date to it.value }
     }
+    val title = exercise?.title(equipment)
     val uri = LocalUriHandler.current
-    KitPage(exercise?.name ?: "Exercise", ref.from ?: equipmentName, scroll, onBack) {
-        if (exercise != null) {
+    KitPage(title ?: "Exercise", ref.from ?: equipmentName, scroll, onBack) {
+        if (exercise != null && title != null) {
             About(exercise, gearOf(equipment))
-            SecondaryButton("Watch videos", { uri.openUri(videoSearchUrl(exercise.name, equipmentName)) }, icon = QalaIcons.Play)
-            Done(exercise.name, ref.id.takeIf { barbell && unit == WeightUnit.Lb }, sessions, observed, unit)
+            SecondaryButton("Watch videos", { uri.openUri(videoSearchUrl(title)) }, icon = QalaIcons.Play)
+            Done(title, ref.id.takeIf { barbell && unit == WeightUnit.Lb }, sessions, observed, unit)
         } else {
             Note("Getting the exercise.")
         }

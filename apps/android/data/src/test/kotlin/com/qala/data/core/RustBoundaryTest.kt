@@ -61,6 +61,12 @@ class RustBoundaryTest {
         assertTrue(view.fatigueMuscle.getValue("quads") > 0.0 && view.fatigueSystemic > 0.0 && view.fitness.isNotEmpty())
         assertEquals("2026-10-02", view.updated.take(10))
 
+        // A main lift keeps an e1RM line per kind of equipment; none recorded is the usual one.
+        fun bench(on: String?, weight: Double) = LiftEntryRecord("benchPress", listOf(set(weight, 5.0)), on)
+        val benches = squatSession().copy(entries = listOf(bench(null, 185.0), bench("barbell", 190.0), bench("dumbbell", 120.0)))
+        val obs = QalaCore.stateView(QalaCore.buildEngineState(BuildEngineStateRequest(listOf(benches), emptyList(), SettingsRecord())).state).e1rmObs
+        assertEquals(mapOf("benchPress" to 2, "benchPress_dumbbell" to 1), obs.mapValues { it.value.size })
+
         // Stub dropped, unknown exercise warns, bad date throws Evaluation.
         val empty = QalaCore.buildEngineState(BuildEngineStateRequest(emptyList(), emptyList(), SettingsRecord()))
         assertEquals(empty.state, QalaCore.buildEngineState(BuildEngineStateRequest(listOf(squatSession(stub = true)), emptyList(), SettingsRecord())).state)
@@ -130,6 +136,11 @@ class RustBoundaryTest {
         val cat = QalaCore.exerciseCatalog()
         assertTrue(cat.exercises.size >= 200 && cat.equipmentNames.isNotEmpty())
         assertTrue(cat.exercises.any { it.id == "squat" && it.equipment.isNotEmpty() })
+        fun title(id: String, on: String? = null) = cat.exercises.first { it.id == id }.title(on)
+        assertEquals(
+            listOf("Barbell Bench Press", "Dumbbell Bench Press", "Lat Pulldown", "Pull Up", "Machine Chest Press", "Trap Bar Deadlift", "Safety Squat Bar Squat"),
+            listOf(title("benchPress"), title("benchPress", "dumbbell"), title("latPulldown"), title("pullUp"), title("chestPress", "leverageMachine"), title("trapBarDeadlift"), title("safetySquatBarSquat")),
+        )
 
         val settings = JSONObject(qalaSettingsToLiftoscript("""{"v":1,"coreSettings":{"units":{"weight":"lb","distance":"mi"}}}""")).getJSONObject("result")
         val dr = JSONObject(dryRun(JSONObject().put("v", 1).put("programText", "# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: lp(5lb)\n").put("name", "t").put("settings", settings).put("sessions", 2).toString())).getJSONObject("result")

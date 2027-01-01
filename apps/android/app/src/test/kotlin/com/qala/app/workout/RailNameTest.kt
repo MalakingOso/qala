@@ -5,10 +5,11 @@ import org.junit.Test
 
 class RailNameTest {
     @Test
-    fun onlyATrailingEquipmentNameIsDropped() {
-        assertEquals("Chest Press", railName("Chest Press, Leverage Machine"))
-        assertEquals("Standing Row Rear Delt, Horizontal, With Rope", railName("Standing Row Rear Delt, Horizontal, With Rope"))
-        assertEquals("Standing Row Rear Delt, Horizontal, With Rope", railName("Standing Row Rear Delt, Horizontal, With Rope, Cable"))
-        assertEquals("Lat Pulldown", railName("Lat Pulldown"))
+    fun onlyALongTitleLosesItsEquipment() {
+        assertEquals("Dumbbell Bench Press", railName("Dumbbell Bench Press"))
+        assertEquals("Barbell Bent Over Row", railName("Barbell Bent Over Row"))
+        assertEquals("Bulgarian Split Squat", railName("Dumbbell Bulgarian Split Squat"))
+        assertEquals("Chest-Supported Row", railName("Machine Chest-Supported Row"))
+        assertEquals("Trap Bar Deadlift", railName("Trap Bar Deadlift"))
     }
 }
