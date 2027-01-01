@@ -18,11 +18,8 @@ import com.qala.app.run.StrapPicker
 import com.qala.app.run.hasScanPermission
 import com.qala.data.db.MetaEntity
 import com.qala.data.db.MetaKeys
-import com.qala.design.GroupRow
-import com.qala.design.LinkButton
-import com.qala.design.Qala
-import com.qala.design.QalaText
-import com.qala.design.QalaType
+import com.qala.design.KitLink
+import com.qala.design.KitRow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -63,13 +60,8 @@ fun rememberStrapPick(container: AppContainer): StrapPick {
 @Composable
 fun StrapRow(strap: StrapPick) {
     val name = strap.picked
-    GroupRow(last = false) {
-        QalaText("Heart-rate strap", Modifier.weight(1f), QalaType.body)
-        QalaText(name ?: "None", style = QalaType.hint, color = Qala.colors.fgMuted)
-        LinkButton(
-            if (name == null) "Pick" else "Change",
-            onClick = strap::scan,
-            Modifier.semantics { contentDescription = "Pick a heart-rate strap" },
-        )
-    }
+    KitRow("Heart-rate strap", trailing = {
+        Em(name ?: "None")
+        KitLink(if (name == null) "Pick" else "Change", strap::scan, Modifier.semantics { contentDescription = "Pick a heart-rate strap" })
+    })
 }

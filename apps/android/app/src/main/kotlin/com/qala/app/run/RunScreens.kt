@@ -27,7 +27,7 @@ fun RunRoute(snapshot: EngineSnapshot, onBack: () -> Unit) {
     val gym by container.settings.gym.collectAsState(initial = GymSettings())
     when (val s = state) {
         RunState.Idle -> StartRun(snapshot, gym, onBack)
-        is RunState.Active -> if (s.run.indoor) LiveRun(s, snapshot.unit) else LiveMapRun(s, snapshot.unit)
+        is RunState.Active -> if (s.run.indoor) LiveRun(s, snapshot.unit, onBack) else LiveMapRun(s, snapshot.unit)
         is RunState.Finished -> RunSummary(s, snapshot.unit, onBack)
     }
 }

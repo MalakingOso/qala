@@ -1,5 +1,21 @@
 package com.qala.app.workout
 
+import com.qala.app.exercise.gearOf
+import com.qala.app.run.Stamp
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.width
+import com.qala.data.model.BarKind
+import com.qala.data.model.GymSettings
+import com.qala.design.Kit
+import com.qala.design.CircleButton
+import com.qala.design.KitRule
+import com.qala.design.KitFigure
+import com.qala.design.KitBox
+import com.qala.design.KitType
+import com.qala.design.KitHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -103,19 +119,18 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
     val plates = next?.let { restPlatesView(gym.rest.showPlates, rest, it) }
 
     Column(Modifier.fillMaxSize()) {
-        WashHead(
+        KitHeader(
             title = "Rest",
-            kicker = from?.let { "${it.exerciseName} · ${if (it.warmup) "warm-up set" else "set"} ${it.setNumber} ${if (it.warmup) "done" else "logged"}" },
+            small = from?.let { "${it.exerciseName} · ${if (it.warmup) "warm-up set" else "set"} ${it.setNumber} ${if (it.warmup) "done" else "logged"}" },
             onBack = onBack,
-            modifier = Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp),
         ) {
-            GlassButton(onAllExercises, icon = QalaIcons.LayoutGrid, description = "All exercises")
+            CircleButton(QalaIcons.LayoutGrid, "All exercises", onAllExercises)
         }
         Row(Modifier.weight(1f).fillMaxWidth()) {
             // A tap goes to that exercise on the workout; the rest keeps running, and its pill there comes back here.
             FlowRail(
                 flowNodes(state, hourglass = true),
-                Modifier.fillMaxHeight().padding(top = 12.dp),
+                Modifier.fillMaxHeight().padding(top = 8.dp),
                 onPick = { i ->
                     if (i == 0) {
                         onWarmup()
@@ -133,31 +148,35 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
                     .fillMaxHeight()
                     .fadeEdges(scroll)
                     .verticalScroll(scroll)
-                    .padding(end = 16.dp, top = 12.dp, bottom = 16.dp),
+                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
             ) {
                 if (from != null) {
                     val reps = formatWeight(from.reps) + rpeSuffix(from.rpe)
                     val logged = if (from.weight == null && from.warmup) "Bar × $reps" else weightTimesReps(from.weight, from.unit, reps)
-                    QalaText(logged, style = Wash.Body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = Wash.Text2)
+                    QalaText(logged, style = KitType.mono(13f, FontWeight.Medium), color = Qala.colors.fgMuted)
                 }
                 RestCountdown(timer, now)
 
+                val logged = state.exercises.getOrNull(rest.logged.exercise)
+                logged?.takeIf { rest.ramp == null }?.newBests()?.get(rest.logged.set)?.let { NewBestCard(logged.name, it, logged.unit) }
+
                 if (next != null) {
                     // A superset says which round just ended: the rest after it is the plan's own timer.
-                    from?.round?.let { (round, rounds) -> QalaText("Round $round of $rounds done", Modifier.padding(top = 16.dp), Wash.Kicker, Wash.Ember, maxLines = 1) }
+                    from?.round?.let { (round, rounds) -> QalaText("ROUND $round OF $rounds DONE", Modifier.padding(bottom = 6.dp), KitType.mono(11f, FontWeight.Medium), Kit.Red, maxLines = 1) }
                     // A warm-up rest has no weight to change here: its next set is the first work set, not the warm-up step after it.
-                    NextSetCard(next, plates, gym.plates.plates, weightEditable = rest.ramp == null, onStep = store::stepRestWeight, modifier = Modifier.padding(top = if (from?.round != null) 6.dp else 16.dp))
+                    val lift = rest.next?.let { state.exercises.getOrNull(it.exercise) }
+                    NextSetCard(next, plates, lift, gym, weightEditable = rest.ramp == null, onStep = store::stepRestWeight, modifier = Modifier)
                 } else {
-                    QalaText("That was the last set.", Modifier.padding(top = 16.dp), Wash.Body, Wash.Text2)
+                    QalaText("That was the last set.", Modifier.padding(bottom = 10.dp), KitType.ui(13f), Qala.colors.fgMuted)
                 }
 
-                rest.autoreg?.let { AutoregCard(it.copy(weight = it.weight?.takeIf { w -> w == next?.weight }), next?.unit ?: WeightUnit.Lb, Modifier.padding(top = 12.dp)) }
-                Ledger(rest, Modifier.padding(top = 12.dp))
+                rest.autoreg?.let { AutoregCard(it.copy(weight = it.weight?.takeIf { w -> w == next?.weight }), next?.unit ?: WeightUnit.Lb, Modifier.padding(top = 10.dp)) }
+                Ledger(rest, Modifier.padding(top = 10.dp))
             }
         }
         FlowBottomBar(onWash = true) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                SecondaryButton("+30 s", { store.addRest(30) }, Modifier.weight(0.45f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SecondaryButton("+30 s", { store.addRest(30) }, Modifier.width(110.dp).height(56.dp))
                 // The workout is already on the next set; ending the rest keeps what was taken and drops its alarm, and with no rest left this screen goes back.
                 PrimaryButton("Ready early", store::endRest, Modifier.weight(1f), large = true)
             }
@@ -171,77 +190,89 @@ private fun RestCountdown(timer: RestTimer, now: State<Long>) {
     val remaining = timer.remainingSec(now.value)
     QalaText(
         formatClock(remaining),
-        Modifier
-            .padding(top = 2.dp)
-            .semantics { contentDescription = "${remaining / 60} minutes ${remaining % 60} seconds left" },
-        QalaType.ticking.copy(fontSize = 104.sp, lineHeight = 96.sp, shadow = Wash.TextShadow),
-        Wash.Text,
+        Modifier.semantics { contentDescription = "${remaining / 60} minutes ${remaining % 60} seconds left" },
+        KitType.title(120, 0.95f).copy(fontFeatureSettings = "tnum, lnum", lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)),
+        Qala.colors.fg,
         maxLines = 1,
     )
-    QalaText("of ${formatClock(timer.budgetSec)}", Modifier.padding(top = 6.dp), Wash.Kicker, Wash.Text2)
+    QalaText("of ${formatClock(timer.budgetSec)}", Modifier.padding(bottom = 6.dp), KitType.mono(12f, FontWeight.Medium), Qala.colors.fgMuted)
+    // 24 blocks that go out one by one.
+    val off = Qala.colors.fg.copy(alpha = 0.18f)
+    val lit = kotlin.math.ceil(24 * timer.fraction(now.value)).toInt()
     Box(
         Modifier
-            .padding(top = 10.dp)
+            .padding(bottom = 12.dp)
             .fillMaxWidth()
-            .height(12.dp)
-            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+            .height(14.dp)
+            .drawBehind {
+                val gap = 2.dp.toPx()
+                val w = (size.width - 23 * gap) / 24
+                repeat(24) { drawRect(if (it < lit) Kit.Red else off, Offset(it * (w + gap), 0f), Size(w, size.height)) }
+            }
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(remaining.toFloat(), 0f..timer.budgetSec.toFloat().coerceAtLeast(1f)) },
-    ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(timer.fraction(now.value)).background(Wash.Ember, RoundedCornerShape(6.dp)))
-    }
+    )
 }
 
-/** The set the rest is for: its reps, its weight (on a stepper when [weightEditable]) and its plates. */
+/** The set the rest is for: its reps, its weight (on a stepper when [weightEditable]) and its plates, or for a [lift] with none the picture of what it is done with. */
 @Composable
-private fun NextSetCard(next: RestNext, plates: RestPlatesView?, inventory: List<PlateEntry>, weightEditable: Boolean, onStep: (Int) -> Unit, modifier: Modifier) {
-    val c = Qala.colors
-    WashCard(modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-            GroupLabel(if (next.newExercise) "Next · ${next.exerciseName}" else "Next · set ${next.setNumber}", Modifier.weight(1f, fill = false))
-            QalaText(
-                if (weightEditable) next.reps else weightTimesReps(next.weight, next.unit, next.reps),
-                Modifier.padding(start = 8.dp),
-                QalaType.figure.copy(fontSize = 22.sp, lineHeight = 28.sp),
-                c.fg,
-                maxLines = 1,
-            )
-        }
-        if (next.newExercise) QalaText("Set ${next.setNumber} of ${next.setCount}", Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
+private fun NextSetCard(next: RestNext, plates: RestPlatesView?, lift: ExerciseState?, gym: GymSettings, weightEditable: Boolean, onStep: (Int) -> Unit, modifier: Modifier) {
+    KitBox(
+        title = if (next.newExercise) "Next · ${next.exerciseName}" else "Next · set ${next.setNumber}",
+        modifier = modifier,
+        trailing = { KitFigure(if (weightEditable) "${next.reps} reps" else weightTimesReps(next.weight, next.unit, next.reps)) },
+    ) {
+        if (next.newExercise) QalaText("Set ${next.setNumber} of ${next.setCount}", style = KitType.ui(13f), color = Qala.colors.fg)
         // The weight can be changed here as on Workout: the set after it follows, and so do the plates below.
         if (weightEditable && next.weight != null) {
-            Stepper(
-                label = "Weight",
-                value = formatWeight(next.weight),
-                onStep = onStep,
-                decreaseDescription = "Less weight",
-                increaseDescription = "More weight",
-                modifier = Modifier.padding(top = 6.dp),
-                unit = unitLabel(next.unit),
-                canDecrease = next.weight > 0,
-                inlineLabel = "Weight",
-            )
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircleButton(QalaIcons.Minus, "Less weight", { onStep(-1) }, size = 46.dp, enabled = next.weight > 0)
+                Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Weight, ${formatWeight(next.weight)} ${unitLabel(next.unit)}" }, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom) {
+                    QalaText(
+                        formatWeight(next.weight),
+                        Modifier.drawBehind { drawRect(Kit.Red, Offset(0f, size.height - 3.dp.toPx()), Size(size.width, 3.dp.toPx())) }.padding(bottom = 2.dp),
+                        KitType.title(56, 0.95f), Kit.Cream, maxLines = 1,
+                    )
+                    QalaText(unitLabel(next.unit), Modifier.padding(bottom = 8.dp), KitType.mono(14f, FontWeight.Medium), Qala.colors.fgMuted, maxLines = 1)
+                }
+                CircleButton(QalaIcons.Plus, "More weight", { onStep(1) }, size = 46.dp)
+            }
         }
-        if (plates?.perSide != null) PerSide(plates.perSide, inventory)
+        val bar = lift?.bar?.takeIf { gym.rest.showPlates }
+        if (bar != null) {
+            if (plates?.perSide != null) PerSide(plates.perSide, bar, gym.plates.plates)
+        } else {
+            gearOf(lift?.equipment)?.let { GearAtWeight(it, next.weight, next.unit, 120.dp, Modifier.padding(vertical = 6.dp)) }
+        }
         // A weight the plates cannot make says what they do make, as the set rows do ("loads 205").
         plates?.loadsNote?.let {
-            QalaText(it, Modifier.fillMaxWidth().padding(top = 6.dp), QalaType.hint, c.fgMuted, TextAlign.Center)
+            QalaText(it, Modifier.fillMaxWidth(), KitType.ui(12.5f, italic = true), Qala.colors.fgMuted, TextAlign.Center)
         }
-        plates?.changeLine?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
+        plates?.changeLine?.let { QalaText(it, Modifier.fillMaxWidth().padding(top = 4.dp), KitType.ui(12.5f, italic = true), Qala.colors.fgMuted, TextAlign.Center) }
     }
 }
 
 /** What goes on each side for the next set: the loaded sleeve, then the numbers of its plates. */
 @Composable
-private fun PerSide(perSide: List<Double>, inventory: List<PlateEntry>) {
-    val c = Qala.colors
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        LoadedSleeve(perSide, inventory, Modifier.fillMaxWidth(), 110.dp)
-        GroupLabel("Per side", Modifier.padding(top = 6.dp))
-        QalaText(if (perSide.isEmpty()) "bar only" else perSide.joinToString(" · ") { formatWeight(it) }, Modifier.padding(top = 2.dp), QalaType.log, c.fgSecondary)
+private fun PerSide(perSide: List<Double>, bar: BarKind, inventory: List<PlateEntry>) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        LoadedSleeve(perSide, inventory, Modifier.fillMaxWidth(), 96.dp, bar)
+        QalaText(perSideLine(perSide), style = KitType.mono(11.5f, FontWeight.Medium), color = Qala.colors.fgMuted)
     }
 }
 
 /** What a grind did to the sets still to come, in words (S47). */
+/** `.q-pr`: the set just logged is the best this lift has given. */
+@Composable
+private fun NewBestCard(name: String, best: NewBest, unit: WeightUnit) {
+    KitBox(modifier = Modifier.padding(bottom = 10.dp)) {
+        Stamp("New best", 19)
+        QalaText(
+            "$name: estimated one-rep max ${Math.round(best.estimate)} ${unitLabel(unit)}, up from ${Math.round(best.was)}.",
+            Modifier.padding(top = 10.dp), KitType.ui(13f), Qala.colors.fg,
+        )
+    }
+}
+
 @Composable
 private fun AutoregCard(note: AutoregNote, unit: WeightUnit, modifier: Modifier) {
     val c = Qala.colors
@@ -257,10 +288,7 @@ private fun AutoregCard(note: AutoregNote, unit: WeightUnit, modifier: Modifier)
                 (note.weight?.let { " (next: ${formatWeight(it)} ${unitLabel(unit)})" } ?: "") + " — $why."
         }
     }
-    WashCard(modifier) {
-        GroupLabel("Load adjusted")
-        QalaText(words, Modifier.padding(top = 4.dp), QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp), c.fgSecondary)
-    }
+    KitBox("Load adjusted", modifier) { QalaText(words, style = KitType.ui(13f), color = Qala.colors.fg) }
 }
 
 private fun setsLeft(n: Int) = if (n == 1) "the 1 set" else "the $n sets"
@@ -268,41 +296,23 @@ private fun setsLeft(n: Int) = if (n == 1) "the 1 set" else "the $n sets"
 /** "Why 3:00": the base and each adjustment in signed seconds, then the rest (DECISIONS U18). */
 @Composable
 private fun Ledger(rest: RestState, modifier: Modifier) {
-    val c = Qala.colors
-    WashCard(modifier) {
-        val planned = rest.rows.sumOf { it.seconds }
-        val added = rest.seconds - planned
-        GroupLabel("Why ${formatClock(rest.seconds)}", Modifier.padding(bottom = 4.dp))
+    val added = rest.seconds - rest.rows.sumOf { it.seconds }
+    KitBox("Why ${formatClock(rest.seconds)}", modifier) {
+        val c = Qala.colors
         rest.rows.forEachIndexed { i, row ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-                    .semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                QalaText(row.label, Modifier.weight(1f).padding(end = 12.dp), QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp), if (row.atMax) c.fgMuted else c.fgSecondary)
-                if (row.atMax) {
-                    // Past the cap: it asked for time that did not fit, so it counts for nothing and has no sign.
-                    QalaText("at max", style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 17.sp), color = c.fgMuted, maxLines = 1)
-                } else if (i == 0) {
-                    QalaText(formatClock(row.seconds), style = QalaType.log, color = c.fg, maxLines = 1)
-                } else {
-                    QalaText(formatSigned(row.seconds), style = QalaType.log, color = if (row.seconds > 0) c.accent else c.progress, maxLines = 1)
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+            // Past the cap: it asked for time that did not fit, so it counts for nothing and has no sign.
+            LedgerRow(row.label, if (row.atMax) "at max" else if (i == 0) formatClock(row.seconds) else formatSigned(row.seconds), if (row.atMax) c.fgMuted else c.fg)
         }
-        if (added != 0) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                QalaText("Time you added", Modifier.weight(1f).padding(end = 12.dp), QalaType.body.copy(fontSize = 13.sp, lineHeight = 19.sp), c.fgSecondary)
-                QalaText(formatSigned(added), style = QalaType.log, color = if (added > 0) c.accent else c.progress, maxLines = 1)
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            QalaText("Rest", style = QalaType.bodyStrong, color = c.fg)
-            QalaText(formatClock(rest.seconds), style = QalaType.log.copy(fontWeight = FontWeight.Medium), color = c.fg)
-        }
+        if (added != 0) LedgerRow("Time you added", formatSigned(added), c.fg)
+        KitRule(Modifier.padding(top = 4.dp), alpha = 1f)
+        LedgerRow("Rest", formatClock(rest.seconds), c.fg, FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun LedgerRow(label: String, value: String, color: Color, weight: FontWeight = FontWeight.Normal) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        QalaText(label, Modifier.weight(1f), KitType.ui(13f, weight), color)
+        QalaText(value, style = KitType.mono(13f, FontWeight.Medium), color = color, maxLines = 1)
     }
 }

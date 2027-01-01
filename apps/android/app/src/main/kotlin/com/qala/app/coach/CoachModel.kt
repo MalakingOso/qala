@@ -5,6 +5,7 @@ import com.qala.app.today.trimNumber
 import com.qala.data.IsoTime
 import com.qala.data.db.CheckInEntity
 import com.qala.data.engine.EngineSnapshot
+import com.qala.data.model.BarKind
 import com.qala.data.model.WeightUnit
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
@@ -20,13 +21,13 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * What the coach is told about today, and the chips that show it. [lift] is the main lift's top set, which is what lets
- * the coach suggest a change; it is null on a rest day and for a bodyweight lift. [barbell] says the lift takes plates.
+ * the coach suggest a change; it is null on a rest day and for a bodyweight lift. [bar] is what the lift is loaded on, null when it takes no plates.
  */
 data class CoachDay(
     val today: String?,
     val checkIn: String?,
     val lift: WireLift?,
-    val barbell: Boolean,
+    val bar: BarKind?,
 ) {
     val chips: List<String> = if (today == null) emptyList() else listOf("Today: $today", "Check-in: ${checkIn ?: "not yet"}")
 
@@ -41,7 +42,7 @@ data class CoachDay(
     }
 
     companion object {
-        val Unknown = CoachDay(null, null, null, false)
+        val Unknown = CoachDay(null, null, null, null)
     }
 }
 
@@ -74,7 +75,7 @@ fun coachDay(snapshot: EngineSnapshot): CoachDay {
         ?.filter { !it.deleted && IsoTime.localDateKey(it.atMs, it.offsetMin) == snapshot.date }
         ?.maxByOrNull { it.atMs }
         ?.let(::checkInLine)
-    return CoachDay(today, checkIn, lift, barbell = lift != null && unit == "lb" && hero?.equipment == "barbell")
+    return CoachDay(today, checkIn, lift, bar = if (lift != null && unit == "lb") BarKind.of(hero?.equipment) else null)
 }
 
 /** "recovery 7, quads 4": the recovery score, then the muscles sore at 3 or 4, worst first and at most three. */

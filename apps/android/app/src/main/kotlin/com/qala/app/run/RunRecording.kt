@@ -52,7 +52,6 @@ data class ActiveRun(
     val indoor: Boolean = false,
     val isPlanRun: Boolean = false,
     val isWalkRun: Boolean = false,
-    val painExit: Boolean = false,
 )
 
 sealed interface RunState {
@@ -98,10 +97,10 @@ class RunRecording(
      */
     val track: StateFlow<List<LatLon>> = _track
 
-    private val _lastSplitSec = MutableStateFlow<Double?>(null)
+    private val _splitSecs = MutableStateFlow<List<Double>>(emptyList())
 
-    /** [RunFeed.lastSplitSec] of the run in progress. */
-    val lastSplitSec: StateFlow<Double?> = _lastSplitSec
+    /** [RunFeed.splitSecs] of the run in progress. */
+    val splitSecs: StateFlow<List<Double>> = _splitSecs
 
     /** The Live screen's mute button: the service stays quiet while it is on. */
     val muted = MutableStateFlow(false)
@@ -125,7 +124,6 @@ class RunRecording(
         data object Pause : Cmd
         data object Resume : Cmd
         data object Finish : Cmd
-        data object FinishPain : Cmd
         class Save(val srpe: Double?, val overrideDistanceM: Double?, val outcome: RunPlanOutcome?, override val done: CompletableDeferred<Unit>) : Cmd
         class Discard(override val done: CompletableDeferred<Unit>) : Cmd
     }
@@ -178,8 +176,6 @@ class RunRecording(
     fun pause() { commands.trySend(Cmd.Pause) }
     fun resume() { commands.trySend(Cmd.Resume) }
     fun finish() { commands.trySend(Cmd.Finish) }
-    /** Ends the run immediately for joint/muscle pain (Relph 2023 adherence requirement). */
-    fun finishWithPain() { commands.trySend(Cmd.FinishPain) }
     fun heartRate(bpm: Int) { hr = bpm to now() }
 
     /** Saves the finished run as a session and closes the record. [srpe] is the effort picked, null when none was. */
@@ -218,8 +214,7 @@ class RunRecording(
             }
             Cmd.Pause -> setPaused(true)
             Cmd.Resume -> setPaused(false)
-            Cmd.Finish -> finishNow(pain = false)
-            Cmd.FinishPain -> finishNow(pain = true)
+            Cmd.Finish -> finishNow()
             is Cmd.Save -> {
                 val f = finished ?: error("no finished run to save")
                 val run = f.result
@@ -233,7 +228,6 @@ class RunRecording(
                         elapsedSec = f.elapsedSec,
                         srpe = cmd.srpe,
                         minutes = f.elapsedSec / 60.0,
-                        notes = if (f.run.painExit) "Stopped early for pain." else null,
                     ),
                 )
                 if (f.run.isPlanRun && cmd.outcome != null) {
@@ -303,7 +297,7 @@ class RunRecording(
         val r = feed.push(f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), f.ele, gap) ?: return
         r.events.forEach { _events.tryEmit(it) }
         _track.value = _track.value + LatLon(f.lat, f.lon, f.acc)
-        _lastSplitSec.value = feed.lastSplitSec
+        _splitSecs.value = feed.splitSecs
         _state.value = RunState.Active(a, r.live, hr)
     }
 
@@ -322,11 +316,11 @@ class RunRecording(
         _state.value = RunState.Active(next, feed?.live, freshHr())
     }
 
-    private suspend fun finishNow(pain: Boolean = false) {
+    private suspend fun finishNow() {
         val a = active ?: return
         val f = feed ?: return
         stopTicker()
-        val done = a.copy(finishedAtMs = now(), painExit = a.painExit || pain)
+        val done = a.copy(finishedAtMs = now())
         store(done)
         val result = f.finish()
         val elapsed = f.elapsedSec(result)
@@ -362,7 +356,7 @@ class RunRecording(
         active = a
         lastTMs = last
         _track.value = recovered
-        _lastSplitSec.value = f.lastSplitSec
+        _splitSecs.value = f.splitSecs
         gapNext = true                                            // whatever comes next follows a stretch with no recording
         Log.i(TAG, "recovered run ${a.id}: ${f.live?.points ?: 0} points, ${f.live?.distM ?: 0.0} m, cut ${f.cutMs} ms, finished=${a.finishedAtMs != null}")
         if (a.finishedAtMs != null) {
@@ -381,7 +375,7 @@ class RunRecording(
         finished = null
         hr = null
         _track.value = emptyList()
-        _lastSplitSec.value = null
+        _splitSecs.value = emptyList()
         muted.value = false
         db.metaDao().remove(MetaKeys.RUN_ACTIVE)
         _state.value = RunState.Idle

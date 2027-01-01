@@ -10,6 +10,7 @@ import com.qala.app.today.runPlan
 import com.qala.data.db.CheckInEntity
 import com.qala.data.engine.EngineInput
 import com.qala.data.engine.EngineSnapshot
+import com.qala.data.model.BarKind
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.TopSet
@@ -61,9 +62,9 @@ class CoachTest {
         )
         val day = coachDay(snap)
         assertEquals("Day 3" to "recovery 7, quads 4, glutes 3", day.today to day.checkIn)
-        assertTrue(day.barbell && day.lift == WireLift("Bench Press top set", 112.5, "lb", 5, 3))
-        assertFalse(coachDay(fullSnapshot(hero = gzclpHero.copy(equipment = "dumbbell"))).barbell)
-        assertFalse(coachDay(fullSnapshot(hero = gzclpHero.copy(equipment = "barbell", topSet = TopSet(60.0, WeightUnit.Kg, 5.0, false, 5)), unit = WeightUnit.Kg)).barbell)
+        assertTrue(day.bar == BarKind.Straight && day.lift == WireLift("Bench Press top set", 112.5, "lb", 5, 3))
+        assertNull(coachDay(fullSnapshot(hero = gzclpHero.copy(equipment = "dumbbell"))).bar)
+        assertNull(coachDay(fullSnapshot(hero = gzclpHero.copy(equipment = "barbell", topSet = TopSet(60.0, WeightUnit.Kg, 5.0, false, 5)), unit = WeightUnit.Kg)).bar)
         assertNull(coachDay(fullSnapshot(hero = gzclpHero.copy(topSet = TopSet(null, WeightUnit.Lb, 8.0, false, 3)))).lift)
 
         assertEquals("Rest day", coachDay(fullSnapshot(plan = restPlan("2026-10-08"), hero = null)).today)

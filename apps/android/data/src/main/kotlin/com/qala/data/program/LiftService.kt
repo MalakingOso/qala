@@ -39,6 +39,31 @@ fun lastSetsIn(history: List<LiftSessionWithEntries>, key: String): List<LastSet
     return null
 }
 
+/** The heaviest work set of each of the last [sessions] sessions with this lift, oldest first, in [unit]. [history] is oldest first. */
+fun topWeightsIn(history: List<LiftSessionWithEntries>, key: String, unit: WeightUnit, sessions: Int = 4): List<Double> =
+    history.asReversed().asSequence()
+        .filter { !it.session.stub && !it.session.deleted }
+        .mapNotNull { s -> s.entries.firstOrNull { it.entry.liftKey() == key }?.sets?.filter { it.completed && !it.warmup }?.maxOfOrNull { Math.round(converted(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, unit) * 2) / 2.0 } }
+        .take(sessions)
+        .toList()
+        .asReversed()
+
+/** Epley, the engine's fallback shape: a single is itself, and sets past twelve reps say too little about a max. */
+fun e1rmOf(weight: Double, reps: Double): Double? = when {
+    weight <= 0 || reps < 1 || reps > 12 -> null
+    reps <= 1.0 -> weight
+    else -> weight * (1 + reps / 30.0)
+}
+
+/** The best estimated 1RM any work set of this lift ever gave, in [unit]; null when it has not been lifted with a weight. */
+fun bestE1rmIn(history: List<LiftSessionWithEntries>, key: String, unit: WeightUnit): Double? =
+    history.asSequence()
+        .filter { !it.session.stub && !it.session.deleted }
+        .flatMap { s -> s.entries.asSequence().filter { it.entry.liftKey() == key } }
+        .flatMap { it.sets.asSequence().filter { set -> set.completed && !set.warmup } }
+        .mapNotNull { e1rmOf(converted(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, unit), it.reps.toDouble()) }
+        .maxOrNull()
+
 /** What holds a plan's loads to the last ones lifted ([heldToLast]): [history] for the Exciting Lift, null for any other plan. */
 fun heldBy(programId: String?, history: List<LiftSessionWithEntries>): LastLifted? =
     if (programId != Builtins.ExcitingLift.id) null else { key -> lastSetsIn(history, key) }
@@ -55,6 +80,10 @@ class PlannedDay(
     val muscles: Map<String, ExerciseMuscles?>,
     /** The working sets of the most recent session with each exercise, by [liftKey] (id and equipment); absent when never lifted. */
     val lastTime: Map<String, List<LastSet>>,
+    /** [topWeightsIn] for each of the day's lifts. */
+    val past: Map<String, List<Double>> = emptyMap(),
+    /** [bestE1rmIn] for each of the day's lifts that has one. */
+    val best: Map<String, Double> = emptyMap(),
 )
 
 /** One exercise of a finished workout: the LS++ entry it came from and what was done, aligned with the entry's sets. */
@@ -212,6 +241,8 @@ class LiftService(
             exerciseData = exerciseData,
             muscles = muscles,
             lastTime = plan.exercises.map { it.oneRepMaxKey }.distinct().mapNotNull { k -> lastSetsIn(history, k)?.let { k to it } }.toMap(),
+            past = plan.exercises.map { it.oneRepMaxKey }.distinct().associateWith { topWeightsIn(history, it, unit) },
+            best = plan.exercises.map { it.oneRepMaxKey }.distinct().mapNotNull { k -> bestE1rmIn(history, k, unit)?.let { k to it } }.toMap(),
         )
     }
 

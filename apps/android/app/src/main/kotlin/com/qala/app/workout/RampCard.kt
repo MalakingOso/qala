@@ -1,5 +1,17 @@
 package com.qala.app.workout
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import com.qala.app.exercise.gearOf
+import com.qala.data.model.BarLoad
+import com.qala.design.CapsText
+import com.qala.design.KitType
+import com.qala.design.kitCard
+import com.qala.design.OnCard
+import com.qala.design.Kit
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -52,7 +64,6 @@ import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.Wash
 
-private val RampGlass = Color(24, 14, 8, 132)
 
 /**
  * The warm-up of an exercise, one card of quiet dark glass above the work sets. Its open step opens in place: the weight with its
@@ -60,7 +71,7 @@ private val RampGlass = Color(24, 14, 8, 132)
  * tapped, the card folds to one line and the work set's weight takes the hero above it, in one movement.
  */
 @Composable
-internal fun RampCard(page: Int, ex: ExerciseState, rampIdx: Int?, store: WorkoutStore, isCurrent: Boolean, showPlates: Boolean, plates: Map<Double, PlateHint>, inventory: List<PlateEntry>) {
+internal fun RampCard(page: Int, ex: ExerciseState, rampIdx: Int?, store: WorkoutStore, isCurrent: Boolean, showPlates: Boolean, plates: Map<BarLoad, PlateHint>, inventory: List<PlateEntry>) {
     var listed by remember(page) { mutableStateOf(false) }
     val ticked = ex.ramps.count { it.done }
     val folded = rampIdx == null && !listed
@@ -72,22 +83,22 @@ internal fun RampCard(page: Int, ex: ExerciseState, rampIdx: Int?, store: Workou
         if (isFolded) {
             RampSummary(ticked = ticked, total = ex.ramps.size, onClick = { listed = true })
         } else {
-            val shape = RoundedCornerShape(QalaTokens.radius)
-            Column(Modifier.fillMaxWidth().background(RampGlass, shape).border(1.dp, Color.White.copy(alpha = 0.14f), shape).padding(8.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QalaText(
-                        "WARM-UP · " + if (rampIdx != null) "${rampIdx + 1} OF ${ex.ramps.size}" else "$ticked OF ${ex.ramps.size} TICKED",
-                        Modifier.weight(1f), Wash.Kicker, Color.White.copy(alpha = 0.75f), maxLines = 1,
+            OnCard { Column(Modifier.fillMaxWidth().kitCard().clip(RoundedCornerShape(Kit.CardRadius)).padding(bottom = 8.dp)) {
+                // `.q-ramp header`: a cream band with the count and Skip.
+                Row(Modifier.fillMaxWidth().background(Kit.Cream).padding(horizontal = 10.dp, vertical = 2.dp).heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CapsText(
+                        "Warm-up · " + if (rampIdx != null) "${rampIdx + 1} of ${ex.ramps.size}" else "$ticked of ${ex.ramps.size} ticked",
+                        Modifier.weight(1f), KitType.title(12, 1.3f), Kit.Card, maxLines = 1,
                     )
                     // The warm-up can be ended whole: its steps left count as done and the logger goes to the work sets.
                     if (rampIdx != null) {
                         Box(
-                            Modifier.heightIn(min = 44.dp).clickable(enabled = isCurrent, role = Role.Button, onClickLabel = "Skip the rest of the warm-up") { store.finishRamp() }.padding(horizontal = 8.dp),
+                            Modifier.clickable(enabled = isCurrent, role = Role.Button, onClickLabel = "Skip the rest of the warm-up") { store.finishRamp() }.padding(horizontal = 8.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
-                        ) { QalaText("Skip", style = Wash.Small, color = Wash.Text, maxLines = 1) }
+                        ) { QalaText("Skip", style = KitType.title(13), color = Kit.Card, maxLines = 1) }
                     } else {
-                        Box(Modifier.size(44.dp).clickable(role = Role.Button, onClickLabel = "Fold the warm-up sets") { listed = false }, contentAlignment = Alignment.Center) {
-                            QalaIcon(QalaIcons.ChevronDown, null, size = 18.dp, tint = Wash.Text2)
+                        Box(Modifier.size(36.dp).clickable(role = Role.Button, onClickLabel = "Fold the warm-up sets") { listed = false }, contentAlignment = Alignment.Center) {
+                            QalaIcon(QalaIcons.ChevronDown, null, size = 18.dp, tint = Kit.Card)
                         }
                     }
                 }
@@ -98,26 +109,26 @@ internal fun RampCard(page: Int, ex: ExerciseState, rampIdx: Int?, store: Workou
                         open = i == rampIdx,
                         enabled = isCurrent,
                         unit = ex.unit,
-                        faces = if (showPlates && ex.barbell && !step.bar) plates[step.load]?.perSide else null,
+                        faces = ex.bar?.takeIf { showPlates && !step.bar }?.let { plates[BarLoad(it, step.load)]?.perSide },
                         inventory = inventory,
                         onTick = { store.tickRamp(page, i) },
                         onPick = { store.pickRamp(i) },
                     ) {
-                        val sleeve = rememberSleeve(showPlates, ex.barbell, step.load, step.bar, plates, inventory)
+                        val sleeve = rememberSleeve(showPlates, ex.bar, step.load, step.bar, plates, inventory)
                         WeightHero(
                             step.load, ex.unit, store::stepRamp, store::setRampLoad,
-                            interactive = isCurrent, sleeve = sleeve, compact = true, fixed = step.bar, note = if (step.bar) "Empty bar" else null,
-                            figureSp = 64, sleeveDp = RampSleeveHeightDp,
+                            interactive = isCurrent, sleeve = sleeve, gear = gearOf(ex.equipment), compact = true, fixed = step.bar, note = if (step.bar) "Empty bar" else null,
+                            figureSp = 80, sleeveDp = RampSleeveHeightDp,
                         )
                     }
                 }
-            }
+            } }
         }
     }
 }
 
 /** The height of the bar under the open warm-up step's weight: the plates read, and the card still leaves room for the steps and the sets under it. */
-private const val RampSleeveHeightDp = 72f
+private const val RampSleeveHeightDp = 96f
 
 /**
  * One step of the ramp: "W1 · 95 lb × 5", the plates of one side as small faces, and the rest after it. The circle ticks it (and starts that
@@ -141,45 +152,49 @@ private fun RampRow(
     val load = if (step.bar) "Bar" else "${formatWeight(step.load)} ${unitLabel(unit)}"
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(open) { if (open) bring.bringIntoView() }
-    val shape = RoundedCornerShape(QalaTokens.radius)
+    val shape = RoundedCornerShape(18.dp)
+    // `.q-rr`: a lighter tile per step, the open one with the red edge.
     Column(
         Modifier
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp)
             .fillMaxWidth()
             .bringIntoViewRequester(bring)
-            .then(if (open) Modifier.background(Color.White.copy(alpha = 0.07f), shape).border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(horizontal = 4.dp, vertical = 2.dp) else Modifier),
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.07f))
+            .drawWithContent {
+                drawContent()
+                if (open) drawRect(Kit.Red, Offset.Zero, Size(6.dp.toPx(), size.height))
+            },
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
+                    .padding(start = 2.dp)
                     .size(44.dp)
                     .toggleable(value = step.done, enabled = enabled, role = Role.Checkbox, onValueChange = { onTick() })
                     .semantics { contentDescription = "Warm-up set $number, $load times ${step.reps}, rest ${formatClock(step.restSec)}" + if (step.done) ", done" else "" },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .size(20.dp)
-                        .background(if (step.done) c.progressFill else Color.Transparent, CircleShape)
-                        .border(QalaTokens.borderWidth, if (step.done) c.progressFill else if (open) Wash.Sand else Wash.Text2, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (step.done) QalaIcon(QalaIcons.Check, null, size = 12.dp, tint = Color.White)
+                Box(Modifier.size(24.dp).background(if (step.done) Kit.Cream else Color.Transparent).border(2.dp, Kit.Cream), contentAlignment = Alignment.Center) {
+                    if (step.done) QalaIcon(QalaIcons.Check, null, size = 18.dp, tint = Kit.Card)
                 }
             }
             Row(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
-                    .clickable(enabled = enabled && !step.done && !open, role = Role.Button, onClickLabel = "Open warm-up set $number", onClick = onPick),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .heightIn(min = 58.dp)
+                    .clickable(enabled = enabled && !step.done && !open, role = Role.Button, onClickLabel = "Open warm-up set $number", onClick = onPick)
+                    .alpha(if (step.done) 0.55f else 1f)
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val label = if (open) "W$number · ${step.reps} ${if (step.reps == 1) "rep" else "reps"}" else "W$number $load × ${step.reps}"
-                QalaText(label, style = QalaType.log.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = if (step.done) Wash.Text2 else Wash.Text, maxLines = 1)
+                QalaText(label, style = KitType.mono(13f, FontWeight.Medium), color = Kit.Cream, maxLines = 1)
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!open && faces != null) faces.forEach { PlateFace(it, inventory, RampFaceDp) }
                 }
-                QalaText("rest ${formatClock(step.restSec)}", Modifier.padding(end = 6.dp), QalaType.hint.copy(fontSize = 11.sp, lineHeight = 14.sp), Wash.Text2, maxLines = 1)
+                QalaText("rest ${formatClock(step.restSec)}", Modifier.padding(end = 4.dp), KitType.ui(11f, italic = true), Kit.Sand, maxLines = 1)
             }
         }
         AnimatedVisibility(
@@ -187,7 +202,7 @@ private fun RampRow(
             enter = fadeIn(tween(200, delayMillis = 60)) + expandVertically(tween(260)),
             exit = fadeOut(tween(100)) + shrinkVertically(tween(220)),
         ) {
-            Column(Modifier.padding(bottom = 6.dp)) { detail() }
+            Column(Modifier.padding(start = 14.dp, end = 10.dp, bottom = 6.dp)) { detail() }
         }
     }
 }
@@ -195,22 +210,21 @@ private fun RampRow(
 /** The folded warm-up: one line saying how much of it was done, which opens it. */
 @Composable
 private fun RampSummary(ticked: Int, total: Int, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(QalaTokens.radius)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .background(RampGlass, shape)
-            .border(QalaTokens.borderWidth, Wash.Text2.copy(alpha = 0.4f), shape)
-            .clickable(role = Role.Button, onClickLabel = "Show the warm-up sets", onClick = onClick)
-            .padding(horizontal = 10.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "Warm-up sets, $ticked of $total ticked" },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = Wash.Text2)
-        QalaText("Warm-up sets", style = QalaType.log.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = Wash.Text, maxLines = 1)
-        QalaText("$ticked of $total ticked", Modifier.weight(1f), QalaType.hint.copy(fontSize = 11.sp, lineHeight = 14.sp), Wash.Text2, TextAlign.End, maxLines = 1)
+    OnCard {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .kitCard()
+                .clickable(role = Role.Button, onClickLabel = "Show the warm-up sets", onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 11.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "Warm-up sets, $ticked of $total ticked" },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QalaIcon(QalaIcons.ChevronRight, null, size = 16.dp, tint = Kit.Cream)
+            QalaText("Warm-up sets", Modifier.weight(1f), KitType.title(13), Kit.Cream, maxLines = 1)
+            QalaText("$ticked of $total ticked", style = KitType.mono(11f), color = Kit.Sand, maxLines = 1)
+        }
     }
 }
 

@@ -1,5 +1,11 @@
 package com.qala.app
 
+import java.time.temporal.TemporalAdjusters
+import java.time.ZonedDateTime
+import java.time.ZoneId
+import java.time.DayOfWeek
+import com.qala.data.repo.RepoEnv
+import com.qala.data.repo.DeviceClock
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,14 +50,21 @@ class CoachRouteTest {
     fun close() = scope.cancel()
 
     private fun shown(text: String, substring: Boolean = false) =
-        rule.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+        rule.onAllNodes(hasText(text, substring = substring, ignoreCase = true)).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitForText(text: String, substring: Boolean = false) = rule.waitUntil(120_000) { shown(text, substring) }
 
     private fun openTab(name: String) = rule.onNode(hasText(name) and hasClickAction()).performClick()      // the tab, not a page title
 
+    /** Noon on the next Friday on or after today, in the device zone, held still. */
+    private val friday = object : DeviceClock {
+        override val zone: ZoneId = ZoneId.systemDefault()
+        private val noon = ZonedDateTime.now(zone).with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY)).withHour(12).withMinute(0).withSecond(0).withNano(0)
+        override fun nowMs(): Long = noon.toInstant().toEpochMilli()
+    }
+
     private fun showApp(client: FakeCoachClient): AppContainer {
-        val container = AppContainer(QalaDatabase.inMemory(context), scope = scope, seedInDebug = true, coachClient = client).also { it.start() }
+        val container = AppContainer(QalaDatabase.inMemory(context), env = RepoEnv(clock = friday), scope = scope, seedInDebug = true, coachClient = client).also { it.start() }
         rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) { QalaApp() } }
         waitForText("GZCLP DAY", substring = true)          // the seed ends with Today naming the program
         return container

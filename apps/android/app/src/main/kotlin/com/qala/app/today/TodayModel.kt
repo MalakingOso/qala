@@ -44,7 +44,7 @@ fun todayLoad(snapshot: EngineSnapshot, use24h: Boolean, resume: Boolean = false
 
 /** Today for one snapshot: the head, the rail, the hero for any stage, and the four other cards. */
 class TodayModel(
-    private val snapshot: EngineSnapshot,
+    val snapshot: EngineSnapshot,
     val plan: TodayPlan,
     private val use24h: Boolean,
     private val resume: Boolean = false,
@@ -58,6 +58,12 @@ class TodayModel(
     val nextRun: InfoCard = nextRunCard(snapshot)
 
     val readiness: InfoCard = readinessCard(snapshot)
+    /** A two-a-day's afternoon while it is still to come, for the closed drawer; null otherwise. */
+    val pmLift: InfoCard? = snapshot.secondHero?.takeIf { plan.stages.any { it.id == StageId.SECOND_LIFT && it.state == StageState.LATER } }?.let { pm ->
+        val top = pm.topSet.weight?.let { " ${trimNumber(it)}" }.orEmpty()
+        InfoCard("PM lift", pm.exerciseName + top, lines = listOf("${plural(pm.exerciseCount, "exercise")} · ${plural(pm.setCount, "set")}"))
+    }
+
     val week: WeekCard = weekCard(snapshot)
     val weight: InfoCard = weightCard(snapshot)
 
@@ -128,7 +134,7 @@ fun headEyebrow(snapshot: EngineSnapshot, plan: TodayPlan): String {
     val hero = snapshot.liftHero
     return when {
         // A two-a-day names the training day alone: with the program's name in front, the day was cut off the line.
-        plan.liftDay && hero != null && plan.secondDay != null -> "$day · ${trainingDayName(hero.dayName)}"
+        plan.liftDay && hero != null && plan.secondDay != null -> listOfNotNull(day, trainingDayName(hero.dayName), snapshot.blockWeek).joinToString(", ")
         plan.liftDay && hero != null -> "$day · ${hero.programName} ${hero.dayName.replaceFirstChar { it.lowercase() }}"
         plan.liftDay && plan.programDay == null -> "$day · No program yet"
         plan.liftDay -> "$day · Lift day"

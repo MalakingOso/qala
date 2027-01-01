@@ -1,5 +1,6 @@
 package com.qala.design
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
@@ -31,19 +33,14 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun QalaToggle(on: Boolean, modifier: Modifier = Modifier) {
     val c = Qala.colors
-    val travel by animateDpAsState(if (on) 25.dp else 5.dp, tween(QalaTokens.durationFast, easing = QalaTokens.ease), label = "knob")
+    val travel by animateDpAsState(if (on) 24.dp else 4.dp, tween(QalaTokens.durationFast, easing = QalaTokens.ease), label = "knob")
     Box(
         modifier
-            .size(52.dp, 32.dp)
-            .background(if (on) c.accent else c.bgSurface)
-            .border(QalaTokens.borderWidth, if (on) c.accent else c.border),
+            .size(46.dp, 26.dp)
+            .background(if (on) Kit.Red else Color.Transparent)
+            .border(2.dp, if (on) Kit.Red else c.fg),
     ) {
-        Box(
-            Modifier
-                .offset(x = travel, y = 5.dp)
-                .size(22.dp)
-                .background(if (on) c.onAccent else c.fgFaint),
-        )
+        Box(Modifier.offset(x = travel, y = 4.dp).size(18.dp).background(if (on) Color.White else c.fg))
     }
 }
 

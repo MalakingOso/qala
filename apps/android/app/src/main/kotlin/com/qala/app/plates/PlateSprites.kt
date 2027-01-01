@@ -17,9 +17,10 @@ object PlateSprites {
     const val FACE_PX_PER_IN: Float = 10.105263157894736f
 
     val sprites: Map<String, PlateSprite> = mapOf(
-        "bar_collar" to PlateSprite("bar_collar.webp", 141, 77, 133.0f, 40.0f),
-        "ez_back" to PlateSprite("ez_back.webp", 600, 144, 577.0f, 106.0f),
-        "ez_hero" to PlateSprite("ez_hero.webp", 882, 130, 441.0f, 65.0f),
+        "bar_back" to PlateSprite("bar_back.webp", 1020, 234, 997.0f, 196.0f),
+        "bar_back_silver" to PlateSprite("bar_back_silver.webp", 1020, 234, 997.0f, 196.0f),
+        "ez_back" to PlateSprite("ez_back.webp", 578, 171, 552.0f, 127.0f),
+        "ez_back_silver" to PlateSprite("ez_back_silver.webp", 578, 171, 552.0f, 127.0f),
         "face_1.25_blue" to PlateSprite("face_1.25_blue.webp", 54, 54, 27.0f, 27.0f),
         "face_1.25_charcoal" to PlateSprite("face_1.25_charcoal.webp", 54, 54, 27.0f, 27.0f),
         "face_1.25_green" to PlateSprite("face_1.25_green.webp", 54, 54, 27.0f, 27.0f),
@@ -76,7 +77,6 @@ object PlateSprites {
         "face_5_silver" to PlateSprite("face_5_silver.webp", 95, 95, 47.0f, 47.0f),
         "face_5_white" to PlateSprite("face_5_white.webp", 95, 95, 47.0f, 47.0f),
         "face_5_yellow" to PlateSprite("face_5_yellow.webp", 95, 95, 47.0f, 47.0f),
-        "knurl_tile" to PlateSprite("knurl_tile.webp", 38, 34, 0.05f, 14.14f),
         "plate_1.25_blue" to PlateSprite("plate_1.25_blue.webp", 84, 123, 37.0f, 61.0f),
         "plate_1.25_charcoal" to PlateSprite("plate_1.25_charcoal.webp", 84, 123, 37.0f, 61.0f),
         "plate_1.25_green" to PlateSprite("plate_1.25_green.webp", 84, 123, 37.0f, 61.0f),
@@ -133,7 +133,13 @@ object PlateSprites {
         "plate_5_silver" to PlateSprite("plate_5_silver.webp", 148, 219, 67.0f, 108.0f),
         "plate_5_white" to PlateSprite("plate_5_white.webp", 148, 219, 67.0f, 108.0f),
         "plate_5_yellow" to PlateSprite("plate_5_yellow.webp", 148, 219, 67.0f, 108.0f),
-        "sleeve_end" to PlateSprite("sleeve_end.webp", 257, 70, -0.06f, 24.42f),
+        "sleeve_end" to PlateSprite("sleeve_end.webp", 245, 70, -0.06f, 24.42f),
         "sleeve_tile" to PlateSprite("sleeve_tile.webp", 39, 55, 0.47f, 24.43f),
+        "trap_back" to PlateSprite("trap_back.webp", 1120, 385, 1097.0f, 348.0f),
+        "trap_back_silver" to PlateSprite("trap_back_silver.webp", 1120, 385, 1097.0f, 348.0f),
+        "trap_end" to PlateSprite("trap_end.webp", 245, 70, -0.06f, 24.42f),
+        "trap_end_silver" to PlateSprite("trap_end_silver.webp", 245, 70, -0.06f, 24.42f),
+        "trap_tile" to PlateSprite("trap_tile.webp", 39, 55, 0.47f, 24.43f),
+        "trap_tile_silver" to PlateSprite("trap_tile_silver.webp", 39, 55, 0.47f, 24.43f),
     )
 }

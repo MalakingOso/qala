@@ -583,20 +583,6 @@
    "ox": 67.0,
    "oy": 108.0
   },
-  "bar_collar": {
-   "file": "bar_collar.webp",
-   "w": 141,
-   "h": 77,
-   "ox": 133.0,
-   "oy": 40.0
-  },
-  "knurl_tile": {
-   "file": "knurl_tile.webp",
-   "w": 38,
-   "h": 34,
-   "ox": 0.05,
-   "oy": 14.14
-  },
   "sleeve_tile": {
    "file": "sleeve_tile.webp",
    "w": 39,
@@ -606,24 +592,17 @@
   },
   "sleeve_end": {
    "file": "sleeve_end.webp",
-   "w": 257,
+   "w": 245,
    "h": 70,
    "ox": -0.06,
    "oy": 24.42
   },
   "ez_back": {
    "file": "ez_back.webp",
-   "w": 600,
-   "h": 144,
-   "ox": 577.0,
-   "oy": 106.0
-  },
-  "ez_hero": {
-   "file": "ez_hero.webp",
-   "w": 882,
-   "h": 130,
-   "ox": 441.0,
-   "oy": 65.0
+   "w": 578,
+   "h": 171,
+   "ox": 552.0,
+   "oy": 127.0
   },
   "face_1.25_blue": {
    "file": "face_1.25_blue.webp",
@@ -834,6 +813,69 @@
    "h": 219,
    "ox": 67.0,
    "oy": 108.0
+  },
+  "trap_back": {
+   "file": "trap_back.webp",
+   "w": 1120,
+   "h": 385,
+   "ox": 1097.0,
+   "oy": 348.0
+  },
+  "trap_tile": {
+   "file": "trap_tile.webp",
+   "w": 39,
+   "h": 55,
+   "ox": 0.47,
+   "oy": 24.43
+  },
+  "trap_end": {
+   "file": "trap_end.webp",
+   "w": 245,
+   "h": 70,
+   "ox": -0.06,
+   "oy": 24.42
+  },
+  "ez_back_silver": {
+   "file": "ez_back_silver.webp",
+   "w": 578,
+   "h": 171,
+   "ox": 552.0,
+   "oy": 127.0
+  },
+  "trap_back_silver": {
+   "file": "trap_back_silver.webp",
+   "w": 1120,
+   "h": 385,
+   "ox": 1097.0,
+   "oy": 348.0
+  },
+  "trap_tile_silver": {
+   "file": "trap_tile_silver.webp",
+   "w": 39,
+   "h": 55,
+   "ox": 0.47,
+   "oy": 24.43
+  },
+  "trap_end_silver": {
+   "file": "trap_end_silver.webp",
+   "w": 245,
+   "h": 70,
+   "ox": -0.06,
+   "oy": 24.42
+  },
+  "bar_back": {
+   "file": "bar_back.webp",
+   "w": 1020,
+   "h": 234,
+   "ox": 997.0,
+   "oy": 196.0
+  },
+  "bar_back_silver": {
+   "file": "bar_back_silver.webp",
+   "w": 1020,
+   "h": 234,
+   "ox": 997.0,
+   "oy": 196.0
   }
  }
 }

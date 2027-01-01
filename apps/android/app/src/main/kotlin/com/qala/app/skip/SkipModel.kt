@@ -129,20 +129,20 @@ private fun duration(span: SkipSpan): String = when (span) {
  * The live "what happens" line under the reasons: what the plan does for this reason, muscle and span. [shifts] is the
  * core's `shifts_plan` for the reason (vacation and sick push the plan out); an injury trains around the muscle instead.
  */
-fun whatHappens(reason: SkipReason, muscle: String?, span: SkipSpan, shifts: Boolean, vacationWorkout: Boolean = false): String = when {
+fun whatHappens(reason: SkipReason, muscle: String?, span: SkipSpan, shifts: Boolean, vacationWorkout: Boolean = false): String =
+    happens(reason, muscle, duration(span), shifts, vacationWorkout)
+
+/** [whatHappens] for a length already in words: "today", "for 3 days", "until Oct 9". */
+fun happens(reason: SkipReason, muscle: String?, how: String, shifts: Boolean, vacationWorkout: Boolean = false): String = when {
     reason == SkipReason.Injured -> {
         val which = muscle?.let { "Direct ${muscleName(it)} work" } ?: "Direct work for the muscle you pick"
-        "$which is paused ${duration(span)}, and lifts using it drop to half volume."
+        "$which is paused $how, and lifts using it drop to half volume."
     }
     reason == SkipReason.Vacation && vacationWorkout ->
-        "Your main plan pushes back ${duration(span)} so you don't miss any sessions. Bodyweight workouts are on demand whenever you want to train."
-    shifts -> "No workouts ${duration(span)}. Your plan pushes back so you don't miss any sessions."
-    else -> when (span) {
-        SkipSpan.Day -> "Today's workout is skipped."
-        SkipSpan.Three -> "Workouts are skipped for 3 days."
-        SkipSpan.Seven -> "Workouts are skipped for 7 days."
-        SkipSpan.Open -> "Workouts are skipped until you resume."
-    }
+        "Your main plan pushes back $how so you don't miss any sessions. Bodyweight workouts are on demand whenever you want to train."
+    shifts -> "No workouts $how. Your plan pushes back so you don't miss any sessions."
+    how == "today" -> "Today's workout is skipped."
+    else -> "Workouts are skipped $how."
 }
 
 /** One change to the records. Applied in order by the container; each is one repository call. */

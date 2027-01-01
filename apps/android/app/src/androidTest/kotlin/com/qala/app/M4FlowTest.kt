@@ -1,5 +1,6 @@
 package com.qala.app
 
+import androidx.compose.ui.test.onAllNodesWithText
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -116,7 +117,7 @@ class M4FlowTest {
     private val readinessScore = isHeading() and hasAnyChild(hasText("/ 100", substring = true))
 
     private fun readinessPoints(): Int =
-        rule.onNode(readinessScore).onChildAt(0).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }.toInt()
+        rule.onNode(readinessScore, useUnmergedTree = true).onChildAt(0).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }.toInt()
 
     // ---- check-in ----
 
@@ -139,7 +140,7 @@ class M4FlowTest {
 
         railSays("Day stages: warm-up now, 1 of 3 done")
         waitFor { rule.onAllNodes(hasText("READINESS · ESTIMATE")).fetchSemanticsNodes().isEmpty() }
-        rule.onNode(readinessScore).performScrollTo()
+        rule.onNode(readinessScore, useUnmergedTree = true).performScrollTo()
         val after = readinessPoints()
         assertTrue("readiness went from $before to $after", after != before)
         assertTrue("a low recovery and a sore muscle pull it down: $before to $after", after < before)
@@ -198,7 +199,7 @@ class M4FlowTest {
         inSheet("Skip today", "Injured").performClick()
         // The button cannot be pressed until a muscle is named.
         rule.onNode(hasText("Pick a muscle first") and hasAnyAncestor(sheetPane("Skip today"))).assertExists()
-        inSheet("Skip today", "Quads").performClick()
+        inSheet("Skip today", "quads").performClick()
         inSheet("Skip today", "7 days").performClick()
         inSheet("Skip today", "Skip 7 days").performClick()
 
@@ -287,7 +288,7 @@ class M4FlowTest {
         railSays("Day stages: check-in now, 0 of 3 done")        // Friday lifts by default
 
         openTrainingDays()
-        rule.onNodeWithText("Training days".uppercase()).assertExists()
+        rule.onAllNodesWithText("Training days")[0].assertExists()
         rule.onNodeWithContentDescription("Friday").performClick()
         waitFor {
             runBlocking { container.settings.settings.first().trainingWeekdays } == listOf(0, 2, 5)
@@ -333,7 +334,7 @@ class M4FlowTest {
         // The check-in works with nothing behind it: four fixed muscles, save writes a record.
         rule.onNodeWithText("Start").performClick()
         rule.onNodeWithText("Upper back").assertExists()
-        rule.onNodeWithText("Rest-day tip".uppercase()).assertExists()
+        rule.onNodeWithText("Rest-day tip").assertExists()
         rule.onNodeWithText("Save check-in").performClick()
         railSays("Day stages: 1 of 1 done")
     }

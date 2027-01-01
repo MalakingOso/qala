@@ -14,6 +14,7 @@ import com.qala.data.core.WarmupPlanDto
 import com.qala.data.core.WarmupRequest
 import com.qala.data.core.WarmupSkip
 import com.qala.data.core.planWarmup
+import com.qala.data.model.BarKind
 import com.qala.data.model.GymSettings
 import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.PlateSettings
@@ -64,8 +65,6 @@ data class Ramp(
     val workWeight: Double?,
     val workReps: String,
     val steps: List<RampStep>,
-    /** Whether the lift is loaded with plates on a bar, so its steps get plate hints. */
-    val barbell: Boolean = false,
 )
 
 /** What the warm-up reads about one exercise of the day. */
@@ -82,8 +81,8 @@ data class WarmupExercise(
     val repsLabel: String,
     /** The 1RM in the lifter's unit, when one is known. */
     val reference: Double?,
-    /** False for a dumbbell, cable or machine lift: there is no empty bar to start from, so no step is rounded up to one. */
-    val barbell: Boolean = true,
+    /** Null for a dumbbell, cable or machine lift: there is no empty bar to start from, so no step is rounded up to one. */
+    val bar: BarKind? = BarKind.Straight,
 )
 
 class WarmupInput(
@@ -98,9 +97,8 @@ class WarmupInput(
     val preferPercussion: Boolean = true,
     /** The time for the first three blocks, in minutes (`warmup.minutes` in Settings). */
     val budgetMin: Int = 15,
-    /** The bar and the inventory the ramp weights are rounded on. */
+    /** The bars and the inventory the ramp weights are rounded on. */
     val plates: PlateSettings = PlateSettings(),
-    val barWeight: Double = defaultBarWeight(unit, plates),
     /** "Soft tissue" in Settings: off, the soft-tissue block is not built, whatever tools are owned. */
     val softTissue: Boolean = true,
     /** "Build a warm-up" in Settings: off, the cardio, soft tissue and mobility blocks are not built and only the ramp sets stay. */
@@ -161,7 +159,7 @@ private const val CutForTime = "cut for time"
 fun planWarmup(input: WarmupInput): WarmupPlan {
     val request = WarmupRequest(
         exercises = input.exercises.map { e ->
-            WarmupExerciseDto(e.exerciseId, e.cls.name.lowercase(), e.muscles, e.weight, e.reps, e.reference, e.barbell)
+            WarmupExerciseDto(e.exerciseId, e.cls.name.lowercase(), e.muscles, e.weight, e.reps, e.reference, e.bar?.let { emptyBar(it, input.unit, input.plates) })
         },
         unit = input.unit,
         soreness = input.soreness,
@@ -170,7 +168,6 @@ fun planWarmup(input: WarmupInput): WarmupPlan {
         preferPercussion = input.preferPercussion,
         budgetMin = input.budgetMin,
         plates = input.plates.plates,
-        barWeight = input.barWeight,
         softTissue = input.softTissue,
         enabled = input.enabled,
     )
@@ -179,7 +176,7 @@ fun planWarmup(input: WarmupInput): WarmupPlan {
 
 private fun WarmupPlanDto.toPlan(input: WarmupInput): WarmupPlan = WarmupPlan(
     blocks = blocks.map { it.toBlock() },
-    ramps = ramps.mapIndexed { i, r -> r.toRamp(input.exercises[i], input.unit) },
+    ramps = ramps.mapIndexed { i, r -> r.toRamp(input.exercises[i]) },
     minutes = minutes,
     heavy = heavy,
 )
@@ -199,13 +196,12 @@ private fun WarmupBlockDto.toBlock() = WarmupBlock(
     },
 )
 
-private fun RampDto.toRamp(e: WarmupExercise, unit: WeightUnit) = Ramp(
+private fun RampDto.toRamp(e: WarmupExercise) = Ramp(
     exerciseId = exerciseId,
     name = e.name,
     workWeight = workWeight,
     workReps = e.repsLabel,
     steps = steps.map { RampStep(it.load, it.reps, it.restSec, it.bar, it.extra) },
-    barbell = PlateMath.applies(unit, e.barbell),
 )
 
 /** The words for one row. */

@@ -1,5 +1,14 @@
 package com.qala.app.workout
 
+import com.qala.app.exercise.gearOf
+import com.qala.design.GearSlot
+import com.qala.design.KitType
+import com.qala.app.settings.KitField
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +45,6 @@ import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaSheet
 import com.qala.design.QalaText
-import com.qala.design.QalaTextField
-import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.Stepper
 import com.qala.design.fadeEdges
@@ -108,26 +115,30 @@ internal fun List<CatalogExercise>.matching(query: String): List<CatalogExercise
 @Composable
 internal fun ExercisePicker(catalog: ExerciseCatalog?, matches: List<CatalogExercise>, query: String, onQuery: (String) -> Unit, pickedId: String?, onPick: (CatalogExercise) -> Unit) {
     val c = Qala.colors
-    QalaTextField(query, onQuery, "Search the exercises", "Search exercises", Modifier.fillMaxWidth())
+    val focus = LocalFocusManager.current
+    KitField(query, onQuery, "Search the exercises", "Search exercises") { focus.clearFocus() }
     val scroll = rememberScrollState()
     Column(
         Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = 200.dp).fadeEdges(scroll).verticalScroll(scroll),
     ) {
-        if (catalog == null) QalaText("Loading the exercises.", style = QalaType.hint, color = c.fgMuted)
-        else if (matches.isEmpty()) QalaText("No exercise matches \"${query.trim()}\".", style = QalaType.hint, color = c.fgMuted)
+        if (catalog == null) QalaText("Loading the exercises.", style = QalaType.hint, color = Qala.colors.fgMuted)
+        else if (matches.isEmpty()) QalaText("No exercise matches \"${query.trim()}\".", style = QalaType.hint, color = Qala.colors.fgMuted)
         matches.take(MaxShown).forEach { ex ->
             val on = ex.id == pickedId
+            // `.q-opt`: a ruled row, filled in cream when picked.
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .background(if (on) c.bgActive else Color.Transparent, RoundedCornerShape(QalaTokens.radiusMd))
+                    .background(if (on) c.fg else Color.Transparent)
+                    .drawBehind { drawRect(c.fg.copy(alpha = 0.18f), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
                     .clickable(role = Role.RadioButton, onClickLabel = "Pick ${ex.name}") { onPick(ex) }
                     .semantics { selected = on }
-                    .padding(horizontal = 8.dp),
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                QalaText(ex.name, style = if (on) QalaType.bodyStrong else QalaType.body, color = c.fg)
+                QalaText(ex.name, Modifier.weight(1f), KitType.ui(14f, FontWeight.SemiBold), if (on) c.bg else c.fg)
+                gearOf(ex.defaultEquipment)?.let { GearSlot(it, width = 52.dp, height = 30.dp, onDark = Qala.onDark != on) }
             }
         }
     }

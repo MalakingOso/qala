@@ -30,3 +30,4 @@ apps/android/local.properties
 
 # Mantaflow wavelet-noise cache Blender writes into the cwd (intro dust render); regenerates on demand.
 waveletNoiseTile.bin
+__pycache__/

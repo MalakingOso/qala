@@ -25,8 +25,8 @@ class RunFeed(opts: RunOpts?, private val startedAtMs: Long) : AutoCloseable {
     private var splits = 0
     private var splitAt = 0.0
 
-    /** Moving seconds the last whole mile (or kilometre) took, null inside the first one. */
-    var lastSplitSec: Double? = null
+    /** Moving seconds each whole mile (or kilometre) so far took, empty inside the first one. */
+    var splitSecs: List<Double> = emptyList()
         private set
 
     /** Milliseconds of the run that were not recorded. */
@@ -53,7 +53,7 @@ class RunFeed(opts: RunOpts?, private val startedAtMs: Long) : AutoCloseable {
         prevTMs = tMs
         live = result.live
         if (result.live.distM >= (splits + 1) * splitM) {
-            lastSplitSec = result.live.movingSec - splitAt
+            splitSecs = splitSecs + (result.live.movingSec - splitAt)
             splitAt = result.live.movingSec
             splits++
         }

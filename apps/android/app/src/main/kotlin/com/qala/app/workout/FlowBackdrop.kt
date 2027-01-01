@@ -1,9 +1,13 @@
 package com.qala.app.workout
 
+import com.qala.design.eased
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import com.qala.design.Qala
+import com.qala.design.Kit
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,40 +28,21 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import com.qala.app.R
 import com.qala.app.today.grainTile
-import com.qala.design.Wash
-import kotlin.math.max
 
 /**
- * The stationary background of Warm-up, Workout and Rest (DECISIONS S49): one film frame blurred down to a warm wash of its own
- * colour (scripts/bake-flow-backdrop.py), a still image with a very light grain, so nothing moves behind the controls. It is drawn once at
- * the root of the shell, behind every screen but Today, and is not part of any screen. It paints no scrim: each page lays the one its
- * content needs over it (`WashScrimLayer`), so two never stack.
+ * The background of every screen but Today (DECISIONS S76): tan paper with the film's grain, held still. It is drawn once at the root
+ * of the shell and is not part of any screen.
  */
 @Composable
 fun FlowBackdrop(modifier: Modifier = Modifier, visible: () -> Boolean = { true }) {
-    // Kept composed on Today, where it paints nothing: the still is decoded and the grain tile built once, at launch, and not in the
-    // frame that swaps Today for a flow screen, where they stalled the hand-over's fade-in into a pop. [visible] is read in draw only.
-    Box(modifier.fillMaxSize().drawWithContent { if (visible()) drawContent() }.background(Wash.Ground)) {
-        Image(painterResource(R.drawable.flow_wash), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(
-            Modifier.fillMaxSize().drawWithCache {
-                val grain = ShaderBrush(ImageShader(grainTile(), TileMode.Repeated, TileMode.Repeated))
-                val density = this.density
-                onDrawBehind {
-                    // The film's grain tile, held still, at one dp per pixel: much quieter than on Today.
-                    scale(density, density, Offset.Zero) {
-                        drawRect(grain, Offset.Zero, Size(size.width / density, size.height / density), alpha = 0.07f)
-                    }
-                }
-            },
-        )
-    }
+    // Kept composed on Today, where it paints nothing: the grain tile is built once, at launch, and not in the frame that swaps Today
+    // for a flow screen. [visible] is read in draw only.
+    val paper = if (Qala.dark) Kit.PaperNight else Kit.Paper
+    Box(
+        modifier.fillMaxSize().drawWithContent { if (visible()) drawContent() }.background(paper),
+    )
 }
 
 /**
@@ -123,10 +108,10 @@ class HandOver {
     }
 }
 
-/** The softened still over everything while a hand-over runs. It also takes every touch, so a second tap or a tab cannot move the shell mid-flight. */
+/** The paper over everything while a hand-over runs. It also takes every touch, so a second tap or a tab cannot move the shell mid-flight. */
 @Composable
 fun HandOverVeil(handOver: HandOver, modifier: Modifier = Modifier) {
-    val painter = painterResource(R.drawable.flow_mid)          // decoded at launch, not on the tap that starts a hand-over
+    val paper = if (Qala.dark) Kit.PaperNight else Kit.Paper
     if (!handOver.running) return
     Box(
         modifier
@@ -138,15 +123,32 @@ fun HandOverVeil(handOver: HandOver, modifier: Modifier = Modifier) {
             }
             .drawBehind {
                 val alpha = HandOverCurve.veil(handOver.progress)
-                if (alpha <= 0f) return@drawBehind
-                // Crop, as the wash is drawn: the still fills the window and loses its overhang.
-                val src = painter.intrinsicSize
-                val k = max(size.width / src.width, size.height / src.height)
-                val w = src.width * k
-                val h = src.height * k
-                translate((size.width - w) / 2f, (size.height - h) / 2f) {
-                    with(painter) { draw(Size(w, h), alpha = alpha) }
-                }
+                if (alpha > 0f) drawRect(paper, alpha = alpha)
             },
+    )
+}
+
+/** `.q-grain`: the film's grain over the page and the cards alike. It draws only, so touches go through it. */
+@Composable
+fun GrainOverlay(modifier: Modifier = Modifier, rise: Dp = 0.dp) {
+    Box(
+        modifier.fillMaxSize().drawWithCache {
+            val grain = ShaderBrush(ImageShader(grainTile(), TileMode.Repeated, TileMode.Repeated))
+            val density = this.density
+            onDrawBehind {
+                // One dp of grain per pixel of the tile.
+                scale(density, density, Offset.Zero) {
+                    // Thickening over the first [rise], a dp at a time, so it never starts on a line.
+                    val width = size.width / density
+                    val fade = rise.value
+                    var y = 0f
+                    while (y < fade) {
+                        drawRect(grain, Offset(0f, y), Size(width, 1f), alpha = 0.11f * eased((y + 0.5f) / fade))
+                        y += 1f
+                    }
+                    drawRect(grain, Offset(0f, fade), Size(width, size.height / density - fade), alpha = 0.11f)
+                }
+            }
+        },
     )
 }

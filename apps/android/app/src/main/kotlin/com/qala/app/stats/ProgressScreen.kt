@@ -1,24 +1,16 @@
 package com.qala.app.stats
 
+import com.qala.design.KitSwitch
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,48 +21,39 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
 import com.qala.app.LocalPush
 import com.qala.app.Route
-import com.qala.app.charts.ChartCard
-import com.qala.app.charts.ChartReference
-import com.qala.app.charts.ChartSurface
-import com.qala.app.charts.ColumnChart
-import com.qala.app.charts.LineChart
+import com.qala.app.charts.KitColumns
+import com.qala.app.charts.LedgerRows
 import com.qala.app.exercise.ExerciseRef
+import com.qala.app.exercise.liftSessions
 import com.qala.app.history.historyWeeks
 import com.qala.app.run.unitM
 import com.qala.app.today.muscleName
 import com.qala.app.today.trimNumber
-import com.qala.app.today.unitName
+import com.qala.app.workout.unitLabel
 import com.qala.data.IsoTime
-import com.qala.data.core.DatedValue
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.WeightUnit
+import com.qala.data.program.liftKey
 import com.qala.data.stats.LiftTrend
 import com.qala.data.stats.ProgressStats
 import com.qala.data.stats.Stats
-import com.qala.design.GlassCard
-import com.qala.design.GlassPage
-import com.qala.design.LinkButton
-import com.qala.design.QalaIcon
-import com.qala.design.QalaIcons
+import com.qala.design.CapsText
+import com.qala.design.KitBox
+import com.qala.design.KitChips
+import com.qala.design.KitLink
+import com.qala.design.KitRow
+import com.qala.design.KitTitle
+import com.qala.design.KitType
+import com.qala.design.LocalBarClearance
+import com.qala.design.Qala
 import com.qala.design.QalaText
-import com.qala.design.QalaType
-import com.qala.design.ScreenHead
-import com.qala.design.Wash
-import com.qala.design.glassInk
-import com.qala.design.glassMuted
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -80,8 +63,8 @@ import kotlinx.coroutines.withContext
 private var lastProgress: ProgressStats? = null
 
 /**
- * Progress on the Glass carrier: a chip per main lift under the head, the picked lift's e1RM as the hero card, then this week's sets by
- * muscle and the weeks of running. The picked lift is kept across a rotation.
+ * Progress (mockups/gym-punk/more.js): a chip per main lift, the picked lift's strength card and rack of plate marks, this week's sets
+ * by muscle, the weeks of running and the last saved runs. The picked lift is kept across a rotation.
  */
 @Composable
 fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (ExerciseRef) -> Unit = {}) {
@@ -95,47 +78,126 @@ fun ProgressScreen(snapshot: EngineSnapshot, scroll: ScrollState, onExercise: (E
     val s = stats
     val lifts = s?.lifts.orEmpty()
     var picked by rememberSaveable { mutableStateOf("") }
-    val lift = lifts.firstOrNull { it.exerciseId == picked } ?: lifts.firstOrNull()
+    // Running is a tab of its own, after the lifts; with no lifts it is the whole page.
+    val running = picked == RunTab || lifts.isEmpty()
+    val lift = if (running) null else lifts.firstOrNull { it.exerciseId == picked } ?: lifts.first()
     val runs by container.runs.runs.collectAsState(initial = emptyList())
-    GlassPage(
-        scroll,
-        head = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ScreenHead("Progress", eyebrow = "Strength and volume")
-                if (lift != null) LiftChips(lifts, lift.exerciseId) { picked = it }
-            }
-        },
-    ) {
-        if (s == null) {
-            GlassNote("Reading your history.")
-        } else if (lift == null && s.setsByMuscle.isEmpty() && s.weeklyRunM.all { it.second == 0.0 } && runs.isEmpty()) {
-            GlassNote("Nothing to chart yet. Lift or run and it shows up here.")
-        } else {
-            if (lift != null) LiftCard(lift, unitName(unit)) { onExercise(ExerciseRef(lift.exerciseId)) }
-            if (s.setsByMuscle.isNotEmpty()) {
-                val top = s.setsByMuscle.take(8)
-                ChartCard(
-                    title = "Sets by muscle, this week",
-                    summary = "Hard sets this week: " + top.joinToString(", ") { "${muscleName(it.first)} ${it.second}" } + ".",
-                    table = s.setsByMuscle.map { muscleName(it.first).replaceFirstChar { c -> c.uppercase() } to "${it.second} sets" },
-                    surface = ChartSurface.Glass,
-                    meta = "Hard sets, most first",
-                ) { ColumnChart(top.map { it.second.toDouble() }, top.map { muscleName(it.first).take(6).trimEnd() }) }
-            }
-            if (s.weeklyRunM.any { it.second > 0.0 }) {
-                val km = unit == WeightUnit.Kg
-                val values = s.weeklyRunM.map { it.second / unitM(unit) }
-                val word = if (km) "km" else "mi"
-                ChartCard(
-                    title = "Running, per week",
-                    summary = "Distance run each week for the last ${values.size} weeks, the latest ${trimNumber(values.last())} $word.",
-                    table = s.weeklyRunM.map { dayLabel(it.first) to "${trimNumber(it.second / unitM(unit))} $word" },
-                    surface = ChartSurface.Glass,
-                    meta = "${values.size} weeks · ${if (km) "kilometres" else "miles"}",
-                ) { ColumnChart(values, s.weeklyRunM.map { dayLabel(it.first) }, highlightLast = true) }
+    var plate by rememberSaveable { mutableStateOf<Int?>(null) }          // the stamped plate being held up
+    val history = snapshot.input?.liftSessions.orEmpty()
+    // The engine's e1RM of every session of the lift; the graph takes the last of them, the rack looks at all.
+    val observed = lift?.let { snapshot.stateView?.e1rmObs?.get(it.exerciseId) }.orEmpty()
+    val days = remember(history, lift?.exerciseId, observed, unit) {
+        val byStart = observed.associate { it.date to it.value }
+        liftDays(liftSessions(history, unit) { it.exerciseId == lift?.exerciseId }.filter { it.startedAt in byStart }, byStart).takeLast(GraphDays)
+    }
+    val barbell = remember(history, lift?.exerciseId, unit) {
+        lift?.let { l -> liftSessions(history, unit) { it.liftKey() == liftKey(l.exerciseId, "barbell") } }.orEmpty()
+    }
+    // Plate marks are pounds on a barbell.
+    val rackLift = lift?.exerciseId?.takeIf { unit == WeightUnit.Lb && barbell.isNotEmpty() && hasRack(it) }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(scroll)) {
+            KitTitle("Progress", "Strength and running")
+            Column(
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = LocalBarClearance.current + 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (s == null) {
+                    Note("Reading your history.")
+                } else if (lifts.isEmpty() && s.weeklyRunM.all { it.second == 0.0 } && runs.isEmpty()) {
+                    Note("Nothing to chart yet. Lift or run and it shows up here.")
+                } else {
+                    if (lifts.isNotEmpty()) KitChips(lifts.map { it.exerciseId to chipName(it) } + (RunTab to "Running"), lift?.exerciseId ?: RunTab, { picked = it; plate = null })
+                    if (lift != null) {
+                        if (days.isNotEmpty()) LiftCard(lift, rackLift, days, unit) { onExercise(ExerciseRef(lift.exerciseId, from = "Progress")) }
+                        if (rackLift != null) RackCard(rackLift, barbell, observed.map { it.date to it.value }) { plate = it }
+                    } else {
+                        if (s.weeklyRunM.all { it.second == 0.0 } && runs.isEmpty()) Note("No runs yet.")
+                        if (s.weeklyRunM.any { it.second > 0.0 }) RunningCard(s.weeklyRunM, unit)
+                        SavedRuns(runs, unit)
+                    }
+                }
             }
         }
-        if (runs.isNotEmpty()) SavedRuns(runs, unit)
+        val mark = plate?.let { weight -> rackLift?.let { rackFor(it, observed.lastOrNull()?.value?.roundToInt() ?: 0) }?.firstOrNull { it.weight == weight } }
+        val date = mark?.let { stampedOn(barbell, it.weight) }
+        if (lift != null && rackLift != null && mark != null && date != null) BigPlate(rackLift, lift.name, mark, date) { plate = null }
+    }
+}
+
+private const val RunTab = "running"
+
+/** The name a chip carries: the program's lifts fit four across when the two presses lose a word. */
+private fun chipName(t: LiftTrend) = when (t.exerciseId) {
+    "benchPress" -> "Bench"
+    "overheadPress" -> "Press"
+    else -> t.name
+}
+
+/** The strength card under its headline: what the estimate did over the graph's span, and the ways to the lift's page and the rows. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LiftCard(t: LiftTrend, rackLift: String?, days: List<LiftDay>, unit: WeightUnit, onDetails: () -> Unit) {
+    var table by rememberSaveable { mutableStateOf(false) }
+    val word = unitLabel(unit)
+    val flip = @Composable {
+        KitSwitch(
+            "Chart", "Table", table,
+            { table = !table },
+            Modifier.semantics { contentDescription = "Show ${t.name} e1RM as a ${if (table) "chart" else "table"}" },
+        )
+    }
+    StrengthCard(t.name, rackLift, days, unit, table, action = flip) {
+        val c = Qala.colors
+        val start = days.first().e1rm.roundToInt()
+        Column(Modifier.padding(bottom = 8.dp)) {
+            CapsText(headline(days, word), style = KitType.title(20, 1.15f), color = c.fg)
+            FlowRow {
+                val since = if (days.size > 1) "since ${dayLabel(days.first().date)} · start $start" else dayLabel(days.first().date)
+                QalaText(since, Modifier.align(Alignment.CenterVertically).padding(end = 12.dp), KitType.mono(11.5f), c.fgMuted)
+                KitLink("Details", onDetails, Modifier.align(Alignment.CenterVertically), go = true)
+            }
+        }
+    }
+}
+
+/** "Up 12 lb in 8 weeks", "Down 3 lb in 4 weeks", or "Holding at 294 lb" when the line has not moved or has one point. */
+private fun headline(days: List<LiftDay>, word: String): String {
+    val last = days.last().e1rm.roundToInt()
+    // From the two figures as shown, so the headline always adds up with them.
+    val change = last - days.first().e1rm.roundToInt()
+    if (days.size < 2 || change == 0) return "Holding at $last $word"
+    val span = ChronoUnit.DAYS.between(LocalDate.parse(days.first().date), LocalDate.parse(days.last().date))
+    val over = when {
+        span >= 14 -> "${(span / 7.0).roundToInt()}\u00A0weeks"       // unbroken, as is the figure and its unit below
+        span > 1 -> "$span\u00A0days"
+        else -> "a day"
+    }
+    return "${if (change > 0) "Up" else "Down"} ${abs(change)}\u00A0$word in $over"
+}
+
+@Composable
+internal fun MusclesCard(sets: List<Pair<String, Int>>) {
+    var table by rememberSaveable { mutableStateOf(false) }
+    val title = "Sets by muscle, this week"
+    KitBox(title, trailing = { TableLink(title, table) { table = !table } }) {
+        QalaText("Hard sets, most first", Modifier.padding(bottom = 6.dp), KitType.mono(11.5f), Qala.colors.fgMuted)
+        if (table) LedgerRows(sets.map { muscleName(it.first) to "${it.second}" })
+        else KitColumns(sets.take(6).map { muscleName(it.first) to it.second.toDouble() }, { "${it.toInt()}" })
+    }
+}
+
+@Composable
+private fun RunningCard(weeks: List<Pair<String, Double>>, unit: WeightUnit) {
+    var table by rememberSaveable { mutableStateOf(false) }
+    val title = "Running, per week"
+    KitBox(title, trailing = { TableLink(title, table) { table = !table } }) {
+        val word = if (unit == WeightUnit.Kg) "kilometres" else "miles"
+        QalaText("${weeks.size} weeks · $word", Modifier.padding(bottom = 6.dp), KitType.mono(11.5f), Qala.colors.fgMuted)
+        val distances = weeks.map { it.first to it.second / unitM(unit) }
+        if (table) LedgerRows(distances.map { dayLabel(it.first) to trimNumber(tenth(it.second)) })
+        else KitColumns(distances.map { "${LocalDate.parse(it.first).dayOfMonth}" to it.second }, { trimNumber(tenth(it)) }, hot = weeks.lastIndex)
     }
 }
 
@@ -147,114 +209,17 @@ private fun SavedRuns(runs: List<RunSessionEntity>, unit: WeightUnit) {
         historyWeeks(emptyList(), runs.sortedByDescending { it.startedAtMs }.take(3), unit = unit).flatMap { it.rows }
     }
     val dates = remember(runs) { runs.associate { it.id to dayLabel(IsoTime.localDateKey(it.startedAtMs, it.offsetMin)) } }
-    GlassCard(
-        header = { Eyebrow("Saved runs", Modifier.weight(1f)) },
-        body = {
-            recent.forEach { row ->
-                val date = dates[row.id].orEmpty()
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClickLabel = "Open run") { push(Route.RunDetail(row.id)) }
-                        .semantics(mergeDescendants = true) { contentDescription = "Open run, $date, ${row.detail}" },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    QalaText("${row.day}, $date", style = QalaType.bodyStrong, color = glassInk(), maxLines = 1)
-                    QalaText(row.detail, Modifier.weight(1f), MetaStyle, glassMuted(), maxLines = 1)
-                    QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = glassMuted())
-                }
-            }
-            LinkButton("All runs", onClick = { push(Route.Runs) }, color = glassInk())
-        },
-    )
-}
-
-/** The name a chip carries: the program's lifts fit four across when the two presses lose a word. */
-private fun chipName(t: LiftTrend) = when (t.exerciseId) {
-    "benchPress" -> "Bench"
-    "overheadPress" -> "Press"
-    else -> t.name
-}
-
-/** One chip per lift, the [selected] one white. The row scrolls, since a lifter can name more lifts than four chips leave room for. */
-@Composable
-private fun LiftChips(lifts: List<LiftTrend>, selected: String, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        lifts.forEach { LiftChip(chipName(it), it.exerciseId == selected) { onPick(it.exerciseId) } }
-    }
-}
-
-/** A glass pill: dark glass with a hairline, white and inked when picked. */
-@Composable
-private fun LiftChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        Modifier
-            .height(44.dp)
-            .background(if (selected) Color.White.copy(alpha = 0.92f) else Wash.GlassFill, shape)
-            .border(1.dp, if (selected) Color.Transparent else Wash.GlassBorder, shape)
-            .selectable(selected = selected, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        QalaText(text, style = QalaType.button.copy(fontSize = 13.sp, lineHeight = 16.sp), color = if (selected) Wash.EmberInk else Wash.Text, maxLines = 1)
-    }
-}
-
-/**
- * The lift's e1RM as the hero: the latest figure beside what it did over the span, and the line in the night panel with its start as the
- * dashed reference. One rounding (a tenth) serves the figure, the headline, the reference and the "now" label, so they never disagree.
- */
-@Composable
-private fun LiftCard(t: LiftTrend, word: String, onDetails: () -> Unit) {
-    val points = t.points
-    val values = points.map { it.value }
-    val first = points.first()
-    val last = points.last()
-    val several = points.size > 1
-    HeroCard(
-        title = "${t.name} e1RM",
-        table = points.map { dayLabel(it.date) to "${trimNumber(it.value)} $word" },
-        head = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Eyebrow("${t.name} · estimated 1RM", Modifier.weight(1f))
-                QalaText(
-                    "Details",
-                    Modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Button, onClickLabel = "Open ${t.name}", onClick = onDetails).padding(start = 12.dp).wrapContentHeight(Alignment.CenterVertically),
-                    QalaType.button.copy(fontSize = 13.sp, textDecoration = TextDecoration.Underline),
-                    glassInk(),
-                )
-            }
-            Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-                QalaText(fig(last.value), style = QalaType.figure.copy(fontSize = 52.sp, lineHeight = 52.sp, letterSpacing = (-0.02).em), color = glassInk(), maxLines = 1)
-                Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
-                    QalaText(liftHeadline(first, last, word), style = QalaType.cardTitle, color = glassInk())
-                    QalaText(if (several) "since ${dayLabel(first.date)} · start ${fig(first.value)}" else dayLabel(first.date), style = NoteStyle, color = glassMuted())
-                }
-            }
-        },
-    ) {
-        val summary = "${t.name} estimated one-rep max over ${values.size} sessions, from ${trimNumber(values.first())} to ${trimNumber(values.last())} $word."
-        Box(Modifier.clearAndSetSemantics { contentDescription = summary }) {
-            LineChart(
-                values, points.map { dayLabel(it.date) },
-                reference = if (several) ChartReference(first.value, "start ${fig(first.value)}") else null,
-                nowLabel = "now ${fig(last.value)}",
+    KitBox("Saved runs", trailing = { KitLink("All runs", { push(Route.Runs) }, go = true) }) {
+        if (recent.isEmpty()) QalaText("No runs yet.", style = KitType.ui(13f), color = Qala.colors.fg)
+        recent.forEachIndexed { i, row ->
+            val date = dates[row.id].orEmpty()
+            KitRow(
+                "${row.day}, $date",
+                row.detail,
+                Modifier.semantics { contentDescription = "Open run, $date, ${row.detail}" },
+                onClick = { push(Route.RunDetail(row.id)) },
+                last = i == recent.lastIndex,
             )
         }
     }
-}
-
-/** "Up 12 lb in 8 weeks", "Down 3 lb in 4 weeks", or "Holding at 294 lb" when the line has not moved or has one point. */
-private fun liftHeadline(first: DatedValue, last: DatedValue, word: String): String {
-    // From the two figures as shown, so the headline always adds up with them.
-    val change = tenth(tenth(last.value) - tenth(first.value))
-    if (first === last || change == 0.0) return "Holding at ${fig(last.value)} $word"
-    val days = ChronoUnit.DAYS.between(LocalDate.parse(first.date.take(10)), LocalDate.parse(last.date.take(10)))
-    val span = when {
-        days >= 14 -> "${(days / 7.0).roundToInt()}\u00A0weeks"       // unbroken, as is the figure and its unit below
-        days > 1 -> "$days\u00A0days"
-        else -> "a day"
-    }
-    return "${if (change > 0) "Up" else "Down"} ${trimNumber(abs(change))}\u00A0$word in $span"
 }

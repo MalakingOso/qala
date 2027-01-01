@@ -1,5 +1,6 @@
 package com.qala.app.today
 
+import com.qala.app.run.inUnits
 import com.qala.data.core.ReadinessSummary
 import com.qala.data.core.TrendDirection
 import com.qala.data.engine.EngineSnapshot
@@ -140,7 +141,7 @@ fun nextRunCard(snapshot: EngineSnapshot): InfoCard {
         )
     }
     val unit = snapshot.unit
-    val r = next.plan
+    val r = next.plan.inUnits(unit)
     return InfoCard(
         kicker = "Next run · ${dayWord(snapshot.date, next.date)}",
         title = "${r.label} · ${runSize(unit, r)}",

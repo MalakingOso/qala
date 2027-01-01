@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -69,7 +70,7 @@ class StatsRouteTest {
 
     private fun waitFor(timeoutMs: Long = 120_000, condition: () -> Boolean) = rule.waitUntil(timeoutMs, condition)
 
-    private fun textShown(text: String, substring: Boolean = false) = rule.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+    private fun textShown(text: String, substring: Boolean = false) = rule.onAllNodes(hasText(text, substring = substring, ignoreCase = true)).fetchSemanticsNodes().isNotEmpty()
 
     private fun tab(name: String) = rule.onNode(hasText(name) and hasClickAction()).performClick()
 
@@ -77,9 +78,11 @@ class StatsRouteTest {
     fun progressDrawsTheLiftsTheSetsAndTheRunsAndEachChartHasATable() {
         showApp()
         waitFor { textShown("GZCLP DAY", substring = true) }
+        waitFor { textShown("Sets by muscle, this week") }          // the week's sets are on Today's sheet
         tab("Progress")
-        waitFor { textShown("ESTIMATED 1RM", substring = true) }     // a main lift's strength hero, from the engine's observations
-        waitFor { textShown("Sets by muscle, this week") || textShown("Running, per week") }
+        waitFor { textShown("Estimated 1RM", substring = true) }     // a main lift's strength hero, from the engine's observations
+        rule.onNode(hasText("Running") and hasClickAction()).performScrollTo().performClick()       // the runs have their own tab
+        waitFor { textShown("Running, per week") }
         // The Table button swaps the first chart for the same numbers as rows, and back.
         val table = rule.onAllNodes(hasText("Table") and hasClickAction())[0]
         table.performClick()
@@ -93,10 +96,10 @@ class StatsRouteTest {
         showApp()
         waitFor { textShown("GZCLP DAY", substring = true) }
         tab("Body")
-        waitFor { textShown("READINESS TODAY") }
+        waitFor { textShown("Readiness today") }
         // The ring is a description and no table: "Readiness 80 of 100" is among the descriptions.
         waitFor { rule.onAllNodes(hasContentDescription(" of 100", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        waitFor { textShown("READINESS, LAST 7 DAYS") }
+        waitFor { textShown("Readiness, last 7 days", substring = true) }
         waitFor { textShown("Body weight") }
     }
 }

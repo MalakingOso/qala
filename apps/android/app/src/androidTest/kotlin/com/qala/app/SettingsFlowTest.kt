@@ -105,7 +105,7 @@ class SettingsFlowTest {
         showApp(container)
         waitForText("GZCLP DAY", substring = true)
         rule.onNodeWithContentDescription("Settings").performClick()
-        waitForText("TRAINING STATUS")
+        waitForText("Training status")
     }
 
     // ---- equipment ----

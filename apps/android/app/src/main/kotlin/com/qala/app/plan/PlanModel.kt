@@ -1,5 +1,6 @@
 package com.qala.app.plan
 
+import com.qala.app.run.inUnits
 import com.qala.app.skip.spanLine
 import com.qala.app.today.Cta
 import com.qala.app.today.CtaIcon
@@ -19,6 +20,7 @@ import com.qala.app.today.trimNumber
 import com.qala.app.today.unitName
 import com.qala.app.today.weekdayName
 import com.qala.app.workout.PlateMath
+import com.qala.data.model.BarLoad
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
@@ -134,8 +136,8 @@ class ExerciseRow(
     /** "150 lb × 3", one per set. */
     val sets: List<String>,
     val warmups: List<String>,
-    /** Each set's weight when it is a barbell load in pounds, which gets plate faces beside it; null for any other set. */
-    val plateWeights: List<Double?> = emptyList(),
+    /** Each set's load when it is on a bar in pounds, which gets plate faces beside it; null for any other set. */
+    val plateLoads: List<BarLoad?> = emptyList(),
     /** The lift, for opening its screen. */
     val exerciseId: String = "",
     val equipment: String? = null,
@@ -178,6 +180,15 @@ class DayCard(
     val runId: String? = null,
 )
 
+/** The block's weeks as a bar over the switcher: [current] is the shown week, from 0. */
+class BlockBar(val weeks: Int, val current: Int, val deloadLast: Boolean)
+
+/** How far this week has got: "Sets" or "Miles", done against planned. */
+class MeterRow(val label: String, val fraction: Float, val text: String)
+
+/** A main lift on a double progression: what it lifts now and where hitting the top reps every week puts it by the last hard week. */
+class Climb(val name: String, val weight: String, val target: String, val bars: Int, val lit: Int)
+
 class PlanModel(
     val data: PlanWeekData,
     val nav: PlanNav,
@@ -201,6 +212,35 @@ class PlanModel(
         canNext = nav.offset < bounds.maxOffset,
         onThisWeek = nav.offset == 0,
     )
+
+    val block: BlockBar? = data.twoADayWeeks?.takeIf { it > 1 }?.let { weeks -> data.blockWeek?.let { BlockBar(weeks, it, data.deloadLast) } }
+
+    /** Sets and distance so far in this week, against its plan; empty on any other week. */
+    val meter: List<MeterRow> = if (data.offset != 0) emptyList() else buildList {
+        val lifts = data.days.flatMap { listOfNotNull(it.lift, it.secondLift) }
+        fun sets(of: List<PlanLift>) = of.sumOf { l -> l.exercises.sumOf { it.sets.size } }
+        val planned = sets(lifts)
+        val done = sets(lifts.filter { it.source == LiftSource.LOGGED })
+        if (planned > 0) add(MeterRow("Sets", (done.toFloat() / planned).coerceAtMost(1f), "$done of $planned"))
+        if (data.runPlannedM > 0) {
+            val per = if (data.unit == WeightUnit.Kg) 1000.0 else 1609.344
+            fun whole(m: Double) = trimNumber(Math.round(m / per * 10) / 10.0)
+            add(MeterRow(if (data.unit == WeightUnit.Kg) "Km" else "Miles", (data.runDoneM / data.runPlannedM).toFloat().coerceAtMost(1f), "${whole(data.runDoneM)} of ${whole(data.runPlannedM)}"))
+        }
+    }
+
+    /** "Where this block goes": empty past the last hard week, on a past week and for a program with no block. */
+    val climbs: List<Climb> = block?.let { bar ->
+        val hard = bar.weeks - if (bar.deloadLast) 1 else 0
+        val now = bar.current - data.offset
+        if (data.offset < 0 || now !in 0 until hard - 1) return@let null
+        data.days.mapNotNull { d ->
+            val lead = d.lift?.takeIf { it.source == LiftSource.PLANNED || data.offset == 0 }?.exercises?.firstOrNull() ?: return@mapNotNull null
+            val step = lead.step ?: return@mapNotNull null
+            val weight = lead.sets.mapNotNull { it.weight }.maxOrNull() ?: return@mapNotNull null
+            Climb(lead.name, trimNumber(weight), trimNumber(weight + step * (hard - 1 - now)), hard, bar.current.coerceAtMost(hard - 1))
+        }.distinctBy { it.name }.take(4)
+    }.orEmpty()
 
     val selectedDay: Int = nav.day.coerceIn(0, data.days.lastIndex)
 
@@ -393,7 +433,7 @@ class PlanModel(
 
     private fun runCard(d: PlanDay, state: TabState, isToday: Boolean): DayCard {
         val run = d.run!!
-        val p = run.plan
+        val p = run.plan.inUnits(data.unit)
         // A run planned by distance says about how long it takes, when the plan knows.
         val about = p.targetSec?.takeIf { it > 0 && !p.isWalkRun }?.let { " (~${it / 60} min)" }.orEmpty()
         val size = runSize(data.unit, p) + about
@@ -461,7 +501,7 @@ class PlanModel(
         line = listOfNotNull(
             runSize(data.unit, run),
             if (run.isWalkRun) "conversational" else effortText(run.zone).lowercase(),
-            run.summary,
+            run.summary?.let { inUnits(it, data.unit) },
             run.hybridNote,
             if (logged) "done" else null,
         ).joinToString(" · "),
@@ -472,7 +512,7 @@ class PlanModel(
         scheme = setScheme(e.sets),
         sets = e.sets.map { setText(it) },
         warmups = e.warmups.map { setText(it) },
-        plateWeights = e.sets.map { s -> s.weight?.takeIf { PlateMath.applies(s.unit, e.equipment == "barbell") } },
+        plateLoads = e.sets.map { s -> PlateMath.barOf(s.unit, e.equipment)?.let { bar -> s.weight?.let { BarLoad(bar, it) } } },
         exerciseId = e.exerciseId,
         equipment = e.equipment,
     )

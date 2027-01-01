@@ -2,6 +2,7 @@ package com.qala.app.plates
 
 import com.qala.data.core.DefaultLbPlates
 import com.qala.data.core.PlateEntry
+import com.qala.data.model.BarKind
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -19,12 +20,18 @@ private const val MaxScale = 0.4f
 /** The z of the sleeve's end sprite: it stands over the plates, clipped to the bore (see [PlateLayout.bore]). */
 const val SleeveEndZ = 40
 
+/** The z of the bar behind the plates. */
+const val BackZ = 2
+
 /** Where an unlabelled drawing hangs from: the inner 45's top sits this far under the top of its box. */
 private const val TopInset = 4f
 
 /** The sleeve's radius in inches and the camera's turn round the plate's normal, from the Blender scene (`SLEEVE_R`, `COS_AZ` in plates.tsx). */
 private const val SleeveRadiusIn = 0.985f
 private const val CameraAzimuthDeg = 52.0
+
+/** The least bar an empty drawing leaves room for behind the collar's face, in sprite pixels (seven inches). */
+private const val CollarReachPx = 133f
 
 /** One sprite placed in the drawing: its image box in dp and its stacking order. */
 data class SpriteDraw(val sprite: PlateSprite, val left: Float, val top: Float, val width: Float, val height: Float, val z: Int)
@@ -38,9 +45,23 @@ data class Ellipse(val cx: Float, val cy: Float, val rx: Float, val ry: Float)
 /**
  * [bore] is the hole the sleeve comes out of, in the outermost plate's face; the sleeve's end sprite is clipped to it plus everything
  * to its right, so the steel stands out of the hub and is not drawn across the plate. [depth] is the height the drawing needs for the
- * fullest sleeve; see [sleeveDepth].
+ * fullest sleeve; see [sleeveDepth]. [fadeFrom] is where the bar, whose picture runs on past the drawing's left edge, starts to come out of
+ * nothing.
  */
-data class PlateLayout(val draws: List<SpriteDraw>, val labels: List<PlateLabel>, val floor: Ellipse?, val bore: Ellipse?, val depth: Float)
+data class PlateLayout(val draws: List<SpriteDraw>, val labels: List<PlateLabel>, val floor: Ellipse?, val bore: Ellipse?, val depth: Float, val fadeFrom: Float = 0f)
+
+/** A bar's sprite in its finish: black, or [silver] for a dark ground. */
+private fun barSprite(name: String, silver: Boolean): PlateSprite = PlateSprites.sprites.getValue(if (silver) "${name}_silver" else name)
+
+/** The collar and all that stands behind it, in one picture. */
+private fun backOf(bar: BarKind, silver: Boolean = false): PlateSprite = when (bar) {
+    BarKind.Straight -> barSprite("bar_back", silver)
+    BarKind.Ez -> barSprite("ez_back", silver)
+    BarKind.Trap -> barSprite("trap_back", silver)
+}
+
+/** How far the drawing reaches above the axis in sprite pixels: a full plate, or the trap bar's handles, which stand higher. */
+private fun reachUp(bar: BarKind): Float = max(PlateSprites.sprites.getValue("plate_45_blue").oy, backOf(bar).oy)
 
 /** The drawing's scale if only the [height] held it: what the plates are drawn at unless the width is the tighter limit. */
 private fun heightScale(height: Float, labelH: Float): Float =
@@ -52,13 +73,13 @@ private val DeepestPlate: Float = PlateSprites.sprites.filterKeys { it.startsWit
 /**
  * The height a drawing of [height] dp needs so the plates and the floor under them stay inside it, whatever is on the bar: the deepest
  * plate at the sleeve's full length along the bar's slope, and the floor's reach under it. It depends on the size alone, never on the
- * load or the width, so the numbers set under the drawing do not move as the weight steps (S46). A [labelled] drawing centres in its
+ * load or the width, so the numbers set under the drawing do not move as the weight steps (S46); the trap [bar] stands taller. A [labelled] drawing centres in its
  * box and keeps its strip for weights, so it needs no more than [height]; neither kind is ever shorter than [height].
  */
-fun sleeveDepth(height: Float, labelled: Boolean): Float {
+fun sleeveDepth(height: Float, labelled: Boolean, bar: BarKind = BarKind.Straight): Float {
     if (labelled) return height
     val s = heightScale(height, 0f)
-    val axisY = TopInset + PlateSprites.sprites.getValue("plate_45_blue").oy * s
+    val axisY = TopInset + reachUp(bar) * s
     val reach = axisY + (PlateSprites.SLEEVE_LEN * PlateSprites.AXIS_Y + DeepestPlate) * s
     return max(height, reach + FloorBelowPlatePx * s + FloorPad)
 }
@@ -70,13 +91,12 @@ private const val FloorPad = 4f
 /**
  * Where every sprite goes for one loaded side, in a drawing [width] dp wide.
  * `u` is inches along the bar from the collar's face; a sprite's `ox, oy` is the
- * point on its image that sits on the axis at `u`. Mirrors the web drawing. With [barDp] the bar behind the collar is only that long in dp, a short
- * stub instead of one that runs to the edge of the drawing (the workout wants the plates, not the bar).
+ * point on its image that sits on the axis at `u`.
  * A [labelled] drawing centres in [height]; an unlabelled one hangs from the top, so what sits under it (the per-side numbers)
- * can start at [PlateLayout.depth] and clear the plates at any load.
+ * can start at [PlateLayout.depth] and clear the plates at any load. [silver] is the bar's finish for a dark ground.
  */
-fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: List<PlateEntry> = DefaultLbPlates, height: Float = DrawHeightDp, labelled: Boolean = true, barDp: Float? = null): PlateLayout {
-    val depth = sleeveDepth(height, labelled)
+fun plateLayout(perSide: List<Double>, bar: BarKind, width: Float, inventory: List<PlateEntry> = DefaultLbPlates, height: Float = DrawHeightDp, labelled: Boolean = true, silver: Boolean = false): PlateLayout {
+    val depth = sleeveDepth(height, labelled, bar)
     if (width <= 0f) return PlateLayout(emptyList(), emptyList(), null, null, depth)
     val ax = PlateSprites.AXIS_X
     val ay = PlateSprites.AXIS_Y
@@ -92,36 +112,26 @@ fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: Lis
     val uOuter = u
     val tip = if (perSide.isNotEmpty()) 4.2f else 6.0f
     val uEnd = uOuter + tip
-    val collar = PlateSprites.sprites.getValue("bar_collar")
-    val endSprite = PlateSprites.sprites.getValue("sleeve_end")
+    val back = backOf(bar, silver)
+    val trap = bar == BarKind.Trap                                     // its sleeves are the frame's own finish, the others' chrome
+    val endSprite = if (trap) barSprite("trap_end", silver) else PlateSprites.sprites.getValue("sleeve_end")
     val plateSprites = perSide.map { plateSprite("plate", it, inventory) }
-    val widest = max(plateSprites.maxOfOrNull { it?.ox ?: 0f } ?: 0f, collar.ox)
+    val widest = max(plateSprites.maxOfOrNull { it?.ox ?: 0f } ?: 0f, CollarReachPx)
     val leftPx = widest + 1.2f * ax
     val rightPx = (uEnd - endIn) * ax + (endSprite.w - endSprite.ox)
     val needW = leftPx + rightPx
     val labelH = if (labelled) LabelHeight else 0f
     val s = min(heightScale(height, labelH), (width - 8f) / needW)
     val p0x = (width - needW * s) / 2f + leftPx * s
-    val p0y = if (labelled) (height - labelH) / 2f + 6f else TopInset + PlateSprites.sprites.getValue("plate_45_blue").oy * s
+    val p0y = if (labelled) (height - labelH) / 2f + 6f else TopInset + reachUp(bar) * s
     fun at(uu: Float): Pair<Float, Float> = (p0x + uu * ax * s) to (p0y + uu * ay * s)
     fun draw(sprite: PlateSprite, uu: Float, z: Int): SpriteDraw {
         val (x, y) = at(uu)
         return SpriteDraw(sprite, x - sprite.ox * s, y - sprite.oy * s, sprite.w * s, sprite.h * s, z)
     }
     val draws = ArrayList<SpriteDraw>()
-    if (ez) {
-        draws.add(draw(PlateSprites.sprites.getValue("ez_back"), 0f, 2))
-    } else {
-        val knurl = PlateSprites.sprites.getValue("knurl_tile")
-        var uu = -7f
-        val collarX = at(0f).first
-        while (at(uu).first + (knurl.w - knurl.ox) * s > 0f && (barDp == null || at(uu).first > collarX - barDp)) {
-            draws.add(draw(knurl, uu, 1))
-            uu -= tile
-        }
-        draws.add(draw(collar, 0f, 2))
-    }
-    val sleeve = PlateSprites.sprites.getValue("sleeve_tile")
+    draws.add(draw(back, 0f, BackZ))
+    val sleeve = if (trap) barSprite("trap_tile", silver) else PlateSprites.sprites.getValue("sleeve_tile")
     var su = 0f
     while (su < uOuter + 0.1f) {
         draws.add(draw(sleeve, su, 3))
@@ -152,5 +162,5 @@ fun plateLayout(perSide: List<Double>, ez: Boolean, width: Float, inventory: Lis
         val ry = SleeveRadiusIn * PlateSprites.PX_PER_IN * s
         Ellipse(x, y, ry * cos(Math.toRadians(CameraAzimuthDeg)).toFloat(), ry)
     }
-    return PlateLayout(draws, labels, floor, bore, depth)
+    return PlateLayout(draws, labels, floor, bore, depth, fadeFrom = max(0f, p0x - back.ox * s))
 }

@@ -32,6 +32,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /*
  * The Plan screen's data (DESIGN 7.2): any week laid out on the same footing as Today's. The week comes from the same
@@ -116,6 +117,13 @@ data class PlanWeekData(
     val runPlanNote: String? = null,
     /** How many weeks the program's two-a-days run before they start over; null for a one-a-day program. */
     val twoADayWeeks: Int? = null,
+    /** Which week of that block the shown week is, from 0; null when it has no lift day to tell by. */
+    val blockWeek: Int? = null,
+    /** True when the block's last week is a deload. */
+    val deloadLast: Boolean = false,
+    /** Metres of the shown week's logged runs, and of its planned ones; both 0 with no run plan. */
+    val runDoneM: Double = 0.0,
+    val runPlannedM: Double = 0.0,
 )
 
 /** The weeks the arrows reach, as offsets from this week: [minOffset] is zero or negative, [maxOffset] zero or more. */
@@ -195,6 +203,18 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                 secondLift = secondLift,
             )
         }
+        val block = evaluated?.takeIf { it.afternoons.isNotEmpty() }
+        val weekSizes = block?.program?.getValue("weeks")?.jsonArray?.map { it.jsonObject.getValue("days").jsonArray.size }.orEmpty()
+        val blockWeek = block?.let { b ->
+            val first = days.firstNotNullOfOrNull { it.lift?.programDay } ?: return@let null
+            var from = 1
+            weekSizes.indexOfFirst { size -> (first < from + size).also { from += size } }.takeIf { it >= 0 }
+        }
+        val deloadLast = block != null && weekSizes.size > 1 &&
+            QalaCore.dayName(block.program, weekSizes.dropLast(1).sum() + 1)?.contains("deload", ignoreCase = true) == true
+        val dates = days.map { it.date }.toSet()
+        val runPlanned = days.sumOf { d -> d.run?.takeIf { !it.off }?.plan?.distanceM ?: 0.0 }
+        val runDone = input.runs.filter { IsoTime.localDateKey(it.startedAtMs, it.offsetMin) in dates }.sumOf { it.distanceM }
         val runWeekLabel = runPlanStatus?.viewedWeek?.let { w -> "Week $w of ${runPlanStatus.totalWeeks}" }
         return PlanWeekData(
             today = today,
@@ -207,7 +227,11 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             runPlanName = input.activeRunPlan?.name,
             runPlanWeekLabel = runWeekLabel,
             runPlanNote = runPlanStatus?.viewedWeekNote,
-            twoADayWeeks = evaluated?.takeIf { it.afternoons.isNotEmpty() }?.program?.getValue("weeks")?.jsonArray?.size,
+            twoADayWeeks = weekSizes.size.takeIf { block != null },
+            blockWeek = blockWeek,
+            deloadLast = deloadLast,
+            runDoneM = if (runPlanned > 0) runDone else 0.0,
+            runPlannedM = runPlanned,
         )
     }
 
@@ -238,6 +262,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
                     work,
                     warm,
                     equipment = info?.equipment ?: e.entry.equipment ?: "",
+                    step = info?.step,
                 )
             }
         }

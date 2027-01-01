@@ -2,6 +2,7 @@ package com.qala.app.settings
 
 import com.qala.app.plates.fmtWeight
 import com.qala.app.plates.pairsText
+import com.qala.app.skip.happens
 import com.qala.app.skip.reasonTitle
 import com.qala.app.today.muscleName
 import com.qala.app.today.shortDate
@@ -65,6 +66,15 @@ fun statusLine(status: DayStatus?): StatusLine {
     return StatusLine(status.reason, text, hint)
 }
 
+/** What the status does to the plan, in the skip sheet's words: the line under its name on the status page. */
+fun statusEffect(status: DayStatus): String {
+    val how = when (val span = status.span) {
+        StatusSpan.OneDay -> "today"
+        is StatusSpan.Range -> span.until?.let { "until ${shortDate(it)}" } ?: "until you resume"
+    }
+    return happens(status.reason, status.muscle, how, status.shifts, status.vacationWorkout)
+}
+
 // ---- units ----
 
 val UnitChoices = listOf(WeightUnit.Lb, WeightUnit.Kg)
@@ -98,12 +108,15 @@ val DefaultBarLabels: List<String> = PlateSettings.DefaultBarChoices.map { "${fm
 /** Which cell of the picker the default bar is, null for a bar the picker does not offer. */
 fun defaultBarIndex(bar: Double): Int? = PlateSettings.DefaultBarChoices.indexOf(bar).takeIf { it >= 0 }
 
-const val EzBarStep = 2.5
-val EzBarRange = 10.0..45.0
+/** The stepper of a bar whose weight is set by hand. Trap bars come in odd weights, so that one goes by the pound. */
+enum class BarStep(val by: Double, val range: ClosedFloatingPointRange<Double>) {
+    Ez(2.5, 10.0..45.0),
+    Trap(1.0, 35.0..80.0);
 
-fun stepEzBar(current: Double, direction: Int): Double = (current + direction * EzBarStep).coerceIn(EzBarRange)
+    fun from(current: Double, direction: Int): Double = (current + direction * by).coerceIn(range)
 
-fun canStepEzBar(current: Double, direction: Int): Boolean = stepEzBar(current, direction) != current
+    fun can(current: Double, direction: Int): Boolean = from(current, direction) != current
+}
 
 fun barText(weight: Double): String = "${fmtWeight(weight)} lb"
 
@@ -226,14 +239,19 @@ enum class SettingsSection(val title: String, val category: SettingsCategory) {
 val SettingsHub: List<Pair<SettingsCategory, List<SettingsSection>>> =
     SettingsCategory.entries.map { category -> category to SettingsSection.entries.filter { it.category == category } }
 
-fun statusSummary(line: StatusLine?): String = line?.let { "${it.text.removeSuffix(".")} · ${it.hint}" } ?: "Getting today ready"
+fun statusSummary(line: StatusLine?): String = when {
+    line == null -> "Getting today ready"
+    line.reason == null -> "${line.text.removeSuffix(".")} · ${line.hint}"
+    else -> reasonTitle(line.reason)
+}
 
 fun unitsSummary(unit: WeightUnit): String = "${UnitLabels[UnitChoices.indexOf(unit)]} · ${distanceAndPace(unit)}"
 
-fun barsSummary(plates: PlateSettings): String = "${barText(plates.defaultBar)} bar · EZ ${barText(plates.ezBar)}"
+fun barsSummary(plates: PlateSettings): String = "${barText(plates.defaultBar)} bar · EZ ${barText(plates.ezBar)} · trap ${barText(plates.trapBar)}"
 
+/** How many sizes there are pairs of, the 55s counted apart. */
 fun platesSummary(plates: PlateSettings): String {
-    val sizes = plates.plates.size
+    val sizes = plates.plates.count { it.weight != PlateSettings.OptionalPlate && it.pairs != PlatePairs.Count(0.0) }
     return if (plates.uses55) "$sizes sizes · 55 lb on" else "$sizes sizes"
 }
 
@@ -247,12 +265,12 @@ fun warmupSummary(warmup: WarmupSettings): String =
 
 fun restSummary(rest: RestSettings): String {
     val alert = AlertLabels[RestAlert.entries.indexOf(rest.alert).coerceAtLeast(0)]
-    return if (rest.auto) "Automatic · $alert" else "Manual · $alert"
+    return if (rest.auto) "Automatic · $alert" else "By hand · $alert"
 }
 
 fun runningSummary(running: RunningSettings, unit: WeightUnit): String =
     if (!running.cues) {
-        if (running.autopause) "Cues off · auto-pause on" else "Cues off"
+        "Cues off"
     } else {
         val every = cueLabels(unit)[CueEvery.entries.indexOf(running.cueEvery).coerceAtLeast(0)]
         if (running.autopause) "Every $every · auto-pause on" else "Every $every"

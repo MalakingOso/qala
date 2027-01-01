@@ -6,12 +6,53 @@ import androidx.annotation.DrawableRes
 
 /**
  * The owner's equipment as Blender renders (DECISIONS L14): transparent WebP, lit once, so one image sits on either theme.
- * [width] and [height] are the image's pixel size; the picture is never drawn in code.
+ * The bars are the exception: black on a light ground, and [onDark] is the same bar in silver. [width] and [height] are the
+ * image's pixel size; the picture is never drawn in code.
  */
-enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int) {
+enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int, @DrawableRes val onDark: Int = drawable) {
+    Barbell(R.drawable.gear_barbell, 885, 900, R.drawable.gear_barbell_silver),
     Bike(R.drawable.gear_bike, 255, 360),
+    Dumbbells(R.drawable.gear_dumbbells, 900, 817),
+    Dumbbells_10(R.drawable.gear_dumbbells_10, 290, 277),
+    Dumbbells_100(R.drawable.gear_dumbbells_100, 552, 495),
+    Dumbbells_105(R.drawable.gear_dumbbells_105, 560, 502),
+    Dumbbells_110(R.drawable.gear_dumbbells_110, 568, 509),
+    Dumbbells_115(R.drawable.gear_dumbbells_115, 576, 515),
+    Dumbbells_120(R.drawable.gear_dumbbells_120, 582, 522),
+    Dumbbells_125(R.drawable.gear_dumbbells_125, 589, 528),
+    Dumbbells_130(R.drawable.gear_dumbbells_130, 596, 534),
+    Dumbbells_135(R.drawable.gear_dumbbells_135, 603, 540),
+    Dumbbells_140(R.drawable.gear_dumbbells_140, 610, 546),
+    Dumbbells_145(R.drawable.gear_dumbbells_145, 616, 552),
+    Dumbbells_15(R.drawable.gear_dumbbells_15, 324, 304),
+    Dumbbells_150(R.drawable.gear_dumbbells_150, 622, 557),
+    Dumbbells_20(R.drawable.gear_dumbbells_20, 350, 324),
+    Dumbbells_25(R.drawable.gear_dumbbells_25, 372, 343),
+    Dumbbells_30(R.drawable.gear_dumbbells_30, 392, 358),
+    Dumbbells_35(R.drawable.gear_dumbbells_35, 410, 373),
+    Dumbbells_40(R.drawable.gear_dumbbells_40, 424, 386),
+    Dumbbells_45(R.drawable.gear_dumbbells_45, 439, 398),
+    Dumbbells_5(R.drawable.gear_dumbbells_5, 242, 239),
+    Dumbbells_50(R.drawable.gear_dumbbells_50, 452, 410),
+    Dumbbells_55(R.drawable.gear_dumbbells_55, 464, 420),
+    Dumbbells_60(R.drawable.gear_dumbbells_60, 477, 430),
+    Dumbbells_65(R.drawable.gear_dumbbells_65, 487, 438),
+    Dumbbells_70(R.drawable.gear_dumbbells_70, 498, 448),
+    Dumbbells_75(R.drawable.gear_dumbbells_75, 508, 456),
+    Dumbbells_80(R.drawable.gear_dumbbells_80, 517, 465),
+    Dumbbells_85(R.drawable.gear_dumbbells_85, 526, 473),
+    Dumbbells_90(R.drawable.gear_dumbbells_90, 536, 480),
+    Dumbbells_95(R.drawable.gear_dumbbells_95, 544, 488),
+    Dumbbells_q10(R.drawable.gear_dumbbells_q10, 290, 277),
+    Dumbbells_q100(R.drawable.gear_dumbbells_q100, 552, 495),
+    Dumbbells_q140(R.drawable.gear_dumbbells_q140, 610, 546),
+    Dumbbells_q25(R.drawable.gear_dumbbells_q25, 372, 343),
+    Dumbbells_q45(R.drawable.gear_dumbbells_q45, 439, 398),
+    Dumbbells_q70(R.drawable.gear_dumbbells_q70, 498, 448),
+    Ezbar(R.drawable.gear_ezbar, 900, 782, R.drawable.gear_ezbar_silver),
     Roller(R.drawable.gear_roller, 360, 164),
     Rower(R.drawable.gear_rower, 360, 226),
     Theragun(R.drawable.gear_theragun, 360, 273),
+    Trapbar(R.drawable.gear_trapbar, 900, 344, R.drawable.gear_trapbar_silver),
     Treadmill(R.drawable.gear_treadmill, 360, 327),
 }

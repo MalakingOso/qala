@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -36,11 +37,11 @@ fun FlowIconButton(
     Box(
         modifier
             .size(44.dp)
-            .beamerSurface(if (on) c.fg else c.bgSurface, c.border, QalaTokens.radiusMd, c.shadowCard)
+            .beamerSurface(if (on) c.fg else Color.Transparent, c.fg.copy(alpha = 0.8f), Kit.PillRadius)
             .clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        QalaIcon(icon, contentDescription, size = 22.dp, tint = if (on) railColors().onInk else c.fg)
+        QalaIcon(icon, contentDescription, size = 22.dp, tint = if (on) c.bg else c.fg)
     }
 }
 
@@ -62,7 +63,7 @@ fun FlowBottomBar(modifier: Modifier = Modifier, onWash: Boolean = false, conten
                     .drawBehind { drawRect(c.border, Offset.Zero, Size(size.width, QalaTokens.borderWidth.toPx())) },
             )
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp + QalaTokens.borderWidth, bottom = 12.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
     ) {
         content()
     }

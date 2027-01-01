@@ -98,7 +98,8 @@ data class WarmupExerciseDto(
     val weight: Double? = null,
     val reps: Double,
     val reference: Double? = null,
-    val barbell: Boolean,
+    /** The empty bar the lift starts from; null for a dumbbell, a cable and a machine. */
+    val barWeight: Double? = null,
 )
 
 @Serializable
@@ -111,7 +112,6 @@ data class WarmupRequest(
     val preferPercussion: Boolean,
     val budgetMin: Int,
     val plates: List<PlateEntry>,
-    val barWeight: Double,
     val softTissue: Boolean,
     val enabled: Boolean,
 )

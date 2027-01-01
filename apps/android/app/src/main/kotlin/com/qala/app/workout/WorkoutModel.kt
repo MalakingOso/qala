@@ -3,6 +3,7 @@ package com.qala.app.workout
 import com.qala.data.core.AutoregAction
 import com.qala.data.core.AutoregDto
 import com.qala.data.core.RestFirstSet
+import com.qala.data.model.BarLoad
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.ExerciseClass
 import com.qala.data.program.LiftExercise
@@ -456,17 +457,18 @@ data class WorkoutState(
     // ---- plates ----
 
     /**
-     * The distinct weights that get plate hints: pounds on a barbell, for every set and ramp step, and for the weights the
+     * The distinct loads that get plate hints: pounds on a bar, for every set and ramp step, and for the weights the
      * stepper of the open set can reach in a few presses either way, so the plates are already there when it lands.
      */
-    fun plateWeights(reach: Int = StepperReach): List<Double> = exercises.filter { it.barbell }.flatMap { ex ->
+    fun plateLoads(reach: Int = StepperReach): List<BarLoad> = exercises.flatMap { ex ->
+        val bar = ex.bar ?: return@flatMap emptyList()
         val steps = weightStep(ex.unit)
         val set = ex.sets.mapNotNull { it.weight }
         val ramp = ex.ramps.filter { !it.bar }.map { it.load }
         val window = ex.sets.getOrNull(ex.selected)?.weight?.let { w -> (-reach..reach).map { (w + it * steps).coerceAtLeast(0.0) } }.orEmpty()
         // The open warm-up step can be stepped too, so the plates of the weights around it are asked for ahead.
         val rampWindow = ex.rampOpen?.let { ex.ramps[it] }?.takeIf { !it.bar }?.let { r -> (-reach..reach).map { (r.load + it * steps).coerceAtLeast(0.0) } }.orEmpty()
-        set + ramp + window + rampWindow
+        (set + ramp + window + rampWindow).map { BarLoad(bar, it) }
     }.distinct()
 
     /**
@@ -485,8 +487,8 @@ data class WorkoutState(
         val beforeEx = exercises.getOrNull(before.exercise)
         return PlatesKey(
             r.logged, next, r.startedAtMs,
-            nextEx.sets.getOrNull(next.set)?.weight, nextEx.barbell,
-            beforeEx?.sets?.getOrNull(before.set)?.weight, beforeEx?.barbell == true,
+            nextEx.sets.getOrNull(next.set)?.weight, nextEx.bar,
+            beforeEx?.sets?.getOrNull(before.set)?.weight, beforeEx?.bar,
         )
     }
 
@@ -691,7 +693,9 @@ data class WorkoutState(
             prescribed: (LiftExercise) -> List<PlannedSet> = { it.sets },
             ramps: (LiftExercise) -> List<RampSetState> = { emptyList() },
             forWarmup: Boolean = false,
-            lastTime: (liftKey: String) -> String? = { null },
+            past: (liftKey: String) -> List<Double> = { emptyList() },
+            best: (liftKey: String) -> Double? = { null },
+            lastTime: (liftKey: String) -> String? = { null },          // last, so a trailing lambda is this one
         ): WorkoutState = WorkoutState(
             sessionId = sessionId,
             programId = day.programId,
@@ -701,11 +705,11 @@ data class WorkoutState(
             startedAtMs = startedAtMs,
             liftStarted = !forWarmup,
             warmupStartedAtMs = if (forWarmup) startedAtMs else null,
-            exercises = day.plan.exercises.map { ex -> exerciseOf(ex, day.unit, prescribed(ex), lastTime(ex.oneRepMaxKey), ramps(ex)) },
+            exercises = day.plan.exercises.map { ex -> exerciseOf(ex, day.unit, prescribed(ex), lastTime(ex.oneRepMaxKey), ramps(ex), past(ex.oneRepMaxKey), best(ex.oneRepMaxKey)) },
         )
 
         /** The workout's exercise for one of the program's own, with [sets] as it should show them. */
-        fun exerciseOf(ex: LiftExercise, unit: WeightUnit, sets: List<PlannedSet>, lastTime: String?, ramps: List<RampSetState>): ExerciseState = ExerciseState(
+        fun exerciseOf(ex: LiftExercise, unit: WeightUnit, sets: List<PlannedSet>, lastTime: String?, ramps: List<RampSetState>, past: List<Double> = emptyList(), best: Double? = null): ExerciseState = ExerciseState(
             key = ex.key,
             exerciseId = ex.exerciseId,
             name = ex.name,
@@ -719,6 +723,10 @@ data class WorkoutState(
             rampMode = ramps.isNotEmpty(),
             superset = ex.superset,
             noWarmup = ex.noWarmup,
+            topReps = ex.topReps?.toInt(),
+            step = ex.step,
+            past = past,
+            best = best,
         )
     }
 }

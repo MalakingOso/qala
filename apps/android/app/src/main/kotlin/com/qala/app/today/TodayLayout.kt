@@ -1,5 +1,9 @@
 package com.qala.app.today
 
+import androidx.compose.ui.unit.dp
+import com.qala.design.DayTimelineStackDrop
+import com.qala.design.SheetRise
+import com.qala.design.Kit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -21,7 +25,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
@@ -35,7 +38,7 @@ import kotlin.math.min
 /** The layers of Today. Each is composed by the screen and placed here; the order they are placed in is the order they are drawn in. */
 internal enum class Slot {
     Head, Icons, Sheet, Peek, List, Handle, Cards, DayLabel, Action, TimelineV, TimelineRow,
-    Kicker, Title, Meta, Number, Unit, Plates, Caption,
+    Kicker, Title, Meta, Number, Unit, Plates, Caption, Grain,
 }
 
 /** A slot's content in a box the layout can find by id. */
@@ -150,17 +153,16 @@ internal fun TodayLayout(
                         val d = density
                         val x = lerp(12f * d, 16f * d, a)
                         val w = size.width - 2 * x
-                        val radius = CornerRadius(10f * d)
+                        val radius = CornerRadius(22f * d)
                         // The day card: it grows from the row's own backdrop at half to the card the row docks into at full.
                         val dayTop = lerp(g.rowTopHalf - 10f * d, t + 16f * d, a)
                         val dayH = lerp(g.rowHeight + 24f * d, 104f * d, a)
                         drawRoundRect(Color(0x1A0F152A).copy(alpha = 0.10f * shown), Offset(x + 2f * d, dayTop + 4f * d), Size(w, dayH), radius)
-                        drawRoundRect(c.bgSurface.copy(alpha = shown), Offset(x, dayTop), Size(w, dayH), radius)
-                        drawRoundRect(c.border.copy(alpha = c.border.alpha * shown), Offset(x + d, dayTop + d), Size(w - 2 * d, dayH - 2 * d), radius, style = Stroke(2f * d))
-                        // The now card, dark: the hero is white on it.
+                        drawRoundRect(Kit.Card.copy(alpha = shown), Offset(x, dayTop), Size(w, dayH), radius)
+                        // The now card: the hero is white on it.
                         val nowTop = lerp(g.nowTopHalf, t + 132f * d, a)
                         val nowH = lerp(g.nowHeightHalf, g.nowHeightFull, a)
-                        drawRoundRect(Color(0xFF1C120C).copy(alpha = shown), Offset(x, nowTop), Size(w, nowH), radius)
+                        drawRoundRect(Kit.Card.copy(alpha = shown), Offset(x, nowTop), Size(w, nowH), radius)
                     },
                 )
             }
@@ -192,6 +194,7 @@ internal fun TodayLayout(
         val action = measure(Slot.Action, w - 2 * side, minWidth = w - 2 * side)!!
         val handle = measure(Slot.Handle, w, minWidth = w, maxHeight = dp(58f).toInt())!!
         val dayLabel = measure(Slot.DayLabel)
+        val grain = byId[Slot.Grain]?.measure(Constraints.fixed(w, h))
 
         val hero = fun(scalesAtClosed: Scales) = HeroGeo(
             d, kicker.height.toFloat(), title.height.toFloat(), (meta?.height ?: 0).toFloat(),
@@ -205,7 +208,7 @@ internal fun TodayLayout(
         val actionH = action.height.toFloat()
         val rowH = (row?.height ?: 0).toFloat()
         val rowTopHalf = head.height + dp(6f)
-        val vertTop = head.height + dp(20f)
+        val vertTop = rowTopHalf + DayTimelineStackDrop.toPx()
         val vertH = (vertical?.height ?: 0).toFloat()
         val tilesH = (peek?.height ?: 0).toFloat()
         val full = statusTop + dp(72f)
@@ -290,20 +293,12 @@ internal fun TodayLayout(
             action.placeWithLayer(side, 0) {
                 translationY = actionTop(drawer.t, drawer.q1, drawer.q2, drawer.docked)
             }
+            // Never seen: the row draws the column, and these are its targets.
             vertical?.placeWithLayer(margin, 0) {
-                val q1 = drawer.q1
-                translationY = vertTop - dp(24f) * q1
-                alpha = if (rowOnly) 0f else 1f - smooth(q1 / 0.45f)
+                translationY = vertTop
+                alpha = 0f
             }
-            row?.placeWithLayer(0, 0) {
-                val q1 = drawer.q1
-                translationY = lerp(rowTopHalf + (if (rowOnly) 0f else (1f - q1) * dp(14f)), drawer.t + dp(54f), drawer.docked)
-                alpha = if (rowOnly) 1f else smooth((q1 - 0.5f) / 0.5f)
-                // The row lies over the top of the vertical list: clipped away while it cannot be seen, as the list is above, so a tap
-                // there reaches the list's dot.
-                clip = alpha <= 0.02f
-                shape = if (clip) NoTouch else RectangleShape
-            }
+            row?.placeWithLayer(0, 0) { translationY = lerp(rowTopHalf, drawer.t + dp(54f), drawer.docked) }
             // The hero. It is white, so it reads on the film and on the dark now card alike.
             fun heroPart(p: Placeable?, y: (t: Float, q1: Float, a: Float) -> Float, scale: (q1: Float, a: Float) -> Float, x: (a: Float, s: Float) -> Float) {
                 p?.placeWithLayer(0, 0) {
@@ -334,6 +329,8 @@ internal fun TodayLayout(
             heroPart(plates, { t, q1, a -> geo.platesY(yNum(t, q1, a), sn(q1, a), sp(q1, a)) }, sp) { a, s -> rightEdge(a) - geo.platesW * s }
             heroPart(caption, { t, q1, a -> geo.captionY(geo.platesY(yNum(t, q1, a), sn(q1, a), sp(q1, a)), sp(q1, a)) }, one) { a, _ -> rightEdge(a) - geo.captionW }
             icons?.place(w - icons.width - dp(8f).toInt(), statusTop + dp(2f).toInt())
+            // The other screens' grain, over the sheet and everything on it, and not over the film.
+            grain?.placeWithLayer(0, 0) { translationY = drawer.t - SheetRise.toPx() }
         }
     }
 }

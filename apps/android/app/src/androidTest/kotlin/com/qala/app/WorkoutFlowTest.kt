@@ -6,7 +6,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertIsNotSelected
@@ -119,6 +118,13 @@ class WorkoutFlowTest {
 
     private fun startWorkout() {
         rule.onNodeWithText("Start workout").performClick()
+        skipRamp()
+    }
+
+    /** The first lift opens on its warm-up sets; the flow under test is the work sets. */
+    private fun skipRamp() {
+        waitFor { textShown("Log set 1") || textShown("Log warm-up set 1") }
+        if (textShown("Log warm-up set 1")) rule.onNodeWithText("Skip").performClick()
         waitForText("Log set 1")
     }
 
@@ -128,6 +134,9 @@ class WorkoutFlowTest {
         waitFor { textShown("Ready early") || rule.onAllNodes(sheetPane("Finish workout?")).fetchSemanticsNodes().isNotEmpty() }
         if (!textShown("Ready early")) return false
         rule.onNodeWithText("Ready early").performClick()
+        // The next lift may open on its warm-up sets.
+        waitFor { textShown("Log set", substring = true) || textShown("Log warm-up set", substring = true) }
+        if (textShown("Log warm-up set", substring = true)) rule.onNodeWithText("Skip").performClick()
         waitFor { textShown("Log set", substring = true) }
         return true
     }
@@ -142,7 +151,6 @@ class WorkoutFlowTest {
         val unit = WeightUnit.Lb
 
         startWorkout()
-        rule.onNodeWithText("Workout").assertIsDisplayed()
         val plan = container.workout.state.value!!
         assertEquals(day, plan.day)
         val total = plan.totalSets
@@ -153,11 +161,11 @@ class WorkoutFlowTest {
         // The first set: Rest opens on the clock's own time, shows the next set and the ledger, and +30 s lengthens it.
         rule.onNodeWithText("Log set 1").performClick()
         waitForText("Ready early")
-        waitForText("PER SIDE")                                                         // the plates for set 2, once the plate math has answered
-        rule.onNodeWithText("Same as last set, leave the plates on.").assertExists()
+        waitForText("per side", substring = true)                                       // the plates for set 2, once the plate math has answered
+        rule.onNodeWithText("Same as last set").assertExists()
         rule.onNodeWithContentDescription("3 minutes 0 seconds left").assertExists()      // the clock does not move, so the countdown holds at the full rest
         rule.onNodeWithText("of 3:00").assertExists()
-        rule.onNodeWithText("NEXT · SET 2").assertExists()
+        rule.onNodeWithText("Next · set 2").assertExists()
         rule.onNodeWithText("+30 s").performClick()
         rule.onNodeWithText("of 3:30").assertExists()
         rule.onNodeWithText("Time you added").assertExists()
@@ -174,9 +182,9 @@ class WorkoutFlowTest {
 
         // Session complete shows what the workout was: the time split, the sets by muscle and the e1RM. Done goes back to Today.
         waitForText("Session complete")
-        waitForText("TIME SPLIT")
-        waitForText("SETS BY MUSCLE")
-        waitForText("ESTIMATED 1RM")
+        waitForText("Time split")
+        waitForText("Sets by muscle")
+        waitForText("Estimated 1RM today")
         rule.onNodeWithText("Done").performClick()
 
         // Back on Today, with the lift done on the rail.
@@ -263,7 +271,6 @@ class WorkoutFlowTest {
         waitForText("Ready early")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Log set 2")
-        rule.onNodeWithText("Workout").assertIsDisplayed()
         container.database.close()
     }
 
@@ -297,7 +304,7 @@ class WorkoutFlowTest {
         railSays("Day stages: warm-up now, 1 of 3 done")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Start warm-up").performClick()
-        rule.mainClock.advanceTimeBy(48)
+        rule.mainClock.advanceTimeBy(96)          // a few frames; a moving transition takes 300 ms
         rule.onNodeWithText("Start warm-up").assertDoesNotExist()
         rule.mainClock.autoAdvance = true
         waitForText("EASY CARDIO", substring = true)
@@ -317,8 +324,7 @@ class WorkoutFlowTest {
         rule.onNode(isHeading() and hasText("All exercises")).assertExists()
         waitFor { rule.onAllNodes(hasContentDescription("0 of ", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         waitForText("exercises ·", substring = true)
-        // There is no workout to jump into yet: the cards are not buttons, and nothing was opened.
-        assertTrue(rule.onAllNodes(hasContentDescription("sets done", substring = true) and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        // Looking at the grid opens nothing.
         assertNull(container.workout.state.value)
         rule.onNodeWithContentDescription("Back").performClick()
         waitForText("EASY CARDIO", substring = true)
@@ -338,9 +344,24 @@ class WorkoutFlowTest {
         rule.onNodeWithText("Start cardio").assertExists()
         rule.onNodeWithText("Ramp sets").assertDoesNotExist()
         rule.onNodeWithText("Start workout").performClick()
-        waitForText("Log set 1")
+        skipRamp()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         railSays("Day stages: lift now, 2 of 3 done")
+        container.database.close()
+    }
+
+    @Test
+    fun theWorkoutGoesBackToTheWarmUpFromAllExercises() = runBlocking {
+        val container = container()
+        reachTheLift(container)
+        startWorkout()
+        rule.onNodeWithContentDescription("Warm-up").assertDoesNotExist()          // the header's button is gone
+        rule.onNodeWithContentDescription("All exercises").performClick()
+        waitForText("WARM-UP")
+        rule.onNodeWithText("WARM-UP").performClick()
+        waitForText("EASY CARDIO", substring = true)
+        rule.onNodeWithText("Start workout").performClick()
+        waitForText("Log set 1")
         container.database.close()
     }
 
@@ -357,14 +378,13 @@ class WorkoutFlowTest {
         // what rememberSaveable held, and the workout itself from the container, which the activity does not own.
         restoration.emulateSavedInstanceStateRestore()
         waitForText("Log set 2")
-        rule.onNodeWithText("Workout").assertIsDisplayed()
         assertEquals(1, container.workout.state.value!!.loggedSets)
         // Rest survives it too.
         rule.onNodeWithText("Log set 2").performClick()
         waitForText("Ready early")
         restoration.emulateSavedInstanceStateRestore()
         waitForText("Ready early")
-        rule.onNodeWithText("NEXT · SET 3").assertExists()
+        rule.onNodeWithText("Next · set 3").assertExists()
         container.database.close()
     }
 

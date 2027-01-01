@@ -37,8 +37,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /*
- * The runner on the run map, and in Settings. The frames are Blender renders (assets/3d/build_runner.py) packed into sheets in
- * `assets/runner`: a base layer holding everything but the skin, and a skin layer rendered grey that is tinted and added onto it.
+ * The runner on the run map, in Settings and on the treadmill. The frames are Blender renders (assets/3d/build_runner.py) packed
+ * into sheets in `assets/runner`: a base layer holding everything but the skin, and a skin layer rendered grey that is tinted and
+ * added onto it.
  */
 
 /** The dot that stands for a skin tone in Settings. */
@@ -84,8 +85,16 @@ fun rememberRunner(outfit: RunnerOutfit, skin: RunnerSkin): State<RunnerSprites?
     }
 }
 
-private fun loadRunner(context: Context, outfit: RunnerOutfit, skin: RunnerSkin): RunnerSprites {
-    val meta = JSONObject(context.assets.open("runner/runner.json").bufferedReader().use { it.readText() })
+private fun asset(context: Context, path: String) = context.assets.open("runner/$path")
+
+private fun json(context: Context, path: String) = JSONObject(asset(context, path).bufferedReader().use { it.readText() })
+
+private fun bitmap(context: Context, name: String, mutable: Boolean = false) = asset(context, "$name.webp").use {
+    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inMutable = mutable })!!
+}
+
+/** The base sheet with the skin sheet tinted and added onto it, by the fit for [skin] in [meta]. */
+private fun dressed(context: Context, meta: JSONObject, skin: RunnerSkin, base: String, bare: String): ImageBitmap {
     val tone = meta.getJSONObject("tones").getJSONObject(skin.wire)
     val gain = tone.getJSONArray("gain")
     val offset = tone.getJSONArray("offset")
@@ -101,17 +110,19 @@ private fun loadRunner(context: Context, outfit: RunnerOutfit, skin: RunnerSkin)
             },
         )
     }
-    fun layer(name: String, mutable: Boolean) = context.assets.open("runner/$name.webp").use {
-        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inMutable = mutable })!!
-    }
+    val sheet = bitmap(context, base, mutable = true)
+    val grey = bitmap(context, bare)
+    android.graphics.Canvas(sheet).drawBitmap(grey, 0f, 0f, tint)
+    grey.recycle()
+    return sheet.asImageBitmap()
+}
+
+private fun loadRunner(context: Context, outfit: RunnerOutfit, skin: RunnerSkin): RunnerSprites {
+    val meta = json(context, "runner.json")
     val height = 150
     val sheets = Gait.entries.associateWith { gait ->
         val name = "${outfit.wire}_${gait.id}"
-        val sheet = layer("${name}_base_$height", mutable = true)
-        val bare = layer("${name}_skin_$height", mutable = false)
-        android.graphics.Canvas(sheet).drawBitmap(bare, 0f, 0f, tint)
-        bare.recycle()
-        sheet.asImageBitmap() to meta.getJSONObject("frames").getInt(gait.id)
+        dressed(context, meta, skin, "${name}_base_$height", "${name}_skin_$height") to meta.getJSONObject("frames").getInt(gait.id)
     }
     return RunnerSprites(
         IntSize(meta.getJSONObject("widths").getInt("$height"), height),
@@ -121,21 +132,85 @@ private fun loadRunner(context: Context, outfit: RunnerOutfit, skin: RunnerSkin)
     )
 }
 
+/** One layer of the treadmill picture: [count] frames of [size] in a sheet of [cols], drawn at [at] on the picture. */
+class Layer(val sheet: ImageBitmap, val at: IntOffset, val size: IntSize, val cols: Int, val count: Int)
+
+/**
+ * The runner on the treadmill, rendered as one scene (`assets/runner/treadmill`): the still treadmill, the belt with the runner's
+ * shadow, and the runner with whatever the frame hides cut out, bottom to top on a picture of [size].
+ */
+class TreadmillSprites(val size: IntSize, val frames: Int, val layers: List<Layer>)
+
+/** The treadmill scene for one outfit and skin, loaded off the main thread. */
+@Composable
+fun rememberTreadmill(outfit: RunnerOutfit, skin: RunnerSkin): State<TreadmillSprites?> {
+    val context = LocalContext.current
+    return produceState<TreadmillSprites?>(null, outfit, skin) {
+        value = withContext(Dispatchers.IO) { loadTreadmill(context, outfit, skin) }
+    }
+}
+
+private fun loadTreadmill(context: Context, outfit: RunnerOutfit, skin: RunnerSkin): TreadmillSprites {
+    val meta = json(context, "treadmill/treadmill.json")
+    val frames = meta.getInt("frames")
+    fun layer(kind: String, sheet: ImageBitmap, count: Int): Layer {
+        val p = meta.getJSONObject("layers").getJSONObject(kind)
+        return Layer(sheet, IntOffset(p.getInt("x"), p.getInt("y")), IntSize(p.getInt("w"), p.getInt("h")), p.getInt("cols"), count)
+    }
+    val name = "treadmill/${outfit.wire}"
+    return TreadmillSprites(
+        IntSize(meta.getInt("width"), meta.getInt("height")),
+        frames,
+        listOf(
+            layer("still", bitmap(context, "treadmill/still").asImageBitmap(), 1),
+            layer("belt", bitmap(context, "treadmill/belt").asImageBitmap(), frames),
+            layer("runner", dressed(context, meta, skin, "${name}_base", "${name}_skin"), frames),
+        ),
+    )
+}
+
+/** Which of [count] frames is showing when a loop of them takes [periodNs]. Always the first when animations are off. */
+@Composable
+private fun loopFrame(periodNs: Long, count: Int, key: Any): Int {
+    val context = LocalContext.current
+    val animate = remember { animationsEnabled(context) }
+    var frame by remember(key, periodNs) { mutableIntStateOf(0) }
+    LaunchedEffect(key, periodNs, animate) {
+        if (!animate || count < 2) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { frame = ((it - start) % periodNs * count / periodNs).toInt() }
+    }
+    return frame
+}
+
+/** The treadmill scene, fitted inside [modifier] and running: every layer on the same frame. */
+@Composable
+fun TreadmillFigure(sprites: TreadmillSprites, modifier: Modifier) {
+    val frame = loopFrame(Gait.Run.periodNs, sprites.frames, sprites)
+    Canvas(modifier) {
+        val k = minOf(size.width / sprites.size.width, size.height / sprites.size.height)
+        val left = (size.width - sprites.size.width * k) / 2
+        for (layer in sprites.layers) {
+            val f = frame % layer.count
+            drawImage(
+                layer.sheet,
+                srcOffset = IntOffset(f % layer.cols * layer.size.width, f / layer.cols * layer.size.height),
+                srcSize = layer.size,
+                dstOffset = IntOffset((left + layer.at.x * k).roundToInt(), (layer.at.y * k).roundToInt()),
+                dstSize = IntSize((layer.size.width * k).roundToInt(), (layer.size.height * k).roundToInt()),
+            )
+        }
+    }
+}
+
 /**
  * The runner filling the height of [modifier], moving as [gait], with a soft shadow under the feet. A still frame when
  * animations are off. It faces right unless [mirrored].
  */
 @Composable
 fun RunnerFigure(sprites: RunnerSprites, gait: Gait, modifier: Modifier, mirrored: Boolean = false) {
-    val context = LocalContext.current
-    val animate = remember { animationsEnabled(context) }
-    var frame by remember(sprites, gait) { mutableIntStateOf(0) }
     val (sheet, count) = sprites.sheets.getValue(gait)
-    LaunchedEffect(sprites, gait, animate) {
-        if (!animate || count < 2) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { frame = ((it - start) % gait.periodNs * count / gait.periodNs).toInt() }
-    }
+    val frame = loopFrame(gait.periodNs, count, sprites)
     Canvas(modifier) {
         val width = size.height * sprites.frame.width / sprites.frame.height
         val left = (size.width - width) / 2

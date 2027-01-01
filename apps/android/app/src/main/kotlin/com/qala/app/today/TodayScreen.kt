@@ -1,5 +1,19 @@
 package com.qala.app.today
 
+import com.qala.design.KitLink
+import com.qala.app.workout.GrainOverlay
+import com.qala.data.engine.EngineSnapshot
+import com.qala.data.stats.Stats
+import com.qala.app.stats.MusclesCard
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
+import com.qala.app.plan.TodayDayCards
+import androidx.compose.foundation.layout.heightIn
+import com.qala.design.KitType
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.qala.design.OnCard
+import com.qala.design.Kit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -67,7 +81,6 @@ import com.qala.design.DayTimelineRowHeight
 import com.qala.design.DayTimelineVertical
 import com.qala.design.GroupLabel
 import com.qala.design.IconButton
-import com.qala.design.LinkButton
 import com.qala.design.PreviewBar
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
@@ -80,6 +93,8 @@ import com.qala.design.TabBarHeight
 import com.qala.design.fadeEdges
 import com.qala.design.nextStage
 import com.qala.design.sheetColor
+import com.qala.design.SheetRise
+import com.qala.design.SheetSolid
 import com.qala.design.sheetSurface
 
 /**
@@ -179,13 +194,15 @@ private fun DrawerBack(drawer: DrawerState, enabled: Boolean) {
 private val OverFilm = Color.White.copy(alpha = 0.88f)
 private val EmberOnFilm = Color(0xFFFB923C)
 private val FilmShadow = Shadow(Color(0x66000000), Offset(0f, 2f), 10f)
+private fun titleColor(hero: Hero): Color = if (hero.dayDone) Kit.Done else Color.White
+
 private val HeroKicker = QalaType.groupLabel.copy(shadow = FilmShadow)
 private val HeroTitle = QalaType.stageTitle.copy(fontSize = 30.sp, lineHeight = 34.sp, shadow = FilmShadow)
 private val HeroMeta = QalaType.body.copy(fontSize = 13.sp, lineHeight = 17.sp, shadow = FilmShadow)
 private val HeroNumber = QalaType.figure.copy(fontSize = 96.sp, lineHeight = 96.sp, letterSpacing = (-0.02).em, shadow = FilmShadow)
 private val HeroUnit = QalaType.figureUnit.copy(fontSize = 14.sp, lineHeight = 18.sp, shadow = FilmShadow)
 private val HeroCaption = QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, shadow = FilmShadow)
-private val PlateHeight = 44f
+private val PlateHeight = 34f
 
 @Composable
 private fun TodayIcons(onGo: (Destination) -> Unit, modifier: Modifier = Modifier) {
@@ -219,8 +236,8 @@ private fun TodayContent(
     Layer(Slot.Head, Modifier.semantics { isTraversalGroup = true; traversalIndex = -3f }) {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Column(Modifier.padding(start = 20.dp, end = 104.dp, top = 6.dp)) {
-                QalaText(model.eyebrow.uppercase(), Modifier.padding(bottom = 2.dp), HeroKicker, OverFilm, maxLines = 1)
-                QalaText("Today", Modifier.semantics { heading() }, QalaType.pageTitle.copy(fontSize = 36.sp, lineHeight = 42.sp, shadow = FilmShadow), Color.White)
+                QalaText(model.eyebrow.uppercase(), Modifier.padding(bottom = 2.dp), KitType.title(11, 1.4f).copy(shadow = FilmShadow), OverFilm, maxLines = 1)
+                QalaText("TODAY", Modifier.semantics { heading(); contentDescription = "Today" }, QalaType.pageTitle.copy(fontSize = 36.sp, lineHeight = 42.sp, shadow = FilmShadow), Color.White)
             }
             PreviewBar(
                 visible = viewing != model.nowIndex,
@@ -236,21 +253,24 @@ private fun TodayContent(
         DayTimelineVertical(model.stages, viewing, active = !rowActive.value, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) })
     }
     Layer(Slot.TimelineRow, Modifier.semantics { isTraversalGroup = true; traversalIndex = -2f }) {
-        DayTimelineRow(
-            model.stages, viewing, active = rowActive.value, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) },
-            dock = { drawer.docked }, ink = { smooth((drawer.q2 - 0.02f) / 0.4f) },
-        )
+        OnCard {
+            DayTimelineRow(
+                model.stages, viewing, active = rowActive.value, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) },
+                dock = { drawer.docked }, ink = { smooth((drawer.q2 - 0.02f) / 0.4f) },
+                gather = { if (drawer.anchors?.rowOnly == true) 1f else smooth(drawer.q1) },
+            )
+        }
     }
 
     // The hero, a part at a time, so the layout can scale and move each one.
     Layer(Slot.Kicker) { QalaText(hero.kicker.uppercase(), style = HeroKicker, color = if (hero.now) EmberOnFilm else OverFilm, maxLines = 1) }
-    Layer(Slot.Title) { QalaText(hero.title, Modifier.semantics { heading() }, HeroTitle, Color.White, maxLines = 2) }
-    if (hero.meta.isNotEmpty()) Layer(Slot.Meta) { QalaText(hero.meta, style = HeroMeta, color = OverFilm, maxLines = 2) }
+    Layer(Slot.Title) { QalaText(hero.title.uppercase(), Modifier.semantics { heading(); contentDescription = hero.title }, HeroTitle, titleColor(hero), maxLines = 2) }
+    if (hero.meta.isNotEmpty()) Layer(Slot.Meta) { QalaText(hero.meta, style = HeroMeta, color = OverFilm, maxLines = 3) }
     hero.figure?.let { figure ->
         Layer(Slot.Number) { QalaText(figure.value, style = HeroNumber, color = Color.White, maxLines = 1) }
         if (figure.unitText.isNotEmpty()) Layer(Slot.Unit) { QalaText(figure.unitText, style = HeroUnit, color = OverFilm, maxLines = 1) }
         // The plates of one side of the top set follow "Show plates" in Settings.
-        val plateHint = rememberPlateHint(figure.plateWeight, gym.plates, enabled = gym.rest.showPlates && figure.plateWeight != null)
+        val plateHint = rememberPlateHint(figure.plateLoad, gym.plates, enabled = gym.rest.showPlates)
         if (plateHint != null && plateHint.perSide.isNotEmpty()) {
             Layer(Slot.Plates) { PlateFaces(plateHint.perSide, gym.plates.plates, height = PlateHeight) }
             Layer(Slot.Caption) { QalaText(plateHint.shorthand, style = HeroCaption, color = OverFilm, maxLines = 1) }
@@ -263,13 +283,17 @@ private fun TodayContent(
     }
 
     // The sheet. Its peek is decoration (the list has the same cards for TalkBack), and the list is always in the semantics tree.
-    Layer(Slot.Sheet, Modifier.clearAndSetSemantics { }) { Box(Modifier.fillMaxSize().sheetSurface(sheetColor()) { 0.3f * drawer.q1 + 0.2f * drawer.q2 }) }
+    Layer(Slot.Sheet, Modifier.clearAndSetSemantics { }) {
+        Box(Modifier.fillMaxSize().sheetSurface(sheetColor()) { 0.3f * drawer.q1 + 0.2f * drawer.q2 })
+    }
     Layer(Slot.Peek, Modifier.clearAndSetSemantics { }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // A closed drawer's cards open it.
             val open = Modifier.clickable(interactionSource = null, indication = null) { drawer.settle(DrawerStop.Half) }
-            PeekTile(model.nextRun, Modifier.weight(1f).then(open))
-            PeekTile(model.readiness, Modifier.weight(1f).then(open))
+            // On a two-a-day the afternoon is what rides above the tab bar with the run; otherwise the run and readiness do.
+            val pm = model.pmLift
+            PeekTile(pm ?: model.nextRun, Modifier.weight(1f).then(open))
+            PeekTile(if (pm != null) model.nextRun else model.readiness, Modifier.weight(1f).then(open))
         }
     }
     Layer(Slot.List, Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }) {
@@ -282,6 +306,8 @@ private fun TodayContent(
                 .padding(bottom = bottomInset + 16.dp),
         ) {
             model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
+            TodayDayCards(model.snapshot, Modifier.padding(bottom = 12.dp))
+            TodayMuscles(model.snapshot)
             // The cards flow like a river of different sizes (Photos): each is as tall as its contents, and only the last card of the
             // shorter column grows, so the two columns end together. SheetCard carries its own 12 dp of air below, which the readiness tile has to as well.
             RiverColumns {
@@ -292,8 +318,9 @@ private fun TodayContent(
             }
         }
     }
-    Layer(Slot.DayLabel) { GroupLabel("The day") }
+    Layer(Slot.DayLabel) { OnCard { GroupLabel("The day") } }
     Layer(Slot.Handle) { Handle(drawer) }
+    Layer(Slot.Grain) { GrainOverlay(rise = SheetRise + SheetSolid) }
 }
 
 /** The day on a window too short for the drawer: the head, the row, the hero and its buttons, and the cards, in one column that scrolls. */
@@ -305,13 +332,13 @@ private fun TodayCompact(model: TodayModel, hero: Hero, viewing: Int, ui: TodayU
     Box(Modifier.fillMaxSize().background(Color(0x80140A04))) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().padding(horizontal = 20.dp).padding(bottom = bottomInset + 16.dp)) {
             QalaText(model.eyebrow.uppercase(), Modifier.padding(top = 6.dp, end = 96.dp), HeroKicker, OverFilm, maxLines = 1)
-            QalaText("Today", Modifier.semantics { heading() }, QalaType.pageTitle.copy(shadow = FilmShadow), Color.White)
+            QalaText("TODAY", Modifier.semantics { heading(); contentDescription = "Today" }, QalaType.pageTitle.copy(shadow = FilmShadow), Color.White)
             PreviewBar(visible = viewing != model.nowIndex, label = model.stages.getOrNull(viewing)?.label.orEmpty(), onBackToNow = { ui.previewing = null })
             Box(Modifier.padding(top = 8.dp).height(DayTimelineRowHeight)) {
                 DayTimelineRow(model.stages, viewing, active = true, onSelect = { ui.tap(model, it, onGo) }, onStep = { ui.show(model, nextStage(model.stages, viewing, it)) }, dock = { 0f }, ink = { 0f }, modifier = Modifier.fillMaxWidth())
             }
             QalaText(hero.kicker.uppercase(), Modifier.padding(top = 12.dp), HeroKicker, if (hero.now) EmberOnFilm else OverFilm, maxLines = 1)
-            QalaText(hero.title, Modifier.semantics { heading() }, HeroTitle, Color.White, maxLines = 2)
+            QalaText(hero.title.uppercase(), Modifier.semantics { heading(); contentDescription = hero.title }, HeroTitle, titleColor(hero), maxLines = 2)
             if (hero.meta.isNotEmpty()) QalaText(hero.meta, style = HeroMeta, color = OverFilm)
             hero.figure?.let { QalaText(it.text, style = HeroNumber.copy(fontSize = 44.sp, lineHeight = 48.sp), color = Color.White) }
             Spacer(Modifier.height(10.dp))
@@ -322,9 +349,20 @@ private fun TodayCompact(model: TodayModel, hero: Hero, viewing: Int, ui: TodayU
             SheetCard(Modifier.opens("Open the run") { onGo(model.nextRun.action?.to ?: Destination.Plan) }) { InfoContent(model.nextRun, onGo) }
             SheetCard(Modifier.opens("Open Progress") { onGo(Destination.Progress) }) { WeekContent(model.week, onGo) }
             SheetCard(Modifier.opens("Open Body") { onGo(Destination.Body) }) { InfoContent(model.weight, onGo) }
+            TodayMuscles(model.snapshot)
         }
         TodayIcons(onGo, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 8.dp))
     }
+}
+
+/** This week's hard sets by muscle, once there are any. */
+@Composable
+private fun TodayMuscles(snapshot: EngineSnapshot) {
+    val container = LocalAppContainer.current
+    val sets by produceState(emptyList<Pair<String, Int>>(), snapshot) {
+        value = withContext(container.env.work) { Stats.progress(snapshot, container.env.clock.nowMs(), container.env.clock.zone).setsByMuscle }
+    }
+    if (sets.isNotEmpty()) Box(Modifier.padding(bottom = 12.dp)) { MusclesCard(sets) }
 }
 
 /** The action block between the hero and the list: the save error, the stage's own lines, Start, and what goes with it. */
@@ -341,16 +379,25 @@ private fun ActionBlock(hero: Hero, saveError: String?, ink: () -> Float, onGo: 
             QalaText(message, text, Modifier.padding(bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, BodyStyle)
         }
         hero.lines.forEach { QalaText(it, text, Modifier.padding(bottom = 2.dp), BodyStyle) }
-        hero.cta?.let {
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton(it.label, onClick = { onGo(it.to) }, icon = it.icon.vector(), enabled = hero.ctaEnabled)
-        }
-        hero.skip?.let {
-            Spacer(Modifier.height(8.dp))
-            SecondaryButton(it.label, onClick = { onGo(it.to) }, small = true)
+        if (hero.cta != null || hero.skip != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                hero.cta?.let { PrimaryButton(it.label, onClick = { onGo(it.to) }, modifier = Modifier.weight(1f), enabled = hero.ctaEnabled, compact = true) }
+                // A dark pill of its own, so it reads on the film and on the paper alike.
+                hero.skip?.let { SkipPill(it.label) { onGo(it.to) } }
+            }
         }
         hero.note?.let { QalaText(it, text, Modifier.padding(top = 10.dp), QalaType.body.copy(fontSize = 12.sp, lineHeight = 17.sp)) }
-        hero.link?.let { LinkButton(it.label, onClick = { onGo(it.to) }) }
+        hero.link?.let { KitLink(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 8.dp), go = true, dark = true) }
+    }
+}
+
+@Composable
+private fun SkipPill(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.background(Kit.Card, RoundedCornerShape(Kit.PillRadius)).clip(RoundedCornerShape(Kit.PillRadius)).clickable(role = Role.Button, onClick = onClick).heightIn(min = 50.dp).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        QalaText(label, style = KitType.title(14, 1.3f), color = Kit.Cream, maxLines = 1)
     }
 }
 
@@ -389,7 +436,7 @@ private fun PlainNote(load: TodayLoad) {
             is TodayLoad.Failed -> {
                 GroupLabel("Today")
                 QalaText("Today could not be worked out.", Modifier.padding(top = 4.dp).semantics { heading() }, QalaType.cardTitle)
-                QalaText(load.message, Modifier.padding(top = 6.dp), BodyStyle, c.fgSecondary)
+                QalaText(load.message, Modifier.padding(top = 6.dp), BodyStyle, Qala.colors.fgSecondary)
             }
             else -> {
                 GroupLabel("Today")

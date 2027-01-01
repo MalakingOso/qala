@@ -1,5 +1,8 @@
 package com.qala.app.workout
 
+import com.qala.data.model.BarKind
+import com.qala.data.model.BarLoad
+import com.qala.data.program.e1rmOf
 import com.qala.app.workout.WorkoutFixtures.entry
 import com.qala.app.workout.WorkoutFixtures.sets
 import com.qala.data.core.ExerciseMuscles
@@ -121,9 +124,9 @@ class WorkoutModelTest {
         val shrunk = open.pickSet(4).log(1)!!.state.withUpdatedEntry(0, entry(planned(listOf(150.0, 150.0, 150.0))))
         assertTrue(shrunk.exercises[0].sets.size == 4 && shrunk.exercises[0].sets.last().done)
 
-        // Plates only for lb barbell lifts; rest plate attachment ignores stale refs.
-        assertEquals(listOf(150.0, 100.0), open.plateWeights(reach = 0))
-        assertEquals(emptyList<Double>(), WorkoutFixtures.open(WeightUnit.Kg).plateWeights(reach = 0))
+        // Plates only for lifts on a bar in lb; rest plate attachment ignores stale refs.
+        assertEquals(listOf(BarLoad(BarKind.Straight, 150.0), BarLoad(BarKind.Straight, 100.0)), open.plateLoads(reach = 0))
+        assertEquals(emptyList<BarLoad>(), WorkoutFixtures.open(WeightUnit.Kg).plateLoads(reach = 0))
         val logged = open.log(1)!!
         val withPlates = logged.state.startRest(logged.ref, logged.next, 1).withRestPlates(logged.ref, listOf(45.0, 35.0), "add 10", total = 205.0)
         assertEquals(205.0, withPlates.rest?.plateTotal)
@@ -192,7 +195,7 @@ class WorkoutModelTest {
         val draft = open.pickRpe(8.5).log(7)!!.let { it.state.startRest(it.ref, it.next, 7) }.copy(picked = true, backdatedMs = 1_700_000_000_000L).show(1, 1)
         assertEquals(draft, WorkoutState.fromJson(draft.toJson()))
         val noEquip = open.toJson().replace(Regex(",\"equipment\":\"[a-z]*\""), "")
-        assertEquals(listOf(false, false, false), WorkoutState.fromJson(noEquip)!!.exercises.map { it.barbell })
+        assertTrue(WorkoutState.fromJson(noEquip)!!.exercises.all { it.bar == null })
         assertNull(WorkoutState.fromJson(""))
         assertNull(WorkoutState.fromJson("{bad"))
         assertNull(WorkoutState.fromJson(open.copy(exercises = emptyList()).toJson()))

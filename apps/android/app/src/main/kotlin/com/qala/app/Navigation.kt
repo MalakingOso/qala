@@ -127,8 +127,8 @@ val NavBackStack<NavKey>.routes: List<Route> get() = map { it as Route }
 /** The screen showing. */
 val List<Route>.top: Route get() = last()
 
-/** Whether the entry at [index] has no tab bar: the lifting flow, and an exercise's screen opened from it. */
-fun List<Route>.hidesBarAt(index: Int): Boolean = this[index].isFocus || (this[index] is Route.Exercise && getOrNull(index - 1)?.isFocus == true)
+/** Only the five tabs have the tab bar. A pushed screen has its own head and Back, and wants the height. */
+fun List<Route>.hidesBarAt(index: Int): Boolean = this[index] !in Route.tabs
 
 /** Whether the tab bar is dropped on the screen showing. */
 val List<Route>.hidesBar: Boolean get() = hidesBarAt(lastIndex)

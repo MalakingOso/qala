@@ -1,5 +1,7 @@
 package com.qala.app.run
 
+import com.qala.design.KitLink
+import com.qala.design.KitRow
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -21,11 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.qala.app.AppContainer
-import com.qala.design.GroupRow
-import com.qala.design.LinkButton
-import com.qala.design.Qala
-import com.qala.design.QalaText
-import com.qala.design.QalaType
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,37 +62,37 @@ fun MapRegionRow(container: AppContainer) {
     }
     val percent = MapSetup.downloading
     Column {
-        GroupRow(last = regions.isEmpty()) {
-            Column(Modifier.weight(1f)) {
-                QalaText("Offline map", style = QalaType.body, maxLines = 1)
-                QalaText(
-                    percent?.let { "Downloading… $it%" } ?: note ?: if (regions.isEmpty()) "Not downloaded" else "Downloaded for ${regions.size} ${if (regions.size == 1) "area" else "areas"}",
-                    style = QalaType.hint,
-                    color = Qala.colors.fgMuted,
-                )
-            }
-            if (percent == null) {
-                LinkButton(
-                    "Get for here",
-                    onClick = {
-                        if (granted(context, Manifest.permission.ACCESS_COARSE_LOCATION)) download()
-                        else ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                    },
-                    Modifier.semantics { contentDescription = "Download map for my location" },
-                )
-            }
-        }
+        KitRow(
+            "Offline map",
+            percent?.let { "Downloading… $it%" } ?: note ?: if (regions.isEmpty()) "Not downloaded" else "Downloaded for ${regions.size} ${if (regions.size == 1) "area" else "areas"}",
+            last = regions.isEmpty(),
+            trailing = {
+                if (percent == null) {
+                    KitLink(
+                        "Get for here",
+                        onClick = {
+                            if (granted(context, Manifest.permission.ACCESS_COARSE_LOCATION)) download()
+                            else ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        },
+                        Modifier.semantics { contentDescription = "Download map for my location" },
+                    )
+                }
+            },
+        )
         regions.forEachIndexed { i, (region, name) ->
             val asking = confirm == region.file.name
-            GroupRow(last = i == regions.lastIndex) {
-                QalaText(if (asking) "Remove this map?" else name, Modifier.weight(1f), QalaType.body, maxLines = 1)
-                QalaText("%.0f MB".format(Locale.US, region.file.length() / 1_000_000.0), style = QalaType.hint, color = Qala.colors.fgMuted)
-                LinkButton(
-                    if (asking) "Yes" else "Remove",
-                    onClick = { if (asking) MapSetup.remove(region) else confirm = region.file.name },
-                    Modifier.semantics { contentDescription = "Remove the map of $name" },
-                )
-            }
+            KitRow(
+                if (asking) "Remove this map?" else name,
+                "%.0f MB".format(Locale.US, region.file.length() / 1_000_000.0),
+                last = i == regions.lastIndex,
+                trailing = {
+                    KitLink(
+                        if (asking) "Yes" else "Remove",
+                        onClick = { if (asking) MapSetup.remove(region) else confirm = region.file.name },
+                        Modifier.semantics { contentDescription = "Remove the map of $name" },
+                    )
+                },
+            )
         }
     }
 }

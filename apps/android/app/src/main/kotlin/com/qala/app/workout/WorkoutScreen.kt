@@ -1,5 +1,7 @@
 package com.qala.app.workout
 
+import com.qala.design.CircleButton
+import com.qala.design.KitHeader
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -126,9 +128,7 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
                 state = state,
                 onBack = onBack,
                 onAllExercises = onAllExercises,
-                onWarmup = onWarmup,
                 onFinish = { finishOpen = true },
-                modifier = Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp),
             )
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 // The rail replaces the segments and Prev/Next (S49): node 0 is the warm-up, node i the exercise i - 1. A drag along it steps one exercise.
@@ -149,7 +149,7 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
             }
             FlowBottomBar(onWash = true) {
                 // Inside a superset this says for a moment where the log just went: "Now · Bicep Curl".
-                handoff?.let { QalaText(it, Modifier.padding(bottom = 8.dp).fillMaxWidth(), Wash.Small, Wash.Cream, TextAlign.Center, maxLines = 1) }
+                handoff?.let { QalaText(it, Modifier.padding(bottom = 6.dp).fillMaxWidth(), com.qala.design.KitType.title(13), com.qala.design.Kit.Red, TextAlign.Center, maxLines = 1) }
                 PrimaryButton(
                     state.logLabel(),
                     onClick = {
@@ -192,37 +192,36 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
 
 // ---- head ----
 
+/** `.q-head`: the day over the time in, then all exercises (the way back to the warm-up, S77) and finish. */
 @Composable
 private fun Header(
     state: WorkoutState,
     onBack: () -> Unit,
     onAllExercises: () -> Unit,
-    onWarmup: () -> Unit,
     onFinish: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    // One row: the way back to the warm-up is a button here, not a row of its own, so the card of sets has the height. The program's name is on
-    // Today; here the day and the time in are what fit beside three buttons.
-    Column(modifier) {
-        WashHead("Workout", headLine(state), onBack) {
-            GlassButton(onWarmup, icon = QalaIcons.HeartPulse, description = "Warm-up")
-            GlassButton(onAllExercises, icon = QalaIcons.LayoutGrid, description = "All exercises")
-            GlassButton(onFinish, icon = QalaIcons.Check, description = "Finish workout")
-        }
+    val moved = state.movedWeight()
+    KitHeader(
+        title = headClock(state),
+        small = state.dayName + if (moved > 0) " · ${groupedWeight(moved)} ${unitLabel(state.exercises.first().unit)}" else "",
+        onBack = onBack,
+    ) {
+        CircleButton(QalaIcons.LayoutGrid, "All exercises", onAllExercises)
+        CircleButton(QalaIcons.Check, "Finish workout", onFinish)
     }
 }
 
 /**
- * "Day 1 · 24:10 in". The clock is read here and not in [WorkoutBody], so a tick recomposes the head and nothing under it. A lift logged for a
+ * "24:10 in". The clock is read here and not in [WorkoutBody], so a tick recomposes the head and nothing under it. A lift logged for a
  * day that is over says so instead of running a clock, so it cannot be taken for today's.
  */
 @Composable
-private fun headLine(state: WorkoutState): String {
+private fun headClock(state: WorkoutState): String {
     if (state.backdatedMs != null) {
-        return "${state.dayName} · logging ${Instant.ofEpochMilli(state.backdatedMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d"))}"
+        return "Logging ${Instant.ofEpochMilli(state.backdatedMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d"))}"
     }
     val now by rememberNow(LocalAppContainer.current.env.clock, state.startedAtMs)
-    return "${state.dayName} · ${formatClock(((now - state.startedAtMs) / 1000).toInt())} in"
+    return "${formatClock(((now - state.startedAtMs) / 1000).toInt())} in"
 }
 
 // ---- finishing ----

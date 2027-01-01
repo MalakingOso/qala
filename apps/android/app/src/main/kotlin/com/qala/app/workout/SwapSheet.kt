@@ -135,8 +135,8 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
         if (step == 0) {
             ExercisePicker(catalog, matches, query, { query = it }, pickedId) { ex -> pickedId = ex.id; equipment = ex.defaultEquipment; refusal = null }
             if (picked != null) EquipmentPicker(catalog, picked, equipment) { equipment = it; refusal = null }
-            if (taken) QalaText("That lift is already in today's workout.", Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted)
-            refusal?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
+            if (taken) QalaText("That lift is already in today's workout.", Modifier.padding(top = 8.dp), QalaType.hint, Qala.colors.fgMuted)
+            refusal?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, Qala.colors.fgMuted) }
         } else {
             val unit = current?.unit ?: WeightUnit.Lb
             Stepper(

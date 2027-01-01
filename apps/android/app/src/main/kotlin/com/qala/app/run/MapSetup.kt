@@ -102,7 +102,8 @@ object MapSetup {
      */
     fun baseStyle(context: Context, archive: File): BaseStyle {
         val template = context.assets.open("map/style.json").bufferedReader().use { it.readText() }
-        return BaseStyle.Json(template.replace("__PMTILES_URL__", "pmtiles://file://${archive.absolutePath}"))
+        val style = KitMap.fold(template) { s, (from, to) -> s.replace(from, to) }
+        return BaseStyle.Json(style.replace("__PMTILES_URL__", "pmtiles://file://${archive.absolutePath}"))
     }
 
     /** A PMTiles v3 header holds the bounds as four little-endian int32s, degrees times ten million, from byte 102. */
@@ -163,6 +164,12 @@ object MapSetup {
         }
     }
 }
+
+/** The bundled style's colours and the kit's for the same ground: land, park, water, buildings, paths, casing, roads and other areas. */
+private val KitMap = listOf(
+    "#F4ECDF" to "#D6C9B1", "#D5E2B8" to "#B9BF92", "#9FD3D0" to "#9FB8B6", "#E7DAC5" to "#CABB9F",
+    "#D6C5A9" to "#BFAE8F", "#CBB797" to "#8D7D64", "#FFFFFF" to "#EFE7D6", "#EFE3CF" to "#CABB9F",
+)
 
 private const val Grid = 0.05
 

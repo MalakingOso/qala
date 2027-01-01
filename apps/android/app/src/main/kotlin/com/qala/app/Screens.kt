@@ -20,6 +20,7 @@ import com.qala.app.history.LiftDetailScreen
 import com.qala.app.plan.PlanPickerScreen
 import com.qala.app.plan.PlanScreen
 import com.qala.app.plates.PlatesScreen
+import com.qala.app.run.RunsScreen
 import com.qala.app.run.RunDetailScreen
 import com.qala.app.run.RunRoute
 import com.qala.app.settings.SettingsScreen
@@ -81,7 +82,7 @@ fun Screen(
         Route.SessionComplete -> SessionCompleteScreen(scroll, onBack, onToday)
         Route.Coach -> CoachTab(snapshot, scroll)
         Route.History -> HistoryScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) }, onLift = { onPush(Route.LiftDetail(it)) })
-        Route.Runs -> HistoryScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) }, runsOnly = true)
+        Route.Runs -> RunsScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) })
         is Route.LiftDetail -> LiftDetailScreen(route.id, scroll, onBack, onExercise)
         is Route.RunDetail -> RunDetailScreen(route.id, scroll, onBack)
         Route.Settings -> SettingsScreen(scroll, today, ui, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) })
@@ -108,7 +109,7 @@ fun Screen(
         is Route.Exercise -> ExerciseScreen(route.ref, scroll, onBack)
         Route.AllExercises -> {
             val (day, vacation) = liftTarget(today, snapshot)
-            AllExercisesScreen(day, onBack, onWorkout = { onPush(Route.Workout) }, vacation = vacation)
+            AllExercisesScreen(day, onBack, onWorkout = { onPush(Route.Workout) }, onWarmup = { onPush(Route.WarmUp) }, vacation = vacation)
         }
     }
 }

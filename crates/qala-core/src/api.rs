@@ -331,7 +331,8 @@ pub fn plan_rest(request: &str) -> ApiResult {
     respond(&crate::rest::plan_rest(&r))
 }
 
-/// `{v, exercises, unit, soreness?, recovery?, equipment, preferPercussion, budgetMin, plates, barWeight, softTissue, enabled}`
+/// `{v, exercises, unit, soreness?, recovery?, equipment, preferPercussion, budgetMin, plates, softTissue, enabled}`, each exercise
+/// with the `barWeight` of its own bar when it is on one,
 /// -> the warm-up plan (`blocks`, `ramps`, `minutes`, `heavy`).
 pub fn plan_warmup(request: &str) -> ApiResult {
     let r: crate::warmup::WarmupInput = parse_request(request)?;

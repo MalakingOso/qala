@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.qala.app.workout.PlateHint
 import com.qala.app.workout.PlateMath
 import com.qala.data.core.PlateEntry
+import com.qala.data.model.BarLoad
 import com.qala.data.model.PlateSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,29 +37,29 @@ fun PlateFaces(perSide: List<Double>, inventory: List<PlateEntry>, modifier: Mod
 const val SmallFaceDp = 16f
 
 /**
- * The plates of one side for each of [weights], from the Rust plate math on [setup], worked out off the main thread (so a weight
+ * The plates of one side for each of [loads], from the Rust plate math on [setup], worked out off the main thread (so a load
  * is missing from the map for a moment). Empty while [enabled] is false: Settings hides plates, or the lift has none.
  */
 @Composable
-fun rememberPerSide(weights: List<Double>, setup: PlateSettings, enabled: Boolean): Map<Double, List<Double>> {
-    val answers by produceState(emptyMap<Double, List<Double>>(), weights, setup, enabled) {
-        value = if (!enabled || weights.isEmpty()) {
+fun rememberPerSide(loads: List<BarLoad>, setup: PlateSettings, enabled: Boolean): Map<BarLoad, List<Double>> {
+    val answers by produceState(emptyMap<BarLoad, List<Double>>(), loads, setup, enabled) {
+        value = if (!enabled || loads.isEmpty()) {
             emptyMap()
         } else {
-            withContext(Dispatchers.Default) { weights.distinct().mapNotNull { w -> PlateMath.hint(w, setup)?.let { w to it.perSide } }.toMap() }
+            withContext(Dispatchers.Default) { loads.distinct().mapNotNull { l -> PlateMath.hint(l.weight, setup, l.bar)?.let { l to it.perSide } }.toMap() }
         }
     }
     return answers
 }
 
 /**
- * The plates of one side of [weight] and their shorthand ("45 · 45 · 10"), from the same Rust plate math, worked out off the main
+ * The plates of one side of [load] and their shorthand ("45 · 45 · 10"), from the same Rust plate math, worked out off the main
  * thread. Null for a moment, and while [enabled] is false (Settings hides plates, or the lift has none).
  */
 @Composable
-fun rememberPlateHint(weight: Double?, setup: PlateSettings, enabled: Boolean): PlateHint? {
-    val hint by produceState<PlateHint?>(null, weight, setup, enabled) {
-        value = if (!enabled || weight == null) null else withContext(Dispatchers.Default) { PlateMath.hint(weight, setup) }
+fun rememberPlateHint(load: BarLoad?, setup: PlateSettings, enabled: Boolean): PlateHint? {
+    val hint by produceState<PlateHint?>(null, load, setup, enabled) {
+        value = if (!enabled || load == null) null else withContext(Dispatchers.Default) { PlateMath.hint(load.weight, setup, load.bar) }
     }
     return hint
 }

@@ -52,6 +52,7 @@ import com.qala.app.workout.FlowBackdrop
 import com.qala.app.workout.HandOver
 import com.qala.app.workout.HandOverCurve
 import com.qala.app.workout.HandOverVeil
+import com.qala.app.workout.GrainOverlay
 import com.qala.data.model.AppearanceSettings
 import com.qala.data.model.ThemeMode
 import com.qala.data.model.TitleFont
@@ -108,7 +109,7 @@ fun QalaApp(animate: Boolean? = null) {
         val backStack = rememberNavBackStack(Route.Today)
         val stack = backStack.routes
         val current = { backStack.routes }
-        SystemBars()
+        SystemBars(dark, overFilm = stack.top == Route.Today)
         val handOver = remember { HandOver() }
         val scope = rememberCoroutineScope()
         // How many sheets are up inside a screen: the tab bar would draw over them, so it steps aside.
@@ -217,8 +218,9 @@ fun QalaApp(animate: Boolean? = null) {
                 }
                 // Change on Settings' Training status opens the same sheet over Settings.
                 if (stack.top == Route.Today || stack.top == Route.Settings) SkipSheet(ui.skip, Modifier.zIndex(3f))
-                // Over the sheets too. The outdoor run's light map sets dark system icons and wants no shade.
-                if (!(stack.top == Route.Run && outdoorRun)) NavShade(Modifier.align(Alignment.BottomCenter).zIndex(9f))
+                // Not over a sheet, which reaches the bottom itself. The outdoor run's light map sets dark system icons and wants no shade.
+                if (!(stack.top == Route.Run && outdoorRun) && sheets == 0) NavShade(Modifier.align(Alignment.BottomCenter).zIndex(9f))
+                if (stack.top != Route.Today) GrainOverlay(Modifier.zIndex(9.5f))
                 HandOverVeil(handOver, Modifier.zIndex(10f))
             }
         }
@@ -246,8 +248,8 @@ private fun PageFrame(route: Route, backStack: NavBackStack<NavKey>, handOver: H
     // The note, the coach's composer and the starting weights stay above the keyboard.
     val typing = route == Route.CheckIn || route == Route.Coach || route == Route.PlanPicker || route == Route.RunPlanPicker
     // The tab bar floats over the screen and paints nothing behind it, so each screen scrolls clear of it by this much: its zone plus the
-    // navigation inset, and nothing where the lifting flow has no bar (a thumb mid-set should not land on Plan, and the screens want the height)
-    // or a keyboard is up. The keyboard's height changes on every frame of its slide, so only whether it is up is read.
+    // navigation inset, and nothing where there is no bar (those screens handle the inset themselves) or a keyboard is up. The keyboard's
+    // height changes on every frame of its slide, so only whether it is up is read.
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val keyboardUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }

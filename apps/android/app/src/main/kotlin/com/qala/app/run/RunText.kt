@@ -1,5 +1,7 @@
 package com.qala.app.run
 
+import kotlin.math.roundToInt
+import com.qala.data.model.RunPlanDay
 import com.qala.app.today.distanceUnit
 import com.qala.data.core.RunLiveStep
 import com.qala.data.core.RunStepIntensity
@@ -17,6 +19,18 @@ internal fun unitM(unit: WeightUnit) = if (unit == WeightUnit.Kg) 1000.0 else Mi
 
 /** Two decimals in the lifter's distance unit: "3.07". */
 fun distanceText(meters: Double, unit: WeightUnit): String = "%.2f".format(Locale.US, meters / unitM(unit))
+
+/** A height in the lifter's units: "212 m", or "696 ft" with pounds. */
+fun heightText(meters: Double, unit: WeightUnit): String = if (unit == WeightUnit.Kg) "${meters.toInt()} m" else "${(meters * 3.28084).roundToInt()} ft"
+
+private val Kilometres = Regex("""(\d+(?:\.\d+)?) km\b""")
+
+/** A plan's sentences are written once, in kilometres (its fuelling note names a mile mark); this says them in the lifter's units. */
+fun inUnits(text: String, unit: WeightUnit): String =
+    if (unit == WeightUnit.Kg) text.replace("from mile 4", "from 6 km")
+    else Kilometres.replace(text) { "%.1f mi".format(Locale.US, it.groupValues[1].toDouble() * 1000.0 / MileM) }
+
+fun RunPlanDay.inUnits(unit: WeightUnit): RunPlanDay = copy(summary = summary?.let { inUnits(it, unit) }, fueling = fueling?.let { inUnits(it, unit) })
 
 /** "9:12": seconds per metre as minutes and seconds per mile (or kilometre); a dash when there is no pace yet. */
 fun paceText(secPerM: Double?, unit: WeightUnit): String {

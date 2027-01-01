@@ -4,22 +4,23 @@ import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -35,6 +37,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -52,10 +59,12 @@ import com.qala.app.LocalPush
 import com.qala.app.Route
 import com.qala.app.settings.SettingsSection
 import com.qala.data.model.WeightUnit
+import com.qala.design.Kit
+import com.qala.design.KitType
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.Wash
+import kotlin.math.atan2
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
@@ -90,9 +99,10 @@ import org.maplibre.spatialk.geojson.Point
 import org.maplibre.spatialk.geojson.Position
 
 /*
- * The outdoor run in progress: a tilted, heading-up map over the whole screen, as in turn-by-turn navigation. A cream card on top counts
- * down the interval, or the mile on a free run; a cream card at the bottom holds distance, pause and the figures. Finish and the pain exit
- * are only on the paused card. Dragging the map stops it following; Re-center picks it up again.
+ * The outdoor run in progress: a tilted, heading-up map over the whole screen, as in turn-by-turn navigation. A dark card on top counts
+ * down the interval, or the mile on a free run; a dark card at the bottom holds distance, pause and the figures. Finish and the pain exit
+ * are only on the paused card. Dragging the map stops it following; Re-center picks it up again. A saved run of the last four weeks
+ * can be raced: its marker moves along the map and the tab under the banner says how far up or down you are.
  */
 
 /** Closer the surer the fix is, so a good one shows which side of the block the runner is on. */
@@ -104,6 +114,7 @@ private fun zoomFor(acc: Double?) = when {
 
 private const val Pitch = 50.0
 private val Downtown = Position(latitude = 42.2808, longitude = -83.7430)
+private val Road = Color(0xFFEFE7D6)
 
 /** The road lines of the bundled style: what the runner is drawn onto, and named after. */
 private val Roads = listOf("minor_service", "minor", "major", "highway", "link", "other")
@@ -124,6 +135,10 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
     val wasGait = remember { arrayOf(Gait.Stand) }
     val gait = gaitOf(paused || stopped, state.live?.step?.step?.kind, state.live?.current?.speedMps, wasGait[0]).also { wasGait[0] = it }
     DarkBarIcons()
+    val past = rememberPastRuns(unit)
+    val today = container.engine.snapshot.collectAsState().value.date
+    var racing by rememberSaveable { mutableStateOf(true) }
+    val ghost = rememberGhost(past, today)
 
     val last = track.lastOrNull()
     // Where each fix is drawn: on the street or path beside it when the GPS can't tell them apart. Distance and pace keep the raw fixes.
@@ -148,10 +163,10 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
         if (!styled) BackgroundLayer(id = "plain", color = const(Ground))
         if (line.size >= 2) {
             val route = rememberGeoJsonSource(featureOf(LineString(line)))
-            LineLayer(id = "run-casing", source = route, color = const(Color(0xFF9A3412)), width = const(11.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
-            LineLayer(id = "run", source = route, color = const(Wash.Ember), width = const(6.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
+            LineLayer(id = "run-casing", source = route, color = const(Kit.Card), width = const(21.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
+            LineLayer(id = "run", source = route, color = const(Kit.Red), width = const(12.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
             val start = rememberGeoJsonSource(featureOf(Point(line[0])))
-            CircleLayer(id = "run-start", source = start, color = const(Walking), radius = const(7.dp), strokeColor = const(Cream), strokeWidth = const(3.dp))
+            CircleLayer(id = "run-start", source = start, color = const(Walking), radius = const(10.dp), strokeColor = const(Road), strokeWidth = const(5.dp))
         }
     }
 
@@ -203,38 +218,72 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
         }
 
         MaplibreMap(Modifier.matchParentSize(), state = map, uiOptions = MapUiOptions.Standard, overlay = {})
-        if (paused) Box(Modifier.matchParentSize().background(Color(0x38432814)))
+        if (paused) Box(Modifier.matchParentSize().background(Color(0x66140A04)))
 
+        val raced = ghost.takeIf { racing }
+        if (raced != null) state.live?.let { GhostMarker(map, raced, it.movingSec) }
         Puck(map, at, heading, street, runner, gait, following)
 
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 10.dp)) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 4.dp)) {
             if (paused) {
-                PausedPill("Paused", Modifier.align(Alignment.CenterHorizontally))
+                PausedPill("Paused", Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
             } else {
-                Banner(state, unit)
-                Column(Modifier.align(Alignment.End).padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Banner(state, unit, past, raced)
+                Column(Modifier.align(Alignment.End).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SideButton(if (muted) QalaIcons.VolumeX else QalaIcons.Volume2, if (muted) "Unmute cues" else "Mute cues") {
                         container.runRecording.muted.value = !muted
                     }
                     SideButton(QalaIcons.LocateFixed, "Re-center") { following = true }
+                    if (ghost != null) SideButton(RunIcons.Run, "Race last week's run", on = racing) { racing = !racing }
                 }
             }
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { cardHeight = with(density) { it.height.toDp() } }.navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+        val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { cardHeight = with(density) { it.height.toDp() } }
+                .padding(start = 10.dp, end = 10.dp, bottom = maxOf(20.dp, navigation + 4.dp)),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             val percent = MapSetup.downloading
             val missing = last != null && !styled && percent == null
             val note = when {
                 at == null -> "Waiting for GPS"
                 styled -> null
                 percent != null -> "Downloading the map… $percent%"
-                else -> "No map for here. Get it in Settings, Running."
+                else -> "No map for this location. Download it in settings"
             }
             val push = LocalPush.current
             val toSettings = if (missing) Modifier.clickable(role = Role.Button, onClickLabel = "Open Running settings") { push(Route.SettingsPage(SettingsSection.Running.name)) } else Modifier
-            note?.let { QalaText(it, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp).then(toSettings).card(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 4.dp), body(12, FontWeight.Bold), Ink) }
-            if (stopped) PausedPill("Auto-paused until you move", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp))
+            if (stopped) PausedPill("Auto-paused until you move")
+            note?.let { QalaText(it, toSettings.card(RectangleShape).padding(horizontal = 14.dp, vertical = 8.dp), KitType.title(12, 1.35f), Kit.Cream, textAlign = TextAlign.Center) }
             BottomCard(state, unit)
+        }
+    }
+}
+
+/** `.m-ghost`: where the last run was at this moment of the clock, pointing the way it went. */
+@Composable
+private fun GhostMarker(map: MapState, ghost: Ghost, sec: Double) {
+    val viewport = map.viewport ?: return
+    fun screen(at: Double) = viewport.screenLocationFromPosition(positionOf(ghost.placeAt(at)))
+    val p = screen(sec) ?: return
+    val from = screen(sec - 4)
+    val to = screen(sec + 4)
+    val turn = if (from != null && to != null) Math.toDegrees(atan2((to.x - from.x).value.toDouble(), (from.y - to.y).value.toDouble())).toFloat() else 0f
+    Canvas(Modifier.offset(p.x - 17.dp, p.y - 17.dp).size(34.dp).semantics { contentDescription = "Last run" }) {
+        val r = 15.dp.toPx()
+        drawCircle(Road.copy(alpha = 0.9f), r)
+        drawCircle(Kit.Card, r, style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))))
+        rotate(turn) {
+            val arrow = Path().apply {
+                moveTo(center.x - 6.dp.toPx(), center.y + 6.dp.toPx())
+                lineTo(center.x, center.y - 8.dp.toPx())
+                lineTo(center.x + 6.dp.toPx(), center.y + 6.dp.toPx())
+                close()
+            }
+            drawPath(arrow, Kit.Card)
         }
     }
 }
@@ -249,41 +298,44 @@ private fun Puck(map: MapState, at: Position?, heading: Double?, street: String?
     val p = at?.let { viewport.screenLocationFromPosition(it) } ?: return
     val turn = ((heading ?: 0.0) - viewport.cameraPosition.bearing).toFloat()
     Box(
-        Modifier.offset(p.x - 37.dp, p.y - 37.dp).size(74.dp).background(Deep.copy(alpha = 0.2f), CircleShape).semantics { contentDescription = "You" },
+        Modifier.offset(p.x - 37.dp, p.y - 37.dp).size(74.dp).background(Kit.Red.copy(alpha = 0.3f), CircleShape).semantics { contentDescription = "You" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(56.dp).shadow(4.dp, CircleShape).background(Cream, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(58.dp).shadow(6.dp, CircleShape).background(Cream, CircleShape), contentAlignment = Alignment.Center) {
             // The map turns to face the way you go, so the runner only looks left on a dragged map that has you heading left.
-            runner?.let { RunnerFigure(it, gait, Modifier.size(width = 40.dp, height = 46.dp), mirrored = !following && sin(Math.toRadians(turn.toDouble())) < -0.25) }
+            runner?.let { RunnerFigure(it, gait, Modifier.size(width = 40.7.dp, height = 54.dp), mirrored = !following && sin(Math.toRadians(turn.toDouble())) < -0.25) }
         }
         if (heading != null) {
             Canvas(Modifier.matchParentSize().rotate(turn)) {
                 val tick = Path().apply {
-                    moveTo(center.x, center.y - 36.dp.toPx())
-                    lineTo(center.x + 6.dp.toPx(), center.y - 27.dp.toPx())
-                    lineTo(center.x - 6.dp.toPx(), center.y - 27.dp.toPx())
+                    moveTo(center.x, center.y - 37.dp.toPx())
+                    lineTo(center.x + 6.dp.toPx(), center.y - 28.dp.toPx())
+                    lineTo(center.x - 6.dp.toPx(), center.y - 28.dp.toPx())
                     close()
                 }
-                drawPath(tick, Deep)
+                drawPath(tick, Kit.Card)
             }
         }
     }
     street?.let {
-        Box(Modifier.offset(p.x - 100.dp, p.y + 42.dp).size(width = 200.dp, height = 28.dp), contentAlignment = Alignment.TopCenter) {
-            QalaText(it, Modifier.card(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 4.dp), body(12, FontWeight.Bold), Ink, maxLines = 1)
+        Box(Modifier.offset(p.x - 100.dp, p.y + 41.dp).size(width = 200.dp, height = 30.dp), contentAlignment = Alignment.TopCenter) {
+            QalaText(it, Modifier.card(RectangleShape).padding(horizontal = 12.dp, vertical = 5.dp), KitType.ui(12f, FontWeight.Bold), Kit.Cream, maxLines = 1)
         }
     }
 }
 
+/** `.q-side button`: a square on the map, filled cream when it is [on]. */
 @Composable
-private fun SideButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SideButton(icon: ImageVector, label: String, on: Boolean? = null, onClick: () -> Unit) {
+    val press = if (on == null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.toggleable(on, role = Role.Switch) { onClick() }
     Box(
-        Modifier.size(48.dp).card(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(46.dp).shadow(8.dp, RectangleShape).background(if (on == true) Kit.Cream else Kit.Card).border(2.dp, Kit.Cream)
+            .then(press).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { QalaIcon(icon, null, size = 22.dp, tint = Ink) }
+    ) { QalaIcon(icon, null, size = 20.dp, tint = if (on == true) Kit.Card else Kit.Cream) }
 }
 
-/** The light map wants dark system bar icons; the rest of the app is dark and wants light ones back. */
+/** The light map wants dark system bar icons; what was there comes back when it goes. */
 @Composable
 private fun DarkBarIcons() {
     val view = LocalView.current
@@ -295,8 +347,13 @@ private fun DarkBarIcons() {
             isAppearanceLightStatusBars = on
             isAppearanceLightNavigationBars = on
         }
+        val status = bars?.isAppearanceLightStatusBars ?: true
+        val navigation = bars?.isAppearanceLightNavigationBars ?: true
         dark(true)
-        onDispose { dark(false) }
+        onDispose {
+            bars?.isAppearanceLightStatusBars = status
+            bars?.isAppearanceLightNavigationBars = navigation
+        }
     }
 }
 

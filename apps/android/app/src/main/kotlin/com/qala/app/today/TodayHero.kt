@@ -1,7 +1,9 @@
 package com.qala.app.today
 
+import com.qala.app.run.inUnits
 import com.qala.app.workout.PlateMath
 import com.qala.data.engine.EngineSnapshot
+import com.qala.data.model.BarLoad
 import com.qala.data.today.DayStage
 import com.qala.data.today.StageId
 import com.qala.data.today.StageState
@@ -13,7 +15,7 @@ import com.qala.data.today.TodayPlan
  * The big number of a hero: "112.5 lb × 3+" for the lift's top set, "4.0 mi" for a run. [value] is set in
  * the hero numeral face, [unit] and [times] in the record face.
  */
-class HeroFigure(val value: String, val unit: String?, val times: String? = null, val plateWeight: Double? = null) {
+class HeroFigure(val value: String, val unit: String?, val times: String? = null, val plateLoad: BarLoad? = null) {
     /** What follows the number: "lb × 3+". Empty when there is nothing to say. */
     val unitText: String get() = listOfNotNull(unit, times?.let { "× $it" }).joinToString(" ")
     val text: String get() = listOf(value, unitText).filter { it.isNotEmpty() }.joinToString(" ")
@@ -40,6 +42,8 @@ data class Hero(
     val link: Cta? = null,
     /** True when this is the stage the day is on, so the kicker reads in the accent colour. */
     val now: Boolean = false,
+    /** Everything on today is logged: the title reads in the done teal. */
+    val dayDone: Boolean = false,
 ) {
     /** The line under the title: "Bench Press day · 3 exercises · 11 sets". Empty when there is nothing to say. */
     val meta: String get() = listOfNotNull(subtitle, detail).joinToString(" · ")
@@ -63,7 +67,8 @@ fun heroFor(
     val isNow = viewing == nowIndex
     val kicker = kicker(stage, plan.label(stage.id), isNow)
     val done = doneLine(stage, use24h)
-    val hero = when (stage.id) {
+    val whole = if (isNow && !resume) dayDoneHero(plan, stage.id, use24h) else null
+    val hero = whole ?: when (stage.id) {
         StageId.CHECK_IN -> noProgramPointer(plan, when (stage.state) {
             StageState.DONE -> {
                 val base = Hero(
@@ -136,6 +141,27 @@ fun heroFor(
     return resumed.copy(
         now = isNow && stage.state != StageState.DONE && stage.state != StageState.SKIPPED,
         skip = if (isNow && open && stage.id != StageId.SECOND_LIFT && (plan.liftDay || plan.hasRun) && snapshot.status == null) Cta("Skip today", Destination.Skip) else null,
+    )
+}
+
+/**
+ * The end of the day: nothing is left to do and at least one session was logged, so the hero stops talking about the last
+ * stage and says the day is done. Null on any other day, a rest day and a day skipped outright among them.
+ */
+private fun dayDoneHero(plan: TodayPlan, at: StageId, use24h: Boolean): Hero? {
+    if (plan.stages.any { it.state != StageState.DONE && it.state != StageState.SKIPPED }) return null
+    val sessions = plan.stages.filter { it.id == StageId.LIFT || it.id == StageId.SECOND_LIFT || it.id == StageId.RUN }
+    if (sessions.none { it.state == StageState.DONE }) return null
+    return Hero(
+        at, "", "Day done",
+        // One line to a session: what it was, and when it was finished or that it was skipped.
+        subtitle = sessions.joinToString("\n") { session ->
+            val said = if (session.state == StageState.SKIPPED) "skipped" else {
+                session.doneAtMs?.let { "finished at ${formatClock(it, session.doneOffsetMin ?: 0, use24h)}" } ?: "finished"
+            }
+            "${plan.label(session.id)} – $said"
+        },
+        dayDone = true,
     )
 }
 
@@ -225,8 +251,8 @@ private fun liftHero(snapshot: EngineSnapshot, plan: TodayPlan, id: StageId, kic
         figure = if (top.weight == null) {
             HeroFigure(trimNumber(top.reps), "reps")
         } else {
-            // The plates of the top set are drawn next to it when it is a barbell lift in pounds (and Settings shows plates).
-            HeroFigure(trimNumber(top.weight!!), unitName(top.unit), trimNumber(top.reps) + if (top.amrap) "+" else "", plateWeight = top.weight.takeIf { PlateMath.applies(top.unit, hero.equipment == "barbell") })
+            // The plates of the top set are drawn next to it when it is on a bar in pounds (and Settings shows plates).
+            HeroFigure(trimNumber(top.weight!!), unitName(top.unit), trimNumber(top.reps) + if (top.amrap) "+" else "", plateLoad = PlateMath.barOf(top.unit, hero.equipment)?.let { BarLoad(it, top.weight!!) })
         },
         lines = listOfNotNull(
             snapshot.injured.firstOrNull()?.let { injuredLine(it) },
@@ -246,7 +272,7 @@ private fun runHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, l
     fun cta(label: String) = Cta(if (first) "Run first instead" else label, Destination.Run, CtaIcon.SportShoe)
     return when {
         next != null && next.date == plan.date -> {
-            val r = next.plan
+            val r = next.plan.inUnits(unit)
             val subtitle = r.planWeek?.let { w ->
                 val tot = r.totalWeeks?.let { " of $it" }.orEmpty()
                 listOfNotNull(snapshot.activeRunPlanName, "Week $w$tot").joinToString(" · ")

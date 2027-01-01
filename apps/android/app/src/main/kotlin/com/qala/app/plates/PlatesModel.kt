@@ -3,6 +3,7 @@ package com.qala.app.plates
 import com.qala.data.core.PlateEntry
 import com.qala.data.core.PlateLoad
 import com.qala.data.core.PlatePairs
+import com.qala.data.model.BarKind
 import com.qala.data.model.PlateSettings
 import kotlin.math.abs
 import kotlin.math.max
@@ -15,29 +16,26 @@ import kotlin.math.round
  * presents its result.
  */
 
-/** The EZ bar's weight until Settings says otherwise (the web default, `settings.ezBar`). */
-const val EzBarWeight = PlateSettings.DefaultEzBar
-
 /** The target the calculator opens on, as the web's does. */
 const val DefaultTarget = 245.0
 const val TargetStep = 5.0
 
-/** A bar the screen can plan on. [ez] draws the curl bar behind the collar. */
-data class BarOption(val label: String, val weight: Double, val ez: Boolean)
+/** A bar the screen can plan on; [kind] is the one drawn behind the plates. */
+data class BarOption(val label: String, val weight: Double, val kind: BarKind)
 
 /**
- * The cells of the bar picker: the two full-size bars, then the curl bar at the weight Settings has for it ("EZ 25"). A
+ * The cells of the bar picker: the two straight bars, then the curl bar and the trap bar at the weights Settings has for them ("EZ 25"). A
  * default bar the picker does not offer (one this app never writes) gets a cell of its own, so the picker never lies
  * about the bar a lift is planned with.
  */
 fun barOptions(plates: PlateSettings): List<BarOption> {
-    val straight = (PlateSettings.DefaultBarChoices + plates.defaultBar).distinct().map { BarOption(fmtWeight(it), it, ez = false) }
-    return straight + BarOption("EZ ${fmtWeight(plates.ezBar)}", plates.ezBar, ez = true)
+    val straight = (PlateSettings.DefaultBarChoices + plates.defaultBar).distinct().map { BarOption(fmtWeight(it), it, BarKind.Straight) }
+    return straight + BarOption("EZ ${fmtWeight(plates.ezBar)}", plates.ezBar, BarKind.Ez) + BarOption("Trap ${fmtWeight(plates.trapBar)}", plates.trapBar, BarKind.Trap)
 }
 
-/** The cell the calculator shows: the curl bar when the screen has switched to it, else the default bar from Settings. */
-fun selectedBarIndex(options: List<BarOption>, plates: PlateSettings, ez: Boolean): Int =
-    if (ez) options.lastIndex else options.indexOfFirst { !it.ez && it.weight == plates.defaultBar }.coerceAtLeast(0)
+/** The cell the calculator shows for the [kind] the screen is on; the straight one is the default bar from Settings. */
+fun selectedBarIndex(options: List<BarOption>, plates: PlateSettings, kind: BarKind): Int =
+    options.indexOfFirst { it.kind == kind && it.weight == plates.weightOf(kind) }.coerceAtLeast(0)
 
 /** Stepping never goes under the bar, as on the web. */
 fun stepTarget(current: Double, steps: Int, barWeight: Double): Double =
@@ -53,21 +51,26 @@ fun fmtWeight(n: Double): String {
 data class CalcSummary(val main: String, val hint: String?)
 
 fun calcSummary(bar: BarOption, load: PlateLoad?, target: Double): CalcSummary {
-    val barName = if (bar.ez) "${fmtWeight(bar.weight)} EZ bar" else "${fmtWeight(bar.weight)} bar"
+    val barName = when (bar.kind) {
+        BarKind.Straight -> "${fmtWeight(bar.weight)} bar"
+        BarKind.Ez -> "${fmtWeight(bar.weight)} EZ bar"
+        BarKind.Trap -> "${fmtWeight(bar.weight)} trap bar"
+    }
     val main = "$barName + 2 × ${fmtWeight(load?.perSideTotal ?: 0.0)} = ${load?.let { fmtWeight(it.total) } ?: "—"}"
     val hint = if (load != null && load.total != target) "nearest you can load to ${fmtWeight(target)}" else null
     return CalcSummary(main, hint)
 }
 
 /** The caption that names every plate, for TalkBack and for covered faces. */
-fun calcCaption(bar: BarOption, perSide: List<Double>, perSideTotal: Double): String =
-    if (perSide.isEmpty()) {
-        if (bar.ez) "EZ bar, no plates." else "${fmtWeight(bar.weight)} lb bar, no plates."
-    } else {
-        val side = perSide.joinToString(" · ") { fmtWeight(it) }
-        val on = if (bar.ez) "the EZ bar" else "a ${fmtWeight(bar.weight)} lb bar"
-        "$side on each side, ${fmtWeight(perSideTotal)} lb a side, on $on"
+fun calcCaption(bar: BarOption, perSide: List<Double>, perSideTotal: Double): String {
+    val (alone, on) = when (bar.kind) {
+        BarKind.Straight -> "${fmtWeight(bar.weight)} lb bar" to "a ${fmtWeight(bar.weight)} lb bar"
+        BarKind.Ez -> "EZ bar" to "the EZ bar"
+        BarKind.Trap -> "Trap bar" to "the trap bar"
     }
+    if (perSide.isEmpty()) return "$alone, no plates."
+    return "${perSide.joinToString(" · ") { fmtWeight(it) }} on each side, ${fmtWeight(perSideTotal)} lb a side, on $on"
+}
 
 /** "plenty", "1 pair", "0 pairs": the inventory row's right-hand words. */
 fun pairsText(pairs: PlatePairs): String = when (pairs) {

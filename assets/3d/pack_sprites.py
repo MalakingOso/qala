@@ -2,37 +2,37 @@
 
     python3 assets/3d/pack_sprites.py /tmp/qala-sprites apps/web/public/plates apps/web/src/shared/plateSprites.json
 
-Add `--merge` to add only the `ez_` sprites of an `--only ez` render to the existing JSON and
-folder, leaving every other entry as it is. `--merge=plate_5_,face_5_` takes any sprites whose names start
-with one of the comma-separated prefixes instead (a partial `--only` render of the same camera).
+Add `--merge=plate_5_,face_5_` to add only the sprites whose names start with one of the comma-separated
+prefixes to the existing JSON and folder, leaving every other entry as it is (a partial `--only` render of the
+same camera). The bars come from build_bars.py this way, with `--merge=bar_,sleeve,ez_,trap_`; run it after a
+full pack, which starts the JSON over with only the plates.
 
-Plates and faces are cropped to their visible pixels and saved as WebP. The
-bar is cut into pieces the app can lengthen or shorten, since a polished tube
-lit evenly looks the same all along its length:
+Plates, faces and what stands behind a bar's collar (`bar_back`, `ez_back`, `trap_back`) are cropped to their
+visible pixels and saved as WebP. The sleeve is cut into pieces the app can lengthen or shorten, since a polished
+tube lit evenly looks the same all along its length:
 
-    bar_collar.webp    collar, and the last stretch of smooth shaft
-    knurl_tile.webp    a two-inch window of knurled shaft, repeated going back
-    sleeve_tile.webp   a two-inch window of sleeve, repeated going out
-    sleeve_end.webp    the last seven inches of sleeve with its end cap, in one piece
+    sleeve_tile.webp      a two-inch window of sleeve, repeated going out
+    sleeve_end.webp       the last seven inches of sleeve with its end cap, in one piece
+    trap_tile, trap_end   the same of the trap bar's sleeve
+
+A `_silver` twin is the finish for a dark ground.
 
 Every sprite records `ox, oy`: where the bar's axis point it is anchored on
 sits inside the cropped image. A sprite is placed by putting that point at
 `origin + u * axis` on screen, `u` being inches along the bar from the collar
 face toward the viewer and `axis` the screen vector, in sprite pixels, of one
-inch. Sleeve and knurl pieces are placed at any `u` and repeated every
-`tile_in` inches.
+inch. Sleeve pieces are placed at any `u` and repeated every `tile_in` inches.
 """
 
 import json
-import math
 import os
 import sys
 
 from PIL import Image
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
-# --merge[=PREFIXES]: add just the sprites with those name prefixes (default ez_) to the existing JSON instead of rebuilding it
-MERGE = next((a.partition("=")[2] or "ez_" for a in sys.argv if a == "--merge" or a.startswith("--merge=")), None)
+# --merge=PREFIXES: add just the sprites with those name prefixes to the existing JSON instead of rebuilding it
+MERGE = next((a.partition("=")[2] for a in sys.argv if a.startswith("--merge=")), None)
 src, dst, meta_out = args
 os.makedirs(dst, exist_ok=True)
 raw = json.load(open(os.path.join(src, "meta_raw.json")))
@@ -47,7 +47,7 @@ if MERGE:
     S = {k: v for k, v in S.items() if k.startswith(prefixes)}
     assert S, f"no sprites in the render start with {prefixes}"
     for k, v in S.items():   # the drawing places these with the plates' axis, so they must be the same camera (face_ has its own)
-        if k.startswith(("plate_", "ez_back")):
+        if not k.startswith("face_"):
             assert all(abs(a - b) < 0.01 for a, b in zip(v["axis"], (AX, AY))), f"{k} axis differs from the plates'"
 else:
     ref = next(v for k, v in S.items() if k.startswith("plate_"))
@@ -89,7 +89,7 @@ def window(raw_name, name, u0, u1, **extra):
 
 
 for name, s in sorted(S.items()):
-    if name in {"sleeve", "bar_back", "knurl_tile"}:
+    if name.startswith(("sleeve", "trap_sleeve")):
         continue
     im, _ = open_raw(name)
     box = alpha_box(im)
@@ -101,18 +101,11 @@ for name, s in sorted(S.items()):
     if name.startswith("face_"):
         out["face_px_per_in"] = s["size"] / 19.0
 
-if "bar_back" in S:
-    im, s = open_raw("bar_back")
-    # collar and the smooth shaft behind it: from u = -7 to the collar face
-    x0 = math.floor(s["ox"] - 7.0 * AX)
-    x1 = math.ceil(s["ox"] + 0.4 * AX)
-    c = im.crop((x0, 0, x1, im.height))
-    b = alpha_box(c)
-    c = c.crop((0, b[1], c.width, b[3]))
-    save("bar_collar", c, s["ox"] - x0, s["oy"] - b[1])
-if "knurl_tile" in S:
-    window("knurl_tile", "knurl_tile", -12.0, -12.0 + TILE_IN + 0.02)
-if "sleeve" in S:
+for fin in ("", "_silver"):
+    if "trap_sleeve" + fin in S:
+        window("trap_sleeve" + fin, "trap_tile" + fin, 6.0, 6.0 + TILE_IN + 0.02)
+        window("trap_sleeve" + fin, "trap_end" + fin, SLEEVE_LEN - END_IN, None)
+if "sleeve" in S:   # chrome in either finish, and the EZ bar's too
     window("sleeve", "sleeve_tile", 6.0, 6.0 + TILE_IN + 0.02)
     window("sleeve", "sleeve_end", SLEEVE_LEN - END_IN, None)  # to the image edge: the cap rim reaches past the axis point
 

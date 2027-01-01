@@ -81,7 +81,7 @@ Plans: `docs/android-native.md` 10, `docs/rust-core.md` 4 and 5, `docs/plan-acco
 | Mindfulness recommendation (R8) | planned | PLAN 16e. | none (D26 decided: links only) |
 | Body composition records (P7) | planned | PLAN 16f. | none (D30 decided: no photos) |
 | Route library (R5), HR-zone coaching (R6) | planned, not built | PLAN 16a. | V01 |
-| More bar renders, per-exercise bar (L13) | EZ bar done, straight and trap owed | PLAN 16b. | none (D24 decided, build owed) |
+| More bar renders, per-exercise bar (L13) | done 2026-12-31: barbell, EZ and trap bar, each lift on the bar of its equipment; overriding the bar for one exercise is not built | PLAN 16b. | none |
 | Plan screen polish (+Workout / +Run buttons & "This week") | planned | Update the +Workout/+Run view and "This week" on Plan. | owner |
 | Settings screen organization | planned | Rethink grouping and layout. | owner |
 

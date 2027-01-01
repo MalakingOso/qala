@@ -56,6 +56,8 @@ data class ExerciseOverview(
     val warmups: List<PlannedSet>,
     /** `barbell`, `dumbbell`, `cable`... as the LS++ entry names it; null when it does not say. */
     val equipment: String? = null,
+    /** Under double progression, what the weight goes up by once every set tops its range, in [sets]' unit; null otherwise. */
+    val step: Double? = null,
 )
 
 /** The day with the sets of its barbell lifts at what the saved plates can load (D33). Rust: off the main thread. */
@@ -172,12 +174,15 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
         val main = mainIndex(used, mainLifts)
         val exercises = used.mapIndexed { i, ex ->
             val entry = if (withSets) entryFor(p, day, ex, lifted) else JsonObject(emptyMap())
+            val progress = (views[i]["progress"] as? JsonObject)?.takeIf { it["type"]?.jsonPrimitive?.contentOrNull == "dp" }
+            val step = ((progress?.get("state") as? JsonObject)?.get("increment") as? JsonObject)?.get("value")?.jsonPrimitive?.doubleOrNull
             ExerciseOverview(
                 exerciseId = ex.exerciseId,
                 name = exerciseTitle(ex.label, views[i].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content, ex.exerciseId, ex.equipment),
                 sets = plannedSets(entry, unit),
                 warmups = plannedSets(JsonObject(mapOf("sets" to (entry["warmupSets"] ?: JsonArray(emptyList())))), unit),
                 equipment = views[i].getValue("exerciseType").jsonObject["equipment"]?.jsonPrimitive?.contentOrNull,
+                step = step,
             )
         }
         return DayOverview(

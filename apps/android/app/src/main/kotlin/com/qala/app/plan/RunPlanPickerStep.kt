@@ -1,5 +1,6 @@
 package com.qala.app.plan
 
+import com.qala.design.KitLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,7 +50,6 @@ import com.qala.design.DayStrip
 import com.qala.design.Group
 import com.qala.design.GroupLabel
 import com.qala.design.GroupRow
-import com.qala.design.LinkButton
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
@@ -105,17 +105,17 @@ fun RunPlanCatalogStep(
         "Runs sit beside your lifting plan and feed the same fatigue engine.",
         Modifier.padding(bottom = 12.dp),
         QalaType.hint,
-        c.fgMuted,
+        Qala.colors.fgMuted,
     )
     if (active != null) {
         SheetCard(Modifier.padding(bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    GroupLabel("Active run plan", color = c.accent)
-                    QalaText(active.name, Modifier.padding(top = 2.dp), QalaType.cardTitle, c.fg)
-                    QalaText("${active.weeks.size} weeks · ${active.runsPerWeek} runs/wk", style = QalaType.hint, color = c.fgMuted)
+                    GroupLabel("Active run plan", color = Qala.colors.accent)
+                    QalaText(active.name, Modifier.padding(top = 2.dp), QalaType.cardTitle, Qala.colors.fg)
+                    QalaText("${active.weeks.size} weeks · ${active.runsPerWeek} runs/wk", style = QalaType.hint, color = Qala.colors.fgMuted)
                 }
-                LinkButton("Clear", onClick = onClear)
+                KitLink("Clear", onClick = onClear)
             }
         }
     }
@@ -173,7 +173,7 @@ fun RunPlanConfigStep(
     }
 
     var useRecentRace by rememberSaveable(track.name) { mutableStateOf(false) }
-    var recentRaceKm by rememberSaveable(track.name) { mutableStateOf("5") }
+    var recentRace by rememberSaveable(track.name) { mutableStateOf(if (unit == WeightUnit.Kg) "5" else "3.1") }
     var recentRaceMin by rememberSaveable(track.name) { mutableStateOf("28") }
     var easyPaceMin by rememberSaveable(track.name) { mutableStateOf(if (unit == WeightUnit.Kg) "6.5" else "10.5") }
 
@@ -192,9 +192,9 @@ fun RunPlanConfigStep(
 
     val input = remember(
         track, today, runsPerWeek, runDays, settings.trainingWeekdays, hybridPriority,
-        ability, raceDate, useRecentRace, recentRaceKm, recentRaceMin, easyPaceMin, longestText, weeklyText, unitM,
+        ability, raceDate, useRecentRace, recentRace, recentRaceMin, easyPaceMin, longestText, weeklyText, unitM,
     ) {
-        val recentDistM = recentRaceKm.toDoubleOrNull()?.takeIf { it > 0 }?.times(1000.0)
+        val recentDistM = recentRace.toDoubleOrNull()?.takeIf { it > 0 }?.times(unitM)
         val recentSec = recentRaceMin.toDoubleOrNull()?.takeIf { it > 0 }?.times(60.0)
         val easyMps = easyPaceMin.toDoubleOrNull()?.takeIf { it > 0 }?.let { unitM / (it * 60.0) }
         val longM = longestText.toDoubleOrNull()?.takeIf { it >= 0 }?.times(unitM)
@@ -244,8 +244,8 @@ fun RunPlanConfigStep(
         Group("Race target") {
             GroupRow(vertical = 8.dp) {
                 Column(Modifier.weight(1f)) {
-                    QalaText("Plan length", style = QalaType.bodyStrong, color = c.fg)
-                    QalaText("Race day: ${shortDate(raceDate)}", style = QalaType.hint, color = c.fgMuted)
+                    QalaText("Plan length", style = QalaType.bodyStrong, color = Qala.colors.fg)
+                    QalaText("Race day: ${shortDate(raceDate)}", style = QalaType.hint, color = Qala.colors.fgMuted)
                 }
                 RowStepper(
                     value = "$weeksOut wk",
@@ -287,7 +287,7 @@ fun RunPlanConfigStep(
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField("Race distance (km)", recentRaceKm, { recentRaceKm = it }, "5", "Race km")
+                        NumberField("Race distance ($unitWord)", recentRace, { recentRace = it }, if (unit == WeightUnit.Kg) "5" else "3.1", "Race distance")
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumberField("Finish time (min)", recentRaceMin, { recentRaceMin = it }, "28", "Race minutes")
@@ -327,7 +327,7 @@ fun RunPlanConfigStep(
                     if (runDays.size != runsPerWeek) " Pick $runsPerWeek days (or defaults will be spaced automatically)." else "",
                 Modifier.padding(top = 10.dp),
                 BodyStyle,
-                c.fgSecondary,
+                Qala.colors.fgSecondary,
             )
         }
     }
@@ -368,26 +368,26 @@ private fun PlanPreview(result: GenerateRunPlanResult?, unit: WeightUnit) {
         is GenerateRunPlanResult.Refused -> {
             SheetCard(Modifier.padding(top = 12.dp)) {
                 GroupLabel("Not ready for this block yet", color = c.danger)
-                QalaText(p.reason, Modifier.padding(top = 6.dp), BodyStyle, c.fg)
-                QalaText(p.recommendation, Modifier.padding(top = 6.dp), QalaType.hint, c.fgMuted)
+                QalaText(p.reason, Modifier.padding(top = 6.dp), BodyStyle, Qala.colors.fg)
+                QalaText(p.recommendation, Modifier.padding(top = 6.dp), QalaType.hint, Qala.colors.fgMuted)
             }
         }
         is GenerateRunPlanResult.Generated -> {
             val plan = p.plan
             val peakLong = plan.weeks.flatMap { it.days }.maxOfOrNull { it.distanceM } ?: 0.0
             SheetCard(Modifier.padding(top = 12.dp)) {
-                GroupLabel("Plan preview", color = c.accent)
+                GroupLabel("Plan preview", color = Qala.colors.accent)
                 val headline = if (plan.track == RunPlanTrack.BeginnerWalkRun) {
                     "${plan.weeks.size} weeks · ${plan.runsPerWeek} runs/wk · builds to 30 min continuous"
                 } else {
                     "${plan.weeks.size} weeks · peak long run ${distanceIn(unit, peakLong)} ${distanceUnit(unit)} · race ${plan.raceDate?.let(::shortDate) ?: ""}"
                 }
-                QalaText(headline, Modifier.padding(top = 4.dp), QalaType.bodyStrong, c.fg)
+                QalaText(headline, Modifier.padding(top = 4.dp), QalaType.bodyStrong, Qala.colors.fg)
                 plan.assumptions.forEach { a ->
-                    QalaText(a, Modifier.padding(top = 6.dp), QalaType.hint, c.fgMuted)
+                    QalaText(a, Modifier.padding(top = 6.dp), QalaType.hint, Qala.colors.fgMuted)
                 }
                 plan.hybridNotes.forEach { h ->
-                    QalaText(h, Modifier.padding(top = 6.dp), QalaType.hint, c.fgSecondary)
+                    QalaText(h, Modifier.padding(top = 6.dp), QalaType.hint, Qala.colors.fgSecondary)
                 }
             }
         }

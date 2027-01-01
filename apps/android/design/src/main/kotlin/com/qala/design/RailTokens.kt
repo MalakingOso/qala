@@ -32,13 +32,13 @@ internal class RailColors(
 ) {
     companion object {
         val Light = RailColors(
-            scrim = Color(15, 21, 42, 56),                          // fg at .22
+            scrim = Color(8, 5, 3, 168),                             // the mock's .66
             glass = Color(255, 255, 255, 179),
             onInk = Color.White,
         )
 
         val Dark = RailColors(
-            scrim = Color(3, 6, 16, 153),                           // ink is light in dark, so the scrim is near-black
+            scrim = Color(8, 5, 3, 168),
             glass = Color(31, 42, 77, 179),
             onInk = Color(0xFF0B1020),
         )

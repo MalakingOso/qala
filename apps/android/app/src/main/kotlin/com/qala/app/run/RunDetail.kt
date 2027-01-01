@@ -1,9 +1,8 @@
 package com.qala.app.run
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -11,19 +10,15 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
-import com.qala.app.history.durationText
-import com.qala.app.today.distanceIn
 import com.qala.app.today.distanceUnit
 import com.qala.data.core.ProcessedRun
+import com.qala.data.core.RunOpts
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.model.WeightUnit
+import com.qala.design.KitBox
+import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaText
-import com.qala.design.QalaType
-import com.qala.design.ScreenHead
-import com.qala.design.WashCard
-import com.qala.design.WashPage
-import com.qala.design.WashScrim
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -42,49 +37,39 @@ fun RunDetailScreen(id: String, scroll: ScrollState, onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val snapshot by container.engine.snapshot.collectAsState()
     val unit = snapshot.unit
-    val detail by produceState<Detail>(Detail.Loading, id) {
+    val detail by produceState<Detail>(Detail.Loading, id, unit) {
         value = withContext(Dispatchers.Default) {
             val session = container.database.runSessionDao().row(id) ?: return@withContext Detail.Missing
-            Detail.Ready(session, replayProcessedRun(container.database.runFixDao(), id, startedAtMs = session.startedAtMs))
+            Detail.Ready(session, replayProcessedRun(container.database.runFixDao(), id, RunOpts(splitM = unitM(unit)), session.startedAtMs))
         }
     }
-    WashPage(
-        scroll = scroll,
-        scrim = WashScrim.Board3,
-        head = { ScreenHead("Run", onBack = onBack) },
-    ) {
+    val ready = detail as? Detail.Ready
+    RunPage(title = "Run", small = ready?.let { runDay(it.session) }, onBack = onBack, scroll = scroll) {
         when (val d = detail) {
-            Detail.Loading -> WashCard {
-                QalaText("Getting the run ready.", style = QalaType.hint, color = Qala.colors.fgMuted)
-            }
-            Detail.Missing -> WashCard {
-                QalaText("That run is gone.", style = QalaType.hint, color = Qala.colors.fgMuted)
-            }
+            Detail.Loading -> Note("Getting the run ready.")
+            Detail.Missing -> Note("That run is gone.")
             is Detail.Ready -> DetailBody(d.session, d.run, unit)
         }
     }
 }
 
 @Composable
+private fun Note(text: String) = KitBox { QalaText(text, style = KitType.ui(14f), color = Qala.colors.fg) }
+
+@Composable
 private fun DetailBody(session: RunSessionEntity, run: ProcessedRun?, unit: WeightUnit) {
     val seconds = session.movingSec ?: session.elapsedSec
-    Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        WashFigureGrid(
-            listOfNotNull(
-                durationText(seconds) to "time",
-                "${distanceIn(unit, session.distanceM)} ${distanceUnit(unit)}" to "distance",
-                paceText(session.distanceM.takeIf { it > 0 && seconds > 0 }?.let { seconds / it }, unit) to "avg pace",
-                session.srpe?.let { "${it.toInt()}" to "effort" },
-            ),
-        )
-        if (run != null && run.points.size >= 2) {
-            RunMap(run.points, run.splits, unit, Modifier.fillMaxWidth())
-        }
-        if (run != null && run.splits.isNotEmpty()) {
-            RunSplits(run, unit)
-        }
-        session.notes?.let {
-            WashCard { QalaText(it, style = QalaType.body, color = Qala.colors.fg) }
-        }
+    FigGrid(
+        listOfNotNull(
+            elapsedText(seconds) to "time",
+            "${distanceText(session.distanceM, unit)} ${distanceUnit(unit)}" to "distance",
+            paceText(session.distanceM.takeIf { it > 0 && seconds > 0 }?.let { seconds / it }, unit) to "avg pace",
+            session.srpe?.let { "${it.toInt()}" to "effort" },
+        ),
+    )
+    if (run != null && run.points.size >= 2) {
+        RunMap(run.points, run.splits, unit, Modifier.fillMaxWidth().padding(bottom = 12.dp))
     }
+    if (run != null) SplitsCard(run.splits, unit)
+    session.notes?.let { Note(it) }
 }

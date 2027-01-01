@@ -1,5 +1,9 @@
 package com.qala.app.charts
 
+import com.qala.app.run.heightText
+import com.qala.design.KitSwitch
+import com.qala.design.kitCard
+import com.qala.design.OnCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,17 +30,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -48,7 +51,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -56,29 +58,24 @@ import com.qala.app.run.paceText
 import com.qala.data.core.RunPoint
 import com.qala.data.model.WeightUnit
 import com.qala.design.GlassCard
+import com.qala.design.Kit
+import com.qala.design.KitType
+import com.qala.design.Qala
 import com.qala.design.QalaShadow
 import com.qala.design.QalaText
 import com.qala.design.QalaType
 import com.qala.design.Wash
-import com.qala.design.beamerSurface
 import com.qala.design.glassInk
 import com.qala.design.glassMuted
-import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /*
- * The charts (DECISIONS S10, S51), all on Canvas in board 3's language: a white line over a teal fade, one baseline, no gridlines,
- * ember for now, and always a night ground behind them. Every colour here is fixed (white, teal and ember at alphas), so a chart
- * looks the same in Light and Dark and never reads the theme. Each is laid out in board units, which are dp, and its text is
- * measured, so a label can keep clear of a line, a dot and the edge. Every numeric chart sits in a [ChartCard], which gives it one
- * TalkBack sentence and a table view built from the same numbers (a chart has no accessible parts, so the sentence stands for it).
+ * The charts the run screens and Session complete use (DECISIONS S10, S51), all on Canvas over a night ground, plus today's readiness
+ * ring. The graphs of Progress, Body and a lift's page are in KitGraph.kt.
  */
 
 /** Entries the text measurer keeps; the default 8 is fewer than a chart draws, so every frame would measure again. */
@@ -165,40 +162,25 @@ fun ChartCard(
             panel = if (asTable) null else { { chartBox() } },
         )
     } else {
-        val night = surface == ChartSurface.Night
-        val card = if (night) Modifier.beamerSurface(Wash.Night, white(0.08f), 10.dp, NightShadow, 1.dp).padding(start = 13.dp, top = 15.dp, end = 13.dp, bottom = 11.dp) else Modifier
-        Column(modifier.fillMaxWidth().then(card)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    QalaText(title.uppercase(), style = if (night) QalaType.groupLabel else Wash.Kicker, color = if (night) white(0.88f) else Wash.Text2)
-                    if (meta != null) QalaText(meta, style = MetaStyle, color = muted)
+        OnCard {
+            Column(modifier.fillMaxWidth().kitCard().padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        QalaText(title.uppercase(), style = QalaType.groupLabel, color = white(0.88f))
+                        if (meta != null) QalaText(meta, style = MetaStyle, color = white(0.72f))
+                    }
+                    TableToggle(title, asTable, Color.White) { asTable = !asTable }
                 }
-                TableToggle(title, asTable, Color.White) { asTable = !asTable }
+                Box(Modifier.padding(top = 8.dp)) { if (asTable) TableRows(table, white(0.72f), Color.White) else chartBox() }
             }
-            Box(Modifier.padding(top = 8.dp)) { if (asTable) TableRows(table, muted, ink) else chartBox() }
         }
     }
 }
 
-/** The Table / Chart switch: underlined text in [color], at least 44 dp square to touch. */
 @Composable
 private fun TableToggle(title: String, asTable: Boolean, color: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .widthIn(min = 44.dp)
-            .heightIn(min = 44.dp)
-            .semantics { contentDescription = if (asTable) "Show $title as a chart" else "Show $title as a table" }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        QalaText(
-            if (asTable) "Chart" else "Table",
-            style = QalaType.button.copy(fontSize = 13.sp, lineHeight = 18.sp, textDecoration = TextDecoration.Underline),
-            color = color,
-            maxLines = 1,
-        )
-    }
+    val said = if (asTable) "Show $title as a chart" else "Show $title as a table"
+    KitSwitch("Chart", "Table", asTable, onClick, Modifier.semantics { contentDescription = said }, color)
 }
 
 @Composable
@@ -209,150 +191,6 @@ private fun TableRows(rows: List<Pair<String, String>>, label: Color, value: Col
                 QalaText(l, style = QalaType.log, color = label)
                 QalaText(v, style = QalaType.log, color = value)
             }
-        }
-    }
-}
-
-// ---- the line ----
-
-/** A dashed line across a [LineChart] at [value], named by [label] ("start 282", "avg 76"). */
-class ChartReference(val value: Double, val label: String)
-
-/**
- * The slopes of the monotone cubic through points at [x] and [y] (Fritsch and Carlson): it follows the data and never overshoots, so
- * a flat stretch stays flat and a peak is a point of the data.
- */
-internal fun tangents(x: FloatArray, y: FloatArray): FloatArray {
-    val n = x.size
-    val m = FloatArray(n)
-    if (n < 2) return m
-    val d = FloatArray(n - 1) { (y[it + 1] - y[it]) / (x[it + 1] - x[it]) }
-    m[0] = d[0]
-    m[n - 1] = d[n - 2]
-    for (i in 1 until n - 1) m[i] = if (d[i - 1] * d[i] <= 0f) 0f else (d[i - 1] + d[i]) / 2f
-    for (i in 0 until n - 1) {
-        if (d[i] == 0f) { m[i] = 0f; m[i + 1] = 0f; continue }
-        val a = m[i] / d[i]
-        val b = m[i + 1] / d[i]
-        val s = a * a + b * b
-        if (s > 9f) { val t = 3f / sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i] }
-    }
-    return m
-}
-
-/** The value range a line is drawn over: room under the data for the baseline and a little over it, and a range even when every value is the same. */
-internal fun yRange(values: List<Double>, reference: Double?): Pair<Double, Double> {
-    val all = if (reference == null) values else values + reference
-    val lo = all.min()
-    val hi = all.max()
-    val span = (hi - lo).takeIf { it > 0.0 } ?: max(1.0, abs(hi) * 0.05)
-    return (lo - span * 0.5) to (hi + span * 0.1)
-}
-
-/** Which points of [n] get a name under them: all of them up to seven, else the first, the last and two between. */
-internal fun labelIndices(n: Int): List<Int> =
-    if (n <= 7) List(n) { it } else listOf(0, ((n - 1) / 3.0).roundToInt(), (2.0 * (n - 1) / 3).roundToInt(), n - 1)
-
-private class Seg(val a: Offset, val c1: Offset, val c2: Offset, val b: Offset)
-
-private fun segments(p: List<Offset>): List<Seg> {
-    val m = tangents(FloatArray(p.size) { p[it].x }, FloatArray(p.size) { p[it].y })
-    return List(p.size - 1) { i ->
-        val dx = (p[i + 1].x - p[i].x) / 3f
-        Seg(p[i], Offset(p[i].x + dx, p[i].y + m[i] * dx), Offset(p[i + 1].x - dx, p[i + 1].y - m[i + 1] * dx), p[i + 1])
-    }
-}
-
-/** The curve through [s], closed down to [floor] and back when there is one (the fade under the line). */
-private fun curvePath(s: List<Seg>, floor: Float? = null) = Path().apply {
-    moveTo(s[0].a.x, s[0].a.y)
-    s.forEach { cubicTo(it.c1.x, it.c1.y, it.c2.x, it.c2.y, it.b.x, it.b.y) }
-    if (floor != null) { lineTo(s.last().b.x, floor); lineTo(s[0].a.x, floor); close() }
-}
-
-/** Points along the curve, for keeping a label off it. */
-private fun samples(s: List<Seg>) = s.flatMap { g ->
-    (0..12).map { k ->
-        val t = k / 12f
-        val u = 1f - t
-        g.a * (u * u * u) + g.c1 * (3 * u * u * t) + g.c2 * (3 * u * t * t) + g.b * (t * t * t)
-    }
-}
-
-private fun hits(box: Rect, pts: List<Offset>, pad: Float) = pts.any { it.x >= box.left - pad && it.x <= box.right + pad && it.y >= box.top - pad && it.y <= box.bottom + pad }
-
-/**
- * A line over [values], named along the bottom by [labels] (one per value). The latest value is the ember dot with [nowLabel]
- * above it ("now 294" by default); a [reference] draws a dashed line with its label, which rides along it to the first spot clear
- * of the curve, the dots and the "now" label.
- */
-@Composable
-fun LineChart(values: List<Double>, labels: List<String>, modifier: Modifier = Modifier, reference: ChartReference? = null, nowLabel: String? = null) {
-    val measurer = rememberTextMeasurer(MeasureCache)
-    Canvas(modifier.fillMaxWidth().height(170.dp)) {
-        val n = values.size
-        val w = size.width / density
-        val h = size.height / density
-        val x0 = 18f
-        val x1 = w - 30f
-        val yt = 36f
-        val yb = h - 36f
-        if (n == 0 || x1 <= x0 || yb <= yt) return@Canvas
-        val (lo, hi) = yRange(values, reference?.value)
-        fun y(v: Double) = (yb - (v - lo) / (hi - lo) * (yb - yt)).toFloat()
-        val pts = List(n) { Offset(if (n == 1) (x0 + x1) / 2 else x0 + (x1 - x0) * it / (n - 1), y(values[it])) }
-        val last = pts.last()
-        val segs = if (n > 1) segments(pts) else emptyList()
-        val ext = 12f
-        val left = max(2f, x0 - ext)
-        val right = min(w - 2f, x1 + ext)
-
-        // The "now" label first, so the reference label can keep clear of it.
-        val nowText = nowLabel ?: "now ${num(values.last())}"
-        val nowStyle = mono(10.5f, 1f, FontWeight.Medium)
-        val nowW = textWidth(measurer, nowText, nowStyle)
-        val (nowX, nowAt) = clampLabel(last.x, nowW, w)
-        val nowBox = Rect(nowX - nowAt * nowW, last.y - 30f, nowX - nowAt * nowW + nowW, last.y - 16f)
-
-        // The reference label rides the dashed line from its right end, above it first and then below, to the first spot clear of
-        // the curve, the dots and the "now" label. The line crosses the data in places, so the right end is not always free.
-        val ry = reference?.let { y(it.value) } ?: 0f
-        val refStyle = mono(9.5f, 0.8f)
-        var refAt = Offset(x1 + ext - 2f, ry - 6f)
-        if (reference != null) {
-            val rw = textWidth(measurer, reference.label, refStyle)
-            val curve = if (segs.isEmpty()) pts else samples(segs)
-            fun free(xr: Float, below: Boolean): Offset? {
-                val base = if (below) ry + 14f else ry - 6f
-                val box = Rect(xr - rw, base - 10f, xr, base + 2f)
-                return if (!hits(box, curve, 4f) && !hits(box, pts, 7f) && !box.overlaps(nowBox.inflate(4f))) Offset(xr, base) else null
-            }
-            var xr = x1 + ext - 2f
-            var pick: Offset? = null
-            while (pick == null && xr - rw >= left) { pick = free(xr, false) ?: free(xr, true); xr -= 6f }
-            refAt = pick ?: refAt
-        }
-
-        scale(density, Offset.Zero) {
-            drawLine(white(0.28f), Offset(left, yb), Offset(right, yb), strokeWidth = 1f)
-            if (reference != null) drawLine(white(0.55f), Offset(left, ry), Offset(right, ry), strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
-            if (n > 1) {
-                drawPath(curvePath(segs, yb), Brush.verticalGradient(listOf(Teal.copy(alpha = 0.4f), Teal.copy(alpha = 0f)), startY = pts.minOf { it.y }, endY = yb))
-                drawPath(curvePath(segs), Color.White, style = Stroke(2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-            drawLine(white(0.5f), Offset(last.x, last.y - 15f), Offset(last.x, yb), strokeWidth = 1f)
-            if (n <= 14) for (i in 0 until n - 1) drawCircle(Teal, 5f, pts[i])
-            drawCircle(Ember, 8f, last)
-            drawCircle(Color.White, 8f, last, style = Stroke(2f))
-        }
-
-        if (reference != null) label(measurer, reference.label, refAt.x, refAt.y, refStyle, 1f)
-        label(measurer, nowText, nowX, last.y - 19f, nowStyle, nowAt)
-        labelIndices(n).forEach { i ->
-            val name = labels.getOrNull(i)?.takeIf { it.isNotEmpty() } ?: return@forEach
-            val style = sans(10f, 1f, if (i == n - 1) FontWeight.Bold else FontWeight.SemiBold)
-            val (lx, at) = clampLabel(pts[i].x, textWidth(measurer, name, style), w)
-            label(measurer, name, lx, yb + 16f, style, at)
         }
     }
 }
@@ -452,48 +290,32 @@ fun Donut(slices: List<DonutSlice>, centre: String, caption: String, modifier: M
     }
 }
 
-/**
- * Today's readiness as a ring, 0 to 100: a white track, a teal arc from 12 o'clock, the score in the middle with "of 100" beneath.
- * With an [average] (the 28-day one) a white tick crosses the track at that percent, named beside it, and the chart is wider to
- * make room for the name. It has a description and no table: it is one number.
- */
+/** `.q-ring`: today's readiness, 0 to 100. A red arc from 12 o'clock on a faint track, and a tick across it at the 28-day [average]. */
 @Composable
 fun ReadinessRing(score: Int?, modifier: Modifier = Modifier, average: Int? = null) {
-    val measurer = rememberTextMeasurer(MeasureCache)
     val description = when {
         score == null -> "Readiness is not known yet"
         average == null -> "Readiness $score of 100"
         else -> "Readiness $score of 100, with a tick at the 28-day average $average"
     }
-    Box(modifier.size(if (average != null) 240.dp else 148.dp, 150.dp).clearAndSetSemantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+    val c = Qala.colors
+    Box(modifier.size(148.dp).clearAndSetSemantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / density / 2
-            val cy = size.height / density / 2
-            val r = 58f
-            val sw = 12f
-            val tick = Math.toRadians(-90.0 + (average ?: 0).coerceIn(0, 100) * 3.6)
-            val ca = cos(tick).toFloat()
-            val sa = sin(tick).toFloat()
-            scale(density, Offset.Zero) {
-                val topLeft = Offset(cx - r, cy - r)
-                val arc = Size(2 * r, 2 * r)
-                drawArc(white(0.22f), 0f, 360f, false, topLeft, arc, style = Stroke(sw))
-                if (score != null) drawArc(Teal, -90f, 360f * score.coerceIn(0, 100) / 100f, false, topLeft, arc, style = Stroke(sw))
-                if (average != null) {
-                    val a = r - sw / 2 - 3
-                    val b = r + sw / 2 + 3
-                    drawLine(Color.White, Offset(cx + ca * a, cy + sa * a), Offset(cx + ca * b, cy + sa * b), strokeWidth = 3f)
-                }
-            }
+            val half = size.minDimension / 2
+            val width = 14.5.dp.toPx()
+            val topLeft = Offset(width / 2, width / 2)
+            val arc = Size(2 * half - width, 2 * half - width)
+            drawArc(c.fg.copy(alpha = 0.18f), 0f, 360f, false, topLeft, arc, style = Stroke(width))
+            if (score != null) drawArc(Kit.Red, -90f, 360f * score.coerceIn(0, 100) / 100f, false, topLeft, arc, style = Stroke(width))
             if (average != null) {
-                val lr = r + sw / 2 + 10
-                val side = abs(ca) < 0.3f
-                label(measurer, "avg $average", cx + ca * lr, cy + sa * lr + if (side) (if (sa < 0) -2f else 10f) else 3f, mono(9.5f, 0.85f), if (side) 0.5f else if (ca > 0) 0f else 1f)
+                rotate(average.coerceIn(0, 100) * 3.6f) {
+                    drawLine(c.fg, Offset(half, half - 79.dp.toPx()), Offset(half, half - 55.dp.toPx()), strokeWidth = 3.dp.toPx())
+                }
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            ChartText(score?.toString() ?: "—", QalaType.figure.copy(fontSize = 46.sp, lineHeight = 50.sp, color = Color.White))
-            if (score != null) ChartText("of 100", mono(10f))
+            QalaText(score?.toString() ?: "—", style = KitType.title(48, 1f), color = c.fg, maxLines = 1)
+            if (score != null) QalaText("of 100", style = KitType.mono(11f), color = c.fgMuted, maxLines = 1)
         }
     }
 }
@@ -525,7 +347,7 @@ fun RunSeries(points: List<RunPoint>, unit: WeightUnit, modifier: Modifier = Mod
         listOf(
             Series("Pace", FloatArray(points.size) { i -> points[i].speedMps.takeIf { it > 0.3 }?.let { (unitM / it).toFloat() } ?: Float.NaN }, true) { "${paceText(it / unitM, unit)} /$word" },
             Series("Heart rate", FloatArray(points.size) { points[it].hr?.toFloat() ?: Float.NaN }, false) { "${it.toInt()} bpm" },
-            Series("Elevation", FloatArray(points.size) { points[it].ele?.toFloat() ?: Float.NaN }, false) { "${it.toInt()} m" },
+            Series("Elevation", FloatArray(points.size) { points[it].ele?.toFloat() ?: Float.NaN }, false) { heightText(it.toDouble(), unit) },
         ).filter { s -> s.values.any { !it.isNaN() } }
     }
     // Each whole unit run, at the point where the run crosses it; a long run thins to about five.

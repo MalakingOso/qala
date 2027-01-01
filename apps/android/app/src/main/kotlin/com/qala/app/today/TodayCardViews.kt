@@ -1,5 +1,10 @@
 package com.qala.app.today
 
+import com.qala.design.KitLink
+import com.qala.design.KitType
+import com.qala.design.kitCard
+import com.qala.design.OnCard
+import com.qala.design.Kit
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +42,6 @@ import com.qala.app.skip.undoWrites
 import com.qala.data.today.DayKind
 import com.qala.design.GroupLabel
 import com.qala.design.IconTile
-import com.qala.design.LinkButton
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcon
@@ -46,7 +50,6 @@ import com.qala.design.QalaText
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
-import com.qala.design.beamerSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -62,17 +65,12 @@ internal fun Modifier.opens(label: String, open: () -> Unit): Modifier =
 /** What the drawer shows while it is closed: the top of the next card or two, cut off by the tab bar. Decoration, not read out. */
 @Composable
 internal fun PeekTile(card: InfoCard, modifier: Modifier = Modifier) {
-    val c = Qala.colors
-    val border = QalaTokens.borderWidth
-    Column(
-        modifier
-            .heightIn(min = 132.dp)
-            .beamerSurface(c.bgSurface, c.border, QalaTokens.radiusLg, c.shadowCard)
-            .padding(border + 12.dp),
-    ) {
-        GroupLabel(card.kicker)
-        QalaText(unbroken(card.title), Modifier.padding(top = 2.dp), QalaType.cardTitle, maxLines = 2)
-        card.lines.firstOrNull()?.let { QalaText(it, Modifier.padding(top = 4.dp), QalaType.body.copy(fontSize = 12.sp, lineHeight = 16.sp), c.fgSecondary, maxLines = 3) }
+    OnCard {
+        Column(modifier.heightIn(min = 76.dp).kitCard().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
+            QalaText(card.kicker, style = KitType.ui(11f), color = Qala.colors.fgMuted, maxLines = 1)
+            QalaText(unbroken(card.title).uppercase(), Modifier.padding(vertical = 2.dp), KitType.title(15, 1.3f), Qala.colors.fg, maxLines = 1)
+            card.lines.firstOrNull()?.let { QalaText(it, style = KitType.ui(11f), color = Qala.colors.fgMuted, maxLines = 1) }
+        }
     }
 }
 
@@ -97,11 +95,11 @@ internal fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState
             IconTile(skipIcon(card.reason))
             Column {
                 QalaText(card.head, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, QalaType.cardTitle)
-                QalaText(card.whenLine, style = QalaType.hint, color = c.fgMuted)
+                QalaText(card.whenLine, style = QalaType.hint, color = Qala.colors.fgMuted)
             }
         }
-        QalaText(card.line, Modifier.padding(top = 10.dp), BodyStyle, c.fgSecondary)
-        card.note?.let { QalaText("Note: $it", Modifier.padding(top = 4.dp), QalaType.hint, c.fgMuted) }
+        QalaText(card.line, Modifier.padding(top = 10.dp), BodyStyle, Qala.colors.fgSecondary)
+        card.note?.let { QalaText("Note: $it", Modifier.padding(top = 4.dp), QalaType.hint, Qala.colors.fgMuted) }
     }
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         SecondaryButton(
@@ -111,16 +109,16 @@ internal fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState
             small = true,
             icon = QalaIcons.Undo2,
         )
-        LinkButton("Change", onClick = { ui.skip.show(model.skip) }, Modifier.semantics { contentDescription = "Change today's status" }.padding(horizontal = 10.dp))
+        KitLink("Change", onClick = { ui.skip.show(model.skip) }, Modifier.semantics { contentDescription = "Change today's status" }.padding(horizontal = 10.dp))
     }
     card.vacationWorkout?.let { bw ->
         RuledSection {
-            QalaText("Bodyweight workout · ${bw.dayName}", Modifier.semantics { heading() }, QalaType.bodyStrong, c.fg)
+            QalaText("Bodyweight workout · ${bw.dayName}", Modifier.semantics { heading() }, QalaType.bodyStrong, Qala.colors.fg)
             QalaText(
                 bw.doneLine ?: "Zero-equipment · 3-day rotation",
                 Modifier.padding(top = 2.dp),
                 BodyStyle,
-                c.fgSecondary,
+                Qala.colors.fgSecondary,
             )
             bw.startLabel?.let { label ->
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,8 +141,8 @@ internal fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState
     }
     if (ask) {
         RuledSection {
-            QalaText("Feeling better?", Modifier.semantics { heading() }, QalaType.bodyStrong, c.fg)
-            QalaText(card.ask!!.text, Modifier.padding(top = 2.dp), BodyStyle, c.fgSecondary)
+            QalaText("Feeling better?", Modifier.semantics { heading() }, QalaType.bodyStrong, Qala.colors.fg)
+            QalaText(card.ask!!.text, Modifier.padding(top = 2.dp), BodyStyle, Qala.colors.fgSecondary)
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton("I am better", onClick = { container.feelingBetterAsked = true; end() }, modifier = Modifier.weight(1f))
                 SecondaryButton("Still sick", onClick = { container.feelingBetterAsked = true }, modifier = Modifier.weight(1f))
@@ -169,29 +167,24 @@ private fun RuledSection(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun ReadinessTile(card: InfoCard, onGo: (Destination) -> Unit, modifier: Modifier = Modifier) {
-    val c = Qala.colors
-    val border = QalaTokens.borderWidth
     val parts = card.title.split(" / ")
-    Column(
-        modifier
-            .beamerSurface(c.fg, c.fg, QalaTokens.radiusLg, c.shadowCard)
-            .padding(border + 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column {
-            QalaText(card.kicker.uppercase(), style = QalaType.groupLabel, color = c.bgSurface.copy(alpha = 0.7f), maxLines = 1)
-            if (parts.size == 2) {
-                Row(Modifier.padding(top = 8.dp).semantics { heading() }, verticalAlignment = Alignment.Bottom) {
-                    QalaText(parts[0], style = QalaType.figure.copy(fontSize = 48.sp, lineHeight = 48.sp), color = c.bgSurface, maxLines = 1)
-                    QalaText(" / ${parts[1]}", Modifier.padding(bottom = 6.dp), QalaType.figureUnit, c.bgSurface.copy(alpha = 0.65f), maxLines = 1)
+    OnCard {
+        Column(modifier.kitCard().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                QalaText(card.kicker.uppercase(), style = QalaType.groupLabel, color = Kit.RedOnCard, maxLines = 1)
+                if (parts.size == 2) {
+                    Row(Modifier.padding(top = 8.dp).semantics { heading() }, verticalAlignment = Alignment.Bottom) {
+                        QalaText(parts[0], style = QalaType.figure.copy(fontSize = 48.sp, lineHeight = 48.sp), color = Qala.colors.fg, maxLines = 1)
+                        QalaText(" / ${parts[1]}", Modifier.padding(bottom = 6.dp), QalaType.figureUnit, Qala.colors.fgMuted, maxLines = 1)
+                    }
+                } else {
+                    QalaText(card.title, Modifier.padding(top = 8.dp).semantics { heading() }, QalaType.cardTitle, Qala.colors.fg)
                 }
-            } else {
-                QalaText(card.title, Modifier.padding(top = 8.dp).semantics { heading() }, QalaType.cardTitle, c.bgSurface)
             }
-        }
-        Column(Modifier.padding(top = 12.dp)) {
-            card.lines.forEach { QalaText(it, Modifier.padding(top = 4.dp), BodyStyle, c.bgSurface.copy(alpha = 0.8f)) }
-            card.action?.let { LinkButton(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 4.dp)) }
+            Column(Modifier.padding(top = 12.dp)) {
+                card.lines.forEach { QalaText(it, Modifier.padding(top = 4.dp), BodyStyle, Qala.colors.fgSecondary) }
+                card.action?.let { KitLink(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 8.dp), go = true) }
+            }
         }
     }
 }
@@ -201,8 +194,8 @@ internal fun InfoContent(card: InfoCard, onGo: (Destination) -> Unit) {
     val c = Qala.colors
     GroupLabel(card.kicker)
     QalaText(unbroken(card.title), Modifier.padding(top = 4.dp).semantics { heading() }, QalaType.cardTitle)
-    card.lines.forEach { QalaText(it, Modifier.padding(top = 6.dp), BodyStyle, c.fgSecondary) }
-    card.action?.let { LinkButton(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 4.dp)) }
+    card.lines.forEach { QalaText(it, Modifier.padding(top = 6.dp), BodyStyle, Qala.colors.fgSecondary) }
+    card.action?.let { KitLink(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 8.dp), go = true) }
 }
 
 @Composable
@@ -214,8 +207,8 @@ internal fun WeekContent(card: WeekCard, onGo: (Destination) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         card.cells.forEach { cell -> WeekDay(cell, scale, Modifier.weight(1f)) }
     }
-    card.caption?.let { QalaText(it, Modifier.padding(top = 10.dp), BodyStyle, c.fgSecondary) }
-    card.action?.let { LinkButton(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 4.dp)) }
+    card.caption?.let { QalaText(it, Modifier.padding(top = 10.dp), BodyStyle, Qala.colors.fgSecondary) }
+    card.action?.let { KitLink(it.label, onClick = { onGo(it.to) }, Modifier.padding(top = 8.dp), go = true) }
 }
 
 /**
@@ -265,7 +258,7 @@ private fun WeekDay(cell: WeekCell, scale: Double, modifier: Modifier) {
             cell.letter,
             Modifier.padding(top = 4.dp),
             if (cell.reason != null) QalaType.tabLabel.copy(textDecoration = TextDecoration.LineThrough) else QalaType.tabLabel,
-            if (cell.today) c.accent else c.fgMuted,
+            if (cell.today) Qala.colors.accent else Qala.colors.fgMuted,
             maxLines = 1,
         )
         QalaIcon(
@@ -278,7 +271,7 @@ private fun WeekDay(cell: WeekCell, scale: Double, modifier: Modifier) {
             null,
             Modifier.padding(top = 3.dp),
             size = 12.dp,
-            tint = c.fgMuted,
+            tint = Qala.colors.fgMuted,
         )
     }
 }

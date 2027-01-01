@@ -83,7 +83,7 @@ fun StrapPicker(open: Boolean, onClose: () -> Unit, onPick: (FoundStrap?) -> Uni
             QalaText(
                 if (scanning) "Looking for straps nearby. Wet the strap's pads and put it on." else if (found.isEmpty()) "No strap found. Check that it is on and not connected to another phone." else "Pick yours.",
                 style = QalaType.hint,
-                color = c.fgMuted,
+                color = Qala.colors.fgMuted,
             )
             found.forEach { strap -> SecondaryButton(strap.name, { onPick(strap) }, Modifier.fillMaxWidth()) }
             SecondaryButton("No strap", { onPick(null) }, Modifier.fillMaxWidth())

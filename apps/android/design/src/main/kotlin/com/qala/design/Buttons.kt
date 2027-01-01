@@ -1,5 +1,7 @@
 package com.qala.design
 
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -43,7 +45,7 @@ private fun Modifier.pressed(pressed: Boolean): Modifier {
     }
 }
 
-/** The ember action: [large] is the 64 dp one for the screen's main step. A press drops the shadow. */
+/** The red pill: [large] is the 64 dp one for the screen's main step. A long label is set smaller so it stays on its line. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -52,31 +54,29 @@ fun PrimaryButton(
     large: Boolean = false,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    /** The 50 dp, 15 sp pill of Today, which shares its row with Skip. */
+    compact: Boolean = false,
 ) {
     val c = Qala.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val long = compact || text.length > 20
     Row(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.5f)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .pressed(pressed)
-            .beamerSurface(
-                fill = if (pressed) c.accentHover else c.accent,
-                border = Color.Transparent,
-                radius = QalaTokens.radius,
-                shadow = if (pressed) null else c.shadowCta,
-                borderWidth = 0.dp,
-            )
-            .defaultMinSize(minHeight = if (large) 64.dp else 52.dp)
-            .padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            .kitSurface(if (pressed) Color(0xFF962A23) else Kit.Red, Kit.PillRadius, lifted = !pressed)
+            .defaultMinSize(minHeight = if (compact) 50.dp else 56.dp)
+            .padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (long) 8.dp else 10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides c.onAccent) {
-            if (icon != null) QalaIcon(icon, null, size = if (large) 22.dp else 20.dp)
-            QalaText(text, style = if (large) QalaType.buttonLarge else QalaType.button, maxLines = 1)
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            if (icon != null) QalaIcon(icon, null, size = 22.dp)
+            val size = if (long) 15 else 24
+            CapsText(text, style = KitType.title(size, 1.1f).copy(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, -2f))), maxLines = 1)
         }
     }
 }
@@ -97,8 +97,8 @@ fun InkButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Mo
             .beamerSurface(
                 fill = c.fg,
                 border = Color.Transparent,
-                radius = QalaTokens.radius,
-                shadow = if (pressed) null else QalaShadow(2.dp, 4.dp, Color(0xFF4A4A4A), 0.dp, Color.Transparent),
+                radius = Kit.PillRadius,
+                shadow = if (pressed) null else Kit.CardShadow,
                 borderWidth = 0.dp,
             )
             .defaultMinSize(minHeight = 60.dp)
@@ -116,7 +116,7 @@ fun InkButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Mo
     }
 }
 
-/** The quiet action: white, 2 dp border. [small] is the 40 dp inline one. */
+/** The quiet action: an outlined pill. [small] is the 40 dp inline one. */
 @Composable
 fun SecondaryButton(
     text: String,
@@ -135,23 +135,15 @@ fun SecondaryButton(
             .alpha(if (enabled) 1f else 0.5f)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .pressed(pressed)
-            .beamerSurface(
-                fill = if (pressed) c.bgActive else c.bgSurface,
-                border = if (pressed) c.borderStrong else c.border,
-                radius = QalaTokens.radius,
-            )
-            .defaultMinSize(minHeight = if (small) 40.dp else 52.dp)
-            .padding(horizontal = if (small) 14.dp else 20.dp),
+            .beamerSurface(fill = if (pressed) c.bgActive else Color.Transparent, border = c.rule, radius = Kit.PillRadius, borderWidth = 2.dp)
+            .defaultMinSize(minHeight = if (small) 40.dp else 44.dp)
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides c.fg) {
-            if (icon != null) QalaIcon(icon, null, size = 20.dp)
-            QalaText(
-                text,
-                style = if (small) QalaType.button.copy(fontSize = 13.sp) else QalaType.body,
-                maxLines = 1,
-            )
+            if (icon != null) QalaIcon(icon, null, size = 18.dp)
+            QalaText(text, style = KitType.title(14, 1.3f), maxLines = 1)
         }
     }
 }

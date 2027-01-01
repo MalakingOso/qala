@@ -1,5 +1,7 @@
 package com.qala.data.engine
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import com.qala.data.IsoTime
 import com.qala.data.core.BuildEngineStateRequest
 import com.qala.data.core.EngineStateView
@@ -125,6 +127,8 @@ data class EngineSnapshot(
     val liftHero: LiftHero? = null,
     /** On a two-a-day whose first session is still ahead, the hero of the second. */
     val secondHero: LiftHero? = null,
+    /** "week 3 of 6" for today's lift in a program with a block of two-a-days; null otherwise. */
+    val blockWeek: String? = null,
     /** Why today is off or adjusted, and how it was set (what the banner, Undo and Change act on); null when nothing covers it. */
     val status: DayStatus? = null,
     /** The muscle an injury guards today (`injured_on`): at most one. The check-in walks them in at soreness 4. */
@@ -159,6 +163,14 @@ data class EngineSnapshot(
  * work, so call it off the main thread. Nothing here reads a clock or touches storage.
  */
 class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
+    private fun blockWeekOf(evaluated: EvaluatedProgram, day: Int?): String? {
+        if (day == null) return null
+        val sizes = evaluated.program["weeks"]?.jsonArray?.map { it.jsonObject["days"]?.jsonArray?.size ?: 0 }.orEmpty()
+        var from = 1
+        val week = sizes.indexOfFirst { size -> (day < from + size).also { from += size } }
+        return if (week < 0 || sizes.size < 2) null else "week ${week + 1} of ${sizes.size}"
+    }
+
     private fun heroOf(evaluated: EvaluatedProgram?, input: EngineInput, day: Int?): LiftHero? {
         if (evaluated == null || input.program == null || day == null) return null
         val lifted = heldBy(input.program.id, input.liftSessions)
@@ -273,6 +285,7 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
             vacationTrainingWeekday = schedule.isTrainingWeekday(today),
             liftHero = heroOf(evaluated, input, plan.programDay.takeIf { plan.liftDay }),
             secondHero = heroOf(evaluated, input, plan.secondDay.takeIf { it != plan.programDay }),
+            blockWeek = evaluated?.takeIf { plan.liftDay && it.afternoons.isNotEmpty() }?.let { blockWeekOf(it, plan.programDay) },
         )
     }
 }

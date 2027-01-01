@@ -1,5 +1,6 @@
 package com.qala.design
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -76,8 +77,7 @@ val DmMonoFamily = FontFamily(
 
 // Compose keeps a font's own ascent above the first line (Trim.None) or drops the leading altogether (Trim.Both).
 // Neither is a CSS line box. Trim.None with a centred line matches CSS exactly for DM Mono; Qala Test's tall glyph
-// bounds make its titles 3 to 4 dp taller than the web's (a 32 sp title measures 40.8 dp against 36.8). Measured
-// on the emulator against the web render, so it is known and small, not fixed.
+// bounds would make its titles taller than the web's, which [cssLine] corrects for a single line.
 private val CssLeading = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
 private fun title(size: Int, lineHeight: Float) = TextStyle(
@@ -168,12 +168,26 @@ fun QalaText(
     val face = if (style.fontFamily === QalaTestFamily && title !== QalaTestFamily) title else style.fontFamily
     BasicText(
         text = text,
-        modifier = modifier,
+        modifier = if (style.fontFamily === QalaTestFamily) modifier.cssLine(style) else modifier,
         style = style.copy(color = resolved, textAlign = textAlign, fontFamily = face),
         overflow = TextOverflow.Ellipsis,
         maxLines = maxLines,
     )
 }
+
+/**
+ * The CSS line box for one line of title type. Compose won't make a line shorter than the glyph box (about 1.27 em in Qala Test),
+ * so a heading with a tight line height pushed everything under it down. This reports [TextStyle.lineHeight] and centres the text
+ * in it, as the web does. Wrapped text is left alone.
+ */
+private fun Modifier.cssLine(style: TextStyle): Modifier =
+    if (!style.fontSize.isSp || !style.lineHeight.isSp) this else layout { measurable, constraints ->
+        val placed = measurable.measure(constraints)
+        val box = style.lineHeight.roundToPx()
+        val oneLine = placed.height <= style.fontSize.toPx() * 1.5f
+        val height = if (oneLine && box < placed.height) box else placed.height
+        layout(placed.width, height) { placed.place(0, (height - placed.height) / 2) }
+    }
 
 /**
  * Text whose colour is read when it is drawn, not when it is composed: a colour that follows a drag (Today's labels turn from white

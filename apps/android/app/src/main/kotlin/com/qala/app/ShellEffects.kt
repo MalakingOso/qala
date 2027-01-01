@@ -107,17 +107,15 @@ internal fun TimerAlerts(backStack: NavBackStack<NavKey>) {
     }
 }
 
-/**
- * The status and navigation bars are transparent with light icons on every route, whatever the theme: Today's film and the wash under every
- * other screen are dark in both.
- */
+/** The status and navigation bars are transparent. Their icons are dark on the paper, light on the night theme, and light above Today's film. */
 @Composable
-internal fun SystemBars() {
+internal fun SystemBars(dark: Boolean, overFilm: Boolean) {
     var context = LocalContext.current
     while (context is ContextWrapper && context !is ComponentActivity) context = context.baseContext
     val activity = context as? ComponentActivity ?: return
     SideEffect {
-        val bars = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-        activity.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        val light = SystemBarStyle.dark(AndroidColor.TRANSPARENT)          // "dark" names the background, so its icons are light
+        val inked = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        activity.enableEdgeToEdge(statusBarStyle = if (dark || overFilm) light else inked, navigationBarStyle = if (dark) light else inked)
     }
 }

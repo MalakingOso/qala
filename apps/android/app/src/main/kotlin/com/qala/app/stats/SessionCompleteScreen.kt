@@ -1,43 +1,52 @@
 package com.qala.app.stats
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
-import com.qala.app.charts.ChartCard
-import com.qala.app.charts.ChartSurface
-import com.qala.app.charts.ColumnChart
-import com.qala.app.charts.Donut
-import com.qala.app.charts.DonutSlice
 import com.qala.app.run.elapsedText
 import com.qala.app.today.muscleName
 import com.qala.app.today.trimNumber
 import com.qala.app.today.unitName
 import com.qala.app.workout.SessionSummary
-import com.qala.design.GroupLabel
-import com.qala.design.PinnedBar
+import com.qala.app.workout.groupedWeight
+import com.qala.design.FlowBottomBar
+import com.qala.design.Kit
+import com.qala.design.KitBox
+import com.qala.design.KitHeader
+import com.qala.design.KitType
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
-import com.qala.design.QalaType
-import com.qala.design.ScreenHead
-import com.qala.design.Wash
-import com.qala.design.WashCard
-import com.qala.design.WashPage
-import com.qala.design.WashScrim
 
 /**
  * Opened after Finish workout, on the wash under [WashScrim.Board3] (S51 board Session): the figures and the charts are drawn straight
@@ -49,81 +58,111 @@ fun SessionCompleteScreen(scroll: ScrollState, onDone: () -> Unit, onToday: () -
     val summary by container.workout.summary.collectAsState()
     val saveError by container.workout.saveError.collectAsState()
     val s = summary
-    WashPage(
-        scroll,
-        WashScrim.Board3,
-        head = { ScreenHead(if (saveError != null) "Not saved" else "Session complete", eyebrow = s?.dayName) },
-        pinned = { PinnedBar { PrimaryButton(if (saveError != null) "Back to Today" else "Done", if (saveError != null) onToday else onDone, large = true) } },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            saveError?.let { WashCard(contentPadding = 16.dp) { QalaText(it, style = QalaType.body, color = Qala.colors.fg) } }
+    Column(Modifier.fillMaxSize()) {
+        KitHeader(if (saveError != null) "Not saved" else "Session complete", s?.dayName)
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            saveError?.let { KitBox { QalaText(it, style = KitType.ui(14f), color = Qala.colors.fg) } }
             if (s == null) {
-                WashCard(contentPadding = 16.dp) { QalaText("There is no workout to show.", style = QalaType.hint, color = Qala.colors.fgMuted) }
+                KitBox { QalaText("There is no workout to show.", style = KitType.ui(13f, italic = true), color = Qala.colors.fgMuted) }
             } else {
                 SummaryBody(s)
             }
         }
-        Spacer(Modifier.height(BarRoom))
+        FlowBottomBar(onWash = true) {
+            PrimaryButton(if (saveError != null) "Back to Today" else "Done", if (saveError != null) onToday else onDone, large = true)
+        }
     }
 }
 
-/** The pinned bar's height without the tab bar's clearance: its 10 dp of top padding and the large button's 64 dp. The last card ends this far above the page's own bottom padding. */
-private val BarRoom = 74.dp
-
-/** The big figures under the head: the title face at 52 sp, white on the wash. */
-private val FigureStyle = Wash.Title.copy(fontSize = 52.sp, lineHeight = 52.sp, letterSpacing = (-0.02).em)
-
-/** A kicker over a big figure, white on the wash. A time of an hour or more ("1:05:20") drops to 44 sp so it stays inside its half of the row. */
+/** `.q-stats`: a small caps label over a 58 sp figure. A time of an hour or more ("1:05:20") drops to 44 so the three stay on one line. */
 @Composable
-private fun SummaryFigure(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        QalaText(label.uppercase(), style = Wash.Kicker, color = Wash.Text2)
-        QalaText(value, Modifier.padding(top = 4.dp), if (value.length > 5) FigureStyle.copy(fontSize = 44.sp, lineHeight = 44.sp) else FigureStyle, Wash.Text)
+private fun SummaryFigure(label: String, value: String) {
+    Column {
+        QalaText(label.uppercase(), style = KitType.title(12, 1.35f), color = Qala.colors.fgMuted)
+        QalaText(value, style = KitType.title(if (value.length > 5) 44 else 58, 1f), color = Qala.colors.fg, maxLines = 1)
     }
 }
 
 @Composable
 private fun SummaryBody(s: SessionSummary) {
     val lift = unitName(s.unit)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // The same total the time split shows in its middle: the warm-up, the lifting and the resting.
-        SummaryFigure("Time", elapsedText(((s.warmupSec ?: 0) + s.liftSec + s.restSec).toDouble()), Modifier.weight(1f))
-        SummaryFigure("Sets", "${s.sets}", Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+        // The same total the time split shows: the warm-up, the lifting and the resting.
+        SummaryFigure("Time", elapsedText(((s.warmupSec ?: 0) + s.liftSec + s.restSec).toDouble()))
+        SummaryFigure("Sets", "${s.sets}")
+        if (s.moved > 0) SummaryFigure("Moved, $lift", groupedWeight(s.moved))
+    }
+    if (s.next.isNotEmpty()) {
+        KitBox("Next time") {
+            s.next.forEach { n ->
+                LedgerRow(n.name, buildAnnotatedString {
+                    if (n.up) withStyle(SpanStyle(color = Kit.RedOnCard)) { append("▲ ") }
+                    append("${trimNumber(n.weight)} $lift")
+                    if (!n.up) append(" again")
+                })
+            }
+        }
     }
     // The warm-up slice is left out when it was not measured; the colours belong to the slices, so the others do not shift.
     val parts = listOfNotNull(
-        s.warmupSec?.takeIf { it > 0 }?.let { Triple("Warm-up", it, Wash.Teal) },
-        Triple("Lifting", s.liftSec, Wash.ChartEmber),
-        Triple("Resting", s.restSec, Color.White.copy(alpha = 0.35f)),
+        Triple("Lifting", s.liftSec, Kit.Red),
+        Triple("Resting", s.restSec, Kit.Cream),
+        s.warmupSec?.takeIf { it > 0 }?.let { Triple("Warm-up", it, Color(0xFFB8A888)) },
     )
     val total = parts.sumOf { it.second }
-    fun share(seconds: Int) = if (total > 0) "${Math.round(seconds * 100.0 / total)}%" else "0%"
-    ChartCard(
-        title = "Time split",
-        summary = "Where the time went, ${elapsedText(total.toDouble())} in all: " + parts.joinToString(", ") { "${it.first} ${elapsedText(it.second.toDouble())}, ${share(it.second)}" } + ".",
-        table = parts.map { it.first to "${elapsedText(it.second.toDouble())} · ${share(it.second)}" },
-        surface = ChartSurface.Wash,
-    ) { Donut(parts.map { DonutSlice(it.first, it.second.toDouble(), it.third, "${elapsedText(it.second.toDouble())} · ${share(it.second)}") }, elapsedText(total.toDouble()), "total") }
-    if (s.setsByMuscle.isNotEmpty()) {
-        val top = s.setsByMuscle.take(8)
-        // A name stays whole while the bars are 66 dp apart (five or fewer); with more bars it is cut to five letters.
-        val room = if (top.size > 5) 5 else Int.MAX_VALUE
-        ChartCard(
-            title = "Sets by muscle",
-            summary = "Sets this session: " + top.joinToString(", ") { "${muscleName(it.first)} ${it.second}" } + ".",
-            table = s.setsByMuscle.map { muscleName(it.first).replaceFirstChar { c -> c.uppercase() } to "${it.second} sets" },
-            surface = ChartSurface.Wash,
-        ) { ColumnChart(top.map { it.second.toDouble() }, top.map { muscleName(it.first).take(room) }) }
-    }
-    if (s.e1rms.isNotEmpty()) {
-        WashCard(contentPadding = 14.dp) {
-            GroupLabel("Estimated 1RM")
-            s.e1rms.forEach { e ->
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    QalaText(e.name, style = QalaType.body, color = Qala.colors.fg)
-                    QalaText("${trimNumber(e.e1rm)} $lift", style = QalaType.log, color = Qala.colors.fg)
+    KitBox("Time split") {
+        Row(
+            Modifier.semantics(mergeDescendants = true) { contentDescription = "Where the time went, ${elapsedText(total.toDouble())} in all: " + parts.joinToString(", ") { "${it.first} ${elapsedText(it.second.toDouble())}" } },
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // `.q-split i`: a 96 dp ring.
+            Box(
+                Modifier.size(96.dp).drawBehind {
+                    val w = 17.dp.toPx()
+                    var from = -90f
+                    parts.forEach { (_, seconds, color) ->
+                        val sweep = if (total > 0) seconds * 360f / total else 0f
+                        drawArc(color, from, sweep, useCenter = false, topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), style = Stroke(w))
+                        from += sweep
+                    }
+                },
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                parts.forEach { (name, seconds, color) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).background(color))
+                        QalaText("$name ${elapsedText(seconds.toDouble())}", style = KitType.mono(12f, FontWeight.Medium), color = Qala.colors.fg)
+                    }
                 }
             }
         }
+    }
+    if (s.setsByMuscle.isNotEmpty()) {
+        val top = s.setsByMuscle.take(8)
+        val most = top.maxOf { it.second }.coerceAtLeast(1)
+        KitBox("Sets by muscle") {
+            top.forEach { (muscle, sets) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QalaText(muscleName(muscle).replaceFirstChar { it.uppercase() }, Modifier.width(120.dp), KitType.ui(13f), Qala.colors.fg, maxLines = 1)
+                    Box(Modifier.width((110 * sets / most).dp).height(10.dp).background(Kit.Red))
+                    QalaText("$sets", Modifier.weight(1f), KitType.mono(13f, FontWeight.Medium), Qala.colors.fg, TextAlign.End)
+                }
+            }
+        }
+    }
+    if (s.e1rms.isNotEmpty()) {
+        KitBox("Estimated 1RM today") {
+            s.e1rms.forEach { e -> LedgerRow(e.name, AnnotatedString("${Math.round(e.e1rm)} $lift")) }
+        }
+    }
+}
+
+/** `.ledger` row: a name, and its value in mono at the end. */
+@Composable
+private fun LedgerRow(label: String, value: AnnotatedString) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        QalaText(label, Modifier.weight(1f), KitType.ui(13f), Qala.colors.fg)
+        QalaText(value, style = KitType.mono(13f, FontWeight.Medium), color = Qala.colors.fg, maxLines = 1)
     }
 }

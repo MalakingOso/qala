@@ -1,7 +1,6 @@
 package com.qala.design
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 
 /*
@@ -27,39 +28,31 @@ import androidx.compose.ui.unit.dp
  * colours below.
  */
 
-/** Today's cream: the sheet's body in the Light theme. */
-val CreamLight = Color(0xFFF7F0E5)
-
-/** The sheet's fill, 95% opaque: cream in Light, the theme's own background in Dark. Pinned bars (a composer, a Save bar) use it too. */
+/** The fill of Today's drawer and of pinned bars: the paper. */
 @Composable
 @ReadOnlyComposable
-fun sheetColor(): Color = (if (Qala.dark) Qala.colors.bg else CreamLight).copy(alpha = 0.95f)
+fun sheetColor(): Color = if (Qala.dark) Kit.PaperNight else Kit.Paper
 
-/** The glass card's fill: warm translucent white in Light, umber glass in Dark. */
+/** Text on a [GlassCard] and its quiet lines, for content composed outside the card's own scope. */
 @Composable
 @ReadOnlyComposable
-fun glassFill(): Color = if (Qala.dark) Color(24, 14, 8, 148) else Color(255, 248, 238, 189)
+fun glassFill(): Color = Kit.Card
 
-/** Text on glass: warm ink in Light, white in Dark. */
 @Composable
 @ReadOnlyComposable
-fun glassInk(): Color = if (Qala.dark) Color.White else Color(0xFF1B0E05)
+fun glassInk(): Color = Kit.Cream
 
-/** Secondary text on glass. */
 @Composable
 @ReadOnlyComposable
-fun glassMuted(): Color = if (Qala.dark) Color.White.copy(alpha = 0.72f) else Color(0xFF5A4A3C)
+fun glassMuted(): Color = Kit.Sand
 
-/** The glass card's hairline. */
 @Composable
 @ReadOnlyComposable
-fun glassLine(): Color = Color.White.copy(alpha = if (Qala.dark) 0.16f else 0.55f)
+fun glassLine(): Color = Kit.Cream.copy(alpha = 0.16f)
 
 /**
- * A card of warm glass over the wash: a 10 dp radius, a hairline and no shadow (a hard shadow would show through the glass), no blur
- * (the wash under it is already a blurred still). [header] is the title row; [body] is a plain block of content; [panel] is the chart's
- * night ground, which runs flush to the card's edges so the card reads as one two-tone object. Content in [header] and [body] takes the
- * glass ink by default; use [glassMuted] for the quiet lines.
+ * A card to compare things in: the matte dark card. [header] is the title row, [body] a plain block of content and [panel] a chart,
+ * all on the one surface, with a rule under the header.
  */
 @Composable
 fun GlassCard(
@@ -68,23 +61,22 @@ fun GlassCard(
     body: (@Composable ColumnScope.() -> Unit)? = null,
     panel: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(10.dp)
-    CompositionLocalProvider(LocalContentColor provides glassInk()) {
-        Column(modifier.fillMaxWidth().clip(shape).background(glassFill(), shape).border(1.dp, glassLine(), shape)) {
+    OnCard {
+        Column(modifier.fillMaxWidth().kitCard().clip(RoundedCornerShape(Kit.CardRadius))) {
             if (header != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp)
+                        .drawBehind { drawRect(Kit.Cream, Offset(0f, size.height - 2.dp.toPx()), size.copy(height = 2.dp.toPx())) }
+                        .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top,
                     content = header,
                 )
             }
-            if (body != null) Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), content = body)
-            if (panel != null) {
-                CompositionLocalProvider(LocalContentColor provides Color.White) {
-                    Column(Modifier.fillMaxWidth().background(Wash.Night).padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 6.dp), content = panel)
-                }
-            }
+            if (body != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), content = body)
+            if (panel != null) Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp), content = panel)
         }
     }
 }

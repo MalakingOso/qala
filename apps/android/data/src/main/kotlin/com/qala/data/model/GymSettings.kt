@@ -21,12 +21,35 @@ import kotlinx.serialization.json.JsonObject
  * reads as its default, so a damaged row never takes the lifting flow down.
  */
 
-/** What the plate math plans with: the bar every barbell lift starts from, the curl bar, and the plates the gym has. Pounds only. */
+/** The bars plates go on, by the exercise catalog's equipment key. */
+enum class BarKind(val equipment: String) {
+    Straight("barbell"),
+    Ez("ezbar"),
+    Trap("trapbar");
+
+    companion object {
+        /** The bar [equipment] is, null for a dumbbell, a cable and everything else with no plates to load. */
+        fun of(equipment: String?): BarKind? = entries.firstOrNull { it.equipment == equipment }
+    }
+}
+
+/** A total on one of the bars. The same weight takes different plates on each, so plates are looked up by both. */
+data class BarLoad(val bar: BarKind, val weight: Double)
+
+/** What the plate math plans with: what each bar weighs, and the plates the gym has. Pounds only. */
 data class PlateSettings(
     val defaultBar: Double = DefaultBar,
     val ezBar: Double = DefaultEzBar,
+    val trapBar: Double = DefaultTrapBar,
     val plates: List<PlateEntry> = DefaultLbPlates,
 ) {
+    /** What [bar] weighs empty. */
+    fun weightOf(bar: BarKind): Double = when (bar) {
+        BarKind.Straight -> defaultBar
+        BarKind.Ez -> ezBar
+        BarKind.Trap -> trapBar
+    }
+
     /** The 55 lb plates are optional and off until switched on, as on the web: they are in [plates] only while they are on. */
     val uses55: Boolean get() = plates.any { it.weight == OptionalPlate }
 
@@ -51,6 +74,7 @@ data class PlateSettings(
     companion object {
         const val DefaultBar = 45.0
         const val DefaultEzBar = 25.0
+        const val DefaultTrapBar = 45.0
         const val OptionalPlate = 55.0
         const val Plate55Color = "red"
 
@@ -259,6 +283,7 @@ data class GymSettings(
                 plates = PlateSettings(
                     defaultBar = bars.leaf("defaultBar", Double.serializer(), plates.defaultBar).takeIf { it in PlateSettings.BarRange } ?: plates.defaultBar,
                     ezBar = bars.leaf("ezBar", Double.serializer(), plates.ezBar).takeIf { it in PlateSettings.BarRange } ?: plates.ezBar,
+                    trapBar = bars.leaf("trapBar", Double.serializer(), plates.trapBar).takeIf { it in PlateSettings.BarRange } ?: plates.trapBar,
                     plates = bars.leaf("plates", ListSerializer(PlateEntry.serializer()), plates.plates),
                 ),
                 equipment = OwnedEquipment(

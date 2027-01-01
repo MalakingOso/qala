@@ -145,6 +145,6 @@ class TodayRouteTest {
         val headings = rule.onAllNodes(isHeading()).fetchSemanticsNodes().size
         // The page title, the hero, and the four cards below it (some may be off screen but are still composed).
         assertTrue("found $headings headings", headings >= 4)
-        rule.onNode(isHeading() and hasText("Today")).assertExists()
+        rule.onNode(isHeading() and hasContentDescription("Today")).assertExists()
     }
 }

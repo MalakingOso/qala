@@ -1,8 +1,213 @@
 {
+  "barbell": {
+    "file": "barbell.webp",
+    "w": 885,
+    "h": 900
+  },
+  "barbell_silver": {
+    "file": "barbell_silver.webp",
+    "w": 885,
+    "h": 900
+  },
   "bike": {
     "file": "bike.webp",
     "w": 255,
     "h": 360
+  },
+  "dumbbells": {
+    "file": "dumbbells.webp",
+    "w": 900,
+    "h": 817
+  },
+  "dumbbells_10": {
+    "file": "dumbbells_10.webp",
+    "w": 290,
+    "h": 277
+  },
+  "dumbbells_100": {
+    "file": "dumbbells_100.webp",
+    "w": 552,
+    "h": 495
+  },
+  "dumbbells_105": {
+    "file": "dumbbells_105.webp",
+    "w": 560,
+    "h": 502
+  },
+  "dumbbells_110": {
+    "file": "dumbbells_110.webp",
+    "w": 568,
+    "h": 509
+  },
+  "dumbbells_115": {
+    "file": "dumbbells_115.webp",
+    "w": 576,
+    "h": 515
+  },
+  "dumbbells_120": {
+    "file": "dumbbells_120.webp",
+    "w": 582,
+    "h": 522
+  },
+  "dumbbells_125": {
+    "file": "dumbbells_125.webp",
+    "w": 589,
+    "h": 528
+  },
+  "dumbbells_130": {
+    "file": "dumbbells_130.webp",
+    "w": 596,
+    "h": 534
+  },
+  "dumbbells_135": {
+    "file": "dumbbells_135.webp",
+    "w": 603,
+    "h": 540
+  },
+  "dumbbells_140": {
+    "file": "dumbbells_140.webp",
+    "w": 610,
+    "h": 546
+  },
+  "dumbbells_145": {
+    "file": "dumbbells_145.webp",
+    "w": 616,
+    "h": 552
+  },
+  "dumbbells_15": {
+    "file": "dumbbells_15.webp",
+    "w": 324,
+    "h": 304
+  },
+  "dumbbells_150": {
+    "file": "dumbbells_150.webp",
+    "w": 622,
+    "h": 557
+  },
+  "dumbbells_20": {
+    "file": "dumbbells_20.webp",
+    "w": 350,
+    "h": 324
+  },
+  "dumbbells_25": {
+    "file": "dumbbells_25.webp",
+    "w": 372,
+    "h": 343
+  },
+  "dumbbells_30": {
+    "file": "dumbbells_30.webp",
+    "w": 392,
+    "h": 358
+  },
+  "dumbbells_35": {
+    "file": "dumbbells_35.webp",
+    "w": 410,
+    "h": 373
+  },
+  "dumbbells_40": {
+    "file": "dumbbells_40.webp",
+    "w": 424,
+    "h": 386
+  },
+  "dumbbells_45": {
+    "file": "dumbbells_45.webp",
+    "w": 439,
+    "h": 398
+  },
+  "dumbbells_5": {
+    "file": "dumbbells_5.webp",
+    "w": 242,
+    "h": 239
+  },
+  "dumbbells_50": {
+    "file": "dumbbells_50.webp",
+    "w": 452,
+    "h": 410
+  },
+  "dumbbells_55": {
+    "file": "dumbbells_55.webp",
+    "w": 464,
+    "h": 420
+  },
+  "dumbbells_60": {
+    "file": "dumbbells_60.webp",
+    "w": 477,
+    "h": 430
+  },
+  "dumbbells_65": {
+    "file": "dumbbells_65.webp",
+    "w": 487,
+    "h": 438
+  },
+  "dumbbells_70": {
+    "file": "dumbbells_70.webp",
+    "w": 498,
+    "h": 448
+  },
+  "dumbbells_75": {
+    "file": "dumbbells_75.webp",
+    "w": 508,
+    "h": 456
+  },
+  "dumbbells_80": {
+    "file": "dumbbells_80.webp",
+    "w": 517,
+    "h": 465
+  },
+  "dumbbells_85": {
+    "file": "dumbbells_85.webp",
+    "w": 526,
+    "h": 473
+  },
+  "dumbbells_90": {
+    "file": "dumbbells_90.webp",
+    "w": 536,
+    "h": 480
+  },
+  "dumbbells_95": {
+    "file": "dumbbells_95.webp",
+    "w": 544,
+    "h": 488
+  },
+  "dumbbells_q10": {
+    "file": "dumbbells_q10.webp",
+    "w": 290,
+    "h": 277
+  },
+  "dumbbells_q100": {
+    "file": "dumbbells_q100.webp",
+    "w": 552,
+    "h": 495
+  },
+  "dumbbells_q140": {
+    "file": "dumbbells_q140.webp",
+    "w": 610,
+    "h": 546
+  },
+  "dumbbells_q25": {
+    "file": "dumbbells_q25.webp",
+    "w": 372,
+    "h": 343
+  },
+  "dumbbells_q45": {
+    "file": "dumbbells_q45.webp",
+    "w": 439,
+    "h": 398
+  },
+  "dumbbells_q70": {
+    "file": "dumbbells_q70.webp",
+    "w": 498,
+    "h": 448
+  },
+  "ezbar": {
+    "file": "ezbar.webp",
+    "w": 900,
+    "h": 782
+  },
+  "ezbar_silver": {
+    "file": "ezbar_silver.webp",
+    "w": 900,
+    "h": 782
   },
   "roller": {
     "file": "roller.webp",
@@ -18,6 +223,16 @@
     "file": "theragun.webp",
     "w": 360,
     "h": 273
+  },
+  "trapbar": {
+    "file": "trapbar.webp",
+    "w": 900,
+    "h": 344
+  },
+  "trapbar_silver": {
+    "file": "trapbar_silver.webp",
+    "w": 900,
+    "h": 344
   },
   "treadmill": {
     "file": "treadmill.webp",

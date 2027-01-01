@@ -1,5 +1,6 @@
 package com.qala.app.workout
 
+import com.qala.data.program.e1rmOf
 import com.qala.data.core.ExerciseMuscles
 import com.qala.data.model.WeightUnit
 
@@ -20,17 +21,16 @@ data class SessionSummary(
     val sets: Int,
     val setsByMuscle: List<Pair<String, Int>>,
     val e1rms: List<LiftE1rm>,
+    /** Weight times reps over every logged set. */
+    val moved: Double = 0.0,
+    val next: List<NextLift> = emptyList(),
 )
+
+/** What a lift with a rep target asks for next time: [up] when every set reached it. */
+data class NextLift(val name: String, val weight: Double, val up: Boolean)
 
 /** The seconds actually rested, as the rests were kept on the sets they followed. */
 fun WorkoutState.restSeconds(): Int = exercises.sumOf { ex -> ex.sets.sumOf { if (it.done) it.restTakenSec ?: 0 else 0 } }
-
-/** Epley, the engine's fallback shape: a single is itself, and sets past twelve reps say too little about a max. */
-fun e1rmOf(weight: Double, reps: Double): Double? = when {
-    weight <= 0 || reps < 1 || reps > 12 -> null
-    reps <= 1.0 -> weight
-    else -> weight * (1 + reps / 30.0)
-}
 
 /**
  * The summary of this workout finished at [finishedAtMs]. The warm-up's slice is the time its screen took (when it was measured)
@@ -60,5 +60,13 @@ fun WorkoutState.summary(finishedAtMs: Long, muscles: Map<String, ExerciseMuscle
         sets = loggedSets,
         setsByMuscle = perMuscle.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key to it.value },
         e1rms = lifts,
+        moved = movedWeight(),
+        next = exercises.mapNotNull { ex ->
+            val top = ex.topReps ?: return@mapNotNull null
+            val step = ex.step ?: return@mapNotNull null
+            val weight = ex.sets.firstOrNull { it.done }?.weight ?: return@mapNotNull null
+            val up = ex.sets.all { it.skipped || (it.done && it.reps >= top) }
+            NextLift(ex.name, if (up) weight + step else weight, up)
+        },
     )
 }

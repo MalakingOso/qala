@@ -4,28 +4,22 @@ Run headless:
 
     blender -b -P assets/3d/build_sprites.py -- --out /tmp/qala-sprites
 
-It builds a competition bumper plate, the bar and a studio from scratch (1
+It builds a competition bumper plate and a studio from scratch (1
 Blender unit = 1 inch), then renders transparent PNG sprites with one
 orthographic camera, so any sprite can be placed on the bar by translating it
 along the bar's axis on screen:
 
     plate_<weight>_<color>.png   one plate, back face centre on the origin
     face_<weight>_<color>.png    the same plate nearly face on (small chips)
-    sleeve.png                   the 16.25" sleeve and end cap, from the collar
-    bar_back.png                 collar and the shaft behind it
-    knurl_tile.png               a window of knurled shaft that tiles along the axis
-    ez_back.png                  EZ curl bar: collar, polished shaft and the bends (replaces bar_back and knurl_tile)
-    ez_hero.png                  the whole EZ bar, for a picker
     meta.json                    pixel origin of each sprite and the axis vector
 
-`--only ez` renders just the EZ parts (pack them with `pack_sprites.py ... --merge`).
+The bars are build_bars.py.
 `--icon` instead renders the app icon candidates and stops (see make_icons.py).
 `--save-blend PATH` (with `--icon`) also writes a .blend of the Qk icon plate, the one
 `build_intro.py` animates. Add `--only icon_qk_both --samples 1 --size 128` to skip the big renders.
 
 Everything is real geometry: the plate profile (raised lip, recessed groove,
-lower field, raised hub ring), raised lettering, steel insert, polished
-sleeve. Lettering is Montserrat Bold (OFL), included beside this file.
+lower field, raised hub ring), raised lettering, steel insert. Lettering is Montserrat Bold (OFL), included beside this file.
 """
 
 import json
@@ -52,7 +46,6 @@ os.makedirs(OUT, exist_ok=True)
 PX_PER_IN = 24            # sprite scale
 CANVAS = 480              # px; 20" of view
 AZ, EL = 52.0, 12.0       # camera azimuth from the plate's normal, and elevation
-SLEEVE_LEN = 16.25
 BORE_R = 1.0              # 2" bore
 
 # name -> (sRGB colour, ink)
@@ -122,11 +115,6 @@ els.new(0.72).color = (0.78, 0.80, 0.86, 1)
 bg.inputs["Strength"].default_value = 0.95
 nt.links.new(cr.outputs["Color"], bg.inputs["Color"])
 nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
-
-
-def set_lights(names, on):
-    for n in names:
-        bpy.data.objects[n].hide_render = not on
 
 
 def area(name, loc, size, energy, size_y=None):
@@ -349,151 +337,6 @@ def small_lettering(frame, weight, R, T, ring_r, field_out, inkmat):
 
 
 # ---------------------------------------------------------------------------
-# the bar
-def build_bar():
-    knurl = principled("Knurl", (0.42, 0.43, 0.46), 0.40, 1.0)
-    nt = knurl.node_tree
-    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-    tc, nz, bp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexNoise"), nt.nodes.new("ShaderNodeBump")
-    nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value = 420, 6
-    bp.inputs["Strength"].default_value = 0.0
-    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
-    nt.links.new(nz.outputs["Fac"], bp.inputs["Height"])
-    nt.links.new(bp.outputs["Normal"], b.inputs["Normal"])
-    cap = principled("Cap", (0.02, 0.10, 0.55), 0.35)
-    white = principled("CapInk", (0.95, 0.96, 1.0), 0.4)
-
-    back = new_frame("bar_back")
-    revolve("ShaftSmooth", [(0.55, -6.0), (0.55, -1.0)], CHROME, back)
-    revolve("ShaftKnurl", [(0.55, -26.0), (0.55, -6.0)], knurl, back)
-    revolve("Collar", [(0.56, -1.0), (1.42, -1.0), (1.54, -0.9), (1.54, -0.55), (1.49, -0.52), (1.49, -0.47), (1.54, -0.44),
-                       (1.54, -0.08), (1.46, 0.0), (1.16, 0.0), (1.10, -0.07), (1.02, -0.07), (0.985, 0.0)], CHROME, back)
-
-    sleeve = new_frame("sleeve")
-    L = SLEEVE_LEN
-    revolve("Sleeve", [(0.985, 0.0), (0.985, L - 0.10), (0.90, L), (0.84, L), (0.84, L - 0.07), (0.0, L - 0.07)], CHROME, sleeve)
-    revolve("CapDisc", [(0.0, L - 0.05), (0.83, L - 0.05)], cap, sleeve, steps=64)
-    text("QALA", 0.30, (0, 0.16, L - 0.035), 0, white, sleeve, "CapText1", 0.006)
-    text("28MM   45LB", 0.115, (0, -0.13, L - 0.035), 0, white, sleeve, "CapText2", 0.006)
-
-    tile = new_frame("knurl_tile")
-    revolve("KnurlLong", [(0.55, -60.0), (0.55, 20.0)], knurl, tile)
-    return back, sleeve, tile
-
-
-# ---------------------------------------------------------------------------
-# the EZ curl bar (DECISIONS L13)
-# Behind the collar this bar is not a knurled tube, so one sprite (`ez_back`:
-# collar, polished shaft, the bends) stands in for `bar_collar` and the knurl
-# tiles; the sleeve pieces are the straight bar's. `ez_hero` is the whole bar,
-# for a picker. Bends run in the vertical plane, so the low plate camera shows them.
-EZ_R = 0.50            # 1" shaft
-EZ_FILLET = 0.75       # centre-line bend radius
-EZ_HALF = 15.0         # collar face to bar centre
-EZ_SLEEVE = 7.5
-
-
-def ez_profile(back_only):
-    """Centre line as (u, rise): u inches back from the collar face, and where the
-    bent grip section starts and ends. One block of three steep jogs and two
-    shallow runs, back on the axis at the end, like the reference bar. On the
-    whole bar the block is centred; for the plate drawing it starts closer to the
-    collar so the bends show on a card that only has room for a little shaft."""
-    jog, run, up, down = 1.1, 3.6, 1.4, 2.1
-    span = 3 * jog + 2 * run
-    u0 = 6.0 if back_only else (2 * EZ_HALF - span) / 2
-    pts = [(0.0, 0.0), (u0, 0.0)]
-    u, y = u0, 0.0
-    for i in range(3):
-        u, y = u + jog, y + up
-        pts.append((u, y))
-        if i < 2:
-            u, y = u + run, y - down
-            pts.append((u, y))
-    return pts + [(2 * EZ_HALF, 0.0)], u0, u0 + span
-
-
-def fillet(pts, r, n=10):
-    """Round the corners of a 2D polyline with arcs of radius r."""
-    out = [pts[0]]
-    for p0, p1, p2 in zip(pts, pts[1:], pts[2:]):
-        v1 = Vector((p0[0] - p1[0], p0[1] - p1[1])).normalized()
-        v2 = Vector((p2[0] - p1[0], p2[1] - p1[1])).normalized()
-        ang = v1.angle(v2)
-        if abs(math.pi - ang) < 1e-4:
-            out.append(p1)
-            continue
-        d = r / math.tan(ang / 2)
-        c = Vector(p1) + (v1 + v2).normalized() * (r / math.sin(ang / 2))
-        a, b = Vector(p1) + v1 * d - c, Vector(p1) + v2 * d - c
-        a0 = math.atan2(a.y, a.x)
-        da = (math.atan2(b.y, b.x) - a0 + math.pi) % math.tau - math.pi
-        out += [(c.x + r * math.cos(a0 + da * k / n), c.y + r * math.sin(a0 + da * k / n)) for k in range(n + 1)]
-    out.append(pts[-1])
-    return out
-
-
-def tube(name, pts, mat, parent, z0=0.0):
-    """A round bar along a (u, rise) polyline; local z runs outward, so back is -u."""
-    cu = bpy.data.curves.new(name, "CURVE")
-    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = "3D", EZ_R, 8, True
-    sp = cu.splines.new("POLY")
-    sp.points.add(len(pts) - 1)
-    for p, (u, y) in zip(sp.points, pts):
-        p.co = (0.0, y, z0 - u, 1.0)
-    ob = bpy.data.objects.new(name, cu)
-    sc.collection.objects.link(ob)
-    ob.data.materials.append(mat)
-    ob.parent, ob.matrix_parent_inverse = parent, Matrix.Identity(4)
-    return ob
-
-
-def ez_shaft(parent, back_only, z0=0.0):
-    grip = principled("Grip", (0.50, 0.52, 0.55), 0.46, 1.0)
-    prof, u0, u1 = ez_profile(back_only)
-    pts = fillet(prof, EZ_FILLET)
-    cut = next(i for i, p in enumerate(pts) if p[0] > u0 - 0.5)       # polished shaft ends a little before the first bend
-    far = next(i for i, p in enumerate(pts) if p[0] > u1 + 0.5)
-    tube("EzPolishA", pts[:cut + 1], CHROME, parent, z0)
-    tube("EzGrip", pts[cut:far], grip, parent, z0)
-    tube("EzPolishB", pts[far - 1:], CHROME, parent, z0)
-
-
-def ez_collar(parent, z0=0.0, flip=False):
-    ob = revolve("Collar", [(0.56, -1.0), (1.42, -1.0), (1.54, -0.9), (1.54, -0.55), (1.49, -0.52), (1.49, -0.47), (1.54, -0.44),
-                            (1.54, -0.08), (1.46, 0.0), (1.16, 0.0), (1.10, -0.07), (1.02, -0.07), (0.985, 0.0)], CHROME, parent)
-    ob.location = (0, 0, z0)
-    if flip:
-        ob.rotation_euler = (0, math.pi, 0)
-
-
-def ez_sleeve(parent, z0=0.0, flip=False):
-    cap = principled("Cap", (0.02, 0.10, 0.55), 0.35)
-    L = EZ_SLEEVE
-    for ob in (revolve("Sleeve", [(0.985, 0.0), (0.985, L - 0.10), (0.90, L), (0.84, L), (0.84, L - 0.07), (0.0, L - 0.07)], CHROME, parent),
-               revolve("CapDisc", [(0.0, L - 0.05), (0.83, L - 0.05)], cap, parent, steps=64)):
-        ob.location = (0, 0, z0)
-        if flip:
-            ob.rotation_euler = (0, math.pi, 0)
-
-
-def build_ez_back():
-    fr = new_frame("ez_back")
-    ez_collar(fr)
-    ez_shaft(fr, True)
-    return fr
-
-
-def build_ez_hero():
-    fr = new_frame("ez_hero")
-    ez_shaft(fr, False, EZ_HALF)
-    for z0, flip in ((EZ_HALF, False), (-EZ_HALF, True)):
-        ez_collar(fr, z0, flip)
-        ez_sleeve(fr, z0, flip)
-    return fr
-
-
-# ---------------------------------------------------------------------------
 # rendering
 meta = {"px_per_in": PX_PER_IN, "canvas": CANVAS, "sprites": {}}
 
@@ -507,11 +350,10 @@ def show(frames):
                 ch.hide_render = not vis
 
 
-def render(name, frames, cam, shift=(0.0, 0.0), size=CANVAS):
+def render(name, frames, cam, size=CANVAS):
     if ONLY and name not in ONLY and name.split("_")[0] not in ONLY:
         return
     show(frames)
-    cam.data.shift_x, cam.data.shift_y = shift
     sc.render.resolution_x = sc.render.resolution_y = size
     bpy.context.view_layer.update()
     sc.render.filepath = os.path.join(OUT, name + ".png")
@@ -522,28 +364,6 @@ def render(name, frames, cam, shift=(0.0, 0.0), size=CANVAS):
         "file": name + ".png", "size": size,
         "ox": o.x * size, "oy": (1 - o.y) * size,
         "axis": [(u.x - o.x) * size, -(u.y - o.y) * size],     # px per inch, outward
-    }
-    print("rendered", name)
-
-
-def render_wide(name, frames, cam, size, origin):
-    """`render` for a canvas wider than tall, with the bar's origin put at pixel `origin`."""
-    if ONLY and name not in ONLY and name.split("_")[0] not in ONLY:
-        return
-    W, H = size
-    show(frames)
-    cam.data.shift_x = -(origin[0] - W / 2) / max(W, H)
-    cam.data.shift_y = (origin[1] - H / 2) / max(W, H)
-    sc.render.resolution_x, sc.render.resolution_y = W, H
-    bpy.context.view_layer.update()
-    sc.render.filepath = os.path.join(OUT, name + ".png")
-    bpy.ops.render.render(write_still=True)
-    o = world_to_camera_view(sc, cam, Vector((0, 0, 0)))
-    u = world_to_camera_view(sc, cam, Vector((0, -1, 0)))
-    meta["sprites"][name] = {
-        "file": name + ".png", "size": [W, H],
-        "ox": o.x * W, "oy": (1 - o.y) * H,
-        "axis": [(u.x - o.x) * W, -(u.y - o.y) * H],
     }
     print("rendered", name)
 
@@ -855,8 +675,49 @@ if "--icon" in args:
         json.dump(meta, f, indent=1)
     sys.exit(0)
 
+# ---------------------------------------------------------------------------
+# mark plates: `--marks` stamps a bumper for each plate mark reached (mock data) and an empty peg, then stops
+def arc_text(frame, word, r, size, z, mat, top, track=0.16):
+    """`word` round the plate, upright at the top or at the bottom."""
+    widths = []
+    for ch in word:
+        t = text(ch, size, (0, 0, z), 0, mat, frame, "m")
+        bpy.context.view_layer.update()
+        widths.append(t.dimensions.x or size * 0.3)
+        bpy.data.objects.remove(t, do_unlink=True)
+    half = (sum(widths) + track * (len(word) - 1)) / r / 2
+    turn = -1 if top else 1
+    a = -turn * math.pi / 2 - turn * half
+    for i, (ch, wd) in enumerate(zip(word, widths)):
+        mid = a + turn * (wd / 2) / r
+        if ch != " ":
+            text(ch, size, (r * math.cos(mid), r * math.sin(mid), z), mid + turn * math.pi / 2, mat, frame, f"arc{top}{i}")
+        a += turn * (wd + track) / r
+
+
+if "--marks" in args:
+    fcam = make_camera(6.0, 4.0, 19.0)
+    earned = {"squat": ((135, "MAR 3"), (185, "MAY 12"), (225, "DEC 2")), "bench": ((95, "MAR 5"), (135, "DEC 23")),
+              "deadlift": ((225, "APR 21"), (275, "NOV 11"), (315, "DEC 30")), "press": ((95, "DEC 2"),)}
+    colour = {95: "white", 135: "green", 185: "yellow", 225: "blue", 275: "charcoal", 315: "red"}
+    for lift, marks in earned.items():
+        for weight, date in marks:
+            name = colour[weight]
+            fr = build_plate(45, name, lettering=False)
+            ink = principled("MarkInk", (0.93, 0.95, 1.0) if COLORS[name][1] == "white" else (0.06, 0.08, 0.13), 0.42)
+            z = PLATES[45][1] - 0.08
+            arc_text(fr, lift.upper(), 5.55, 2.7 if len(lift) < 6 else 2.3, z, ink, True)
+            arc_text(fr, date, 5.55, 2.1, z, ink, False)
+            for x in (-4.95, 4.95):
+                text(str(weight), 3.2, (x, 0, z), 0, ink, fr, f"mark{x}")
+            render(f"mark_{lift}_{weight}", [fr], fcam, size=384)
+            delete_tree(fr)
+    fr = new_frame("peg")
+    revolve("Peg", [(1.9, 0.0), (1.9, 0.3), (1.0, 0.4), (1.0, 3.3), (0.86, 3.5), (0.0, 3.5)], CHROME, fr)
+    render("mark_peg", [fr], fcam, size=384)
+    sys.exit(0)
+
 cam = make_camera(AZ, EL, CANVAS / PX_PER_IN)
-back, sleeve, tile = build_bar()
 
 for weight in PLATES:
     for color in COLORS:
@@ -864,17 +725,6 @@ for weight in PLATES:
         render(f"plate_{weight:g}_{color}", [fr], cam)
         delete_tree(fr)
 
-# bar parts: shift the view so each sits in frame (more samples: mirrors are noisy)
-# lit only by the studio and the long strips along the bar, so a tube looks the
-# same everywhere along its length and its strips tile without seams
-sc.cycles.samples = max(SAMPLES, 192)
-set_lights(["Key", "Fill", "Rim", "Rake"], False)
-render("sleeve", [sleeve], cam, shift=(0.40, 0.0))
-render("bar_back", [back], cam, shift=(-0.40, 0.0))
-render("knurl_tile", [tile], cam, shift=(0.0, 0.0))
-set_lights(["Key", "Fill", "Rim", "Rake"], True)
-
-sc.cycles.samples = SAMPLES
 # nearly face-on plates for the small chips (the same sprite, from the front)
 fcam = make_camera(6.0, 4.0, 19.0)
 for weight in PLATES:
@@ -882,22 +732,6 @@ for weight in PLATES:
         fr = build_plate(weight, color, lettering=False)
         render(f"face_{weight:g}_{color}", [fr], fcam, size=192)
         delete_tree(fr)
-
-# EZ bar: the straight bar's camera, on a canvas wide enough for 30" of shaft going back
-if not ONLY or "ez" in ONLY or "ez_back" in ONLY or "ez_hero" in ONLY:
-    EZ_W, EZ_H = 760, 420
-    ecam = make_camera(AZ, EL, EZ_W / PX_PER_IN)
-    fr = build_ez_back()
-    sc.cycles.samples = max(SAMPLES, 192)
-    set_lights(["Key", "Fill", "Rim", "Rake"], False)         # as the straight bar's pieces
-    render_wide("ez_back", [fr], ecam, (EZ_W, EZ_H), (EZ_W - 100, 300))
-    set_lights(["Key", "Fill", "Rim", "Rake"], True)
-    delete_tree(fr)
-    sc.cycles.samples = SAMPLES
-    hcam = make_camera(75.0, 22.0, 900 / 20.0)
-    fr = build_ez_hero()
-    render_wide("ez_hero", [fr], hcam, (900, 360), (450, 180))
-    delete_tree(fr)
 
 with open(os.path.join(OUT, "meta_raw.json"), "w") as f:
     json.dump(meta, f, indent=1)

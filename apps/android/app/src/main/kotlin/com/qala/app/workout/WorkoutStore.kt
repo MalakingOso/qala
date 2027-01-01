@@ -11,6 +11,8 @@ import com.qala.data.core.exerciseCatalog
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.roundWeight
 import com.qala.data.db.CheckInEntity
+import com.qala.data.model.BarKind
+import com.qala.data.model.BarLoad
 import com.qala.data.model.GymSettings
 import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.PlateSettings
@@ -109,13 +111,13 @@ class WorkoutStore(
     /** The workout in progress, null before one is opened and after it is finished or discarded. */
     val state: StateFlow<WorkoutState?> = _state
 
-    private val _plateHints = MutableStateFlow<Map<Double, PlateHint>>(emptyMap())
+    private val _plateHints = MutableStateFlow<Map<BarLoad, PlateHint>>(emptyMap())
 
     /**
-     * The plates for every weight a barbell set shows, by weight (pounds on a barbell only), filled in off the main
+     * The plates for every weight a set on a bar shows, by bar and weight (pounds only), filled in off the main
      * thread as weights appear: a stepper that lands on a new weight shows its plates a moment later.
      */
-    val plateHints: StateFlow<Map<Double, PlateHint>> = _plateHints
+    val plateHints: StateFlow<Map<BarLoad, PlateHint>> = _plateHints
 
     /** What the rest planner reads for each exercise of the open workout (by exercise key); filled in the background when a workout opens. */
     @Volatile
@@ -169,7 +171,7 @@ class WorkoutStore(
     /** Set when a finish could not save the workout (the draft is kept), cleared by the next finish that does. Today shows it. */
     val saveError: StateFlow<String?> = _saveError
 
-    private val plateTried = HashSet<Double>()
+    private val plateTried = HashSet<BarLoad>()
     private var hintsFor: PlateSettings? = null
 
     private val _gym = MutableStateFlow(GymSettings())
@@ -291,7 +293,7 @@ class WorkoutStore(
     }
 
     /**
-     * Asks the plate math (Rust, so off the main thread) on [plates] for each barbell weight in [s] it has not answered yet.
+     * Asks the plate math (Rust, so off the main thread) on [plates] for each bar and weight in [s] it has not answered yet.
      * The answers already there stay until their replacements come, so a plate change never blanks a sleeve.
      */
     private suspend fun fillPlateHints(s: WorkoutState, plates: PlateSettings) {
@@ -299,9 +301,9 @@ class WorkoutStore(
             hintsFor = plates
             plateTried.clear()
         }
-        val missing = s.plateWeights().filter { plateTried.add(it) }
+        val missing = s.plateLoads().filter { plateTried.add(it) }
         if (missing.isEmpty()) return
-        val answers = withContext(env.work) { missing.mapNotNull { w -> PlateMath.hint(w, plates)?.let { w to it } }.toMap() }
+        val answers = withContext(env.work) { missing.mapNotNull { l -> PlateMath.hint(l.weight, plates, l.bar)?.let { l to it } }.toMap() }
         if (answers.isNotEmpty()) _plateHints.update { it + answers }
     }
 
@@ -337,6 +339,8 @@ class WorkoutStore(
                 planned, env.ids.next(), now,
                 prescribed = { rounded[it.key] ?: it.sets },
                 lastTime = { k -> planned.lastTime[k]?.let(::lastTimeLine) },
+                past = { k -> planned.past[k].orEmpty() },
+                best = { k -> planned.best[k] },
                 ramps = { ramps[it.key].orEmpty() },
                 forWarmup = forWarmup,
             ).let { st ->
@@ -422,21 +426,21 @@ class WorkoutStore(
     }
 
     /**
-     * The sets of each barbell lift in [day] with their weights rounded to what the saved plates can load, by exercise key
-     * (D33; pounds on a barbell only, other lifts keep the program's numbers). Rust, so off the main thread.
+     * The sets of each lift on a bar in [day] with their weights rounded to what the saved plates can load, by exercise key
+     * (D33; pounds on a straight, EZ or trap bar only, other lifts keep the program's numbers). Rust, so off the main thread.
      */
     private suspend fun roundedPrescriptions(day: PlannedDay): Map<String, List<PlannedSet>> {
         val setup = _gym.value.plates
         return withContext(env.work) {
-            day.plan.exercises.filter { PlateMath.applies(day.unit, it.equipment == "barbell") }.associate { it.key to roundSets(it.sets, setup) }
+            day.plan.exercises.mapNotNull { ex -> PlateMath.barOf(day.unit, ex.equipment)?.let { ex.key to roundSets(ex.sets, setup, it) } }.toMap()
         }
     }
 
     /** Only a set whose own unit is pounds is rounded: a kilogram set in a pound program has no inventory to round to. */
-    private fun roundSets(sets: List<PlannedSet>, setup: PlateSettings): List<PlannedSet> =
+    private fun roundSets(sets: List<PlannedSet>, setup: PlateSettings, bar: BarKind): List<PlannedSet> =
         sets.map { s ->
             val w = s.weight
-            if (w != null && PlateMath.applies(s.unit, true)) s.copy(weight = QalaCore.roundWeight(w, setup.defaultBar, setup.plates)) else s
+            if (w != null && s.unit == WeightUnit.Lb) s.copy(weight = QalaCore.roundWeight(w, setup.weightOf(bar), setup.plates)) else s
         }
 
     private fun edit(change: (WorkoutState) -> WorkoutState) = _state.update { it?.let(change) }
@@ -528,7 +532,7 @@ class WorkoutStore(
 
     /** [weight] of [ex] rounded down to what its plates (or its dumbbell steps) can make. */
     private fun lowerLoad(ex: ExerciseState, weight: Double): Double {
-        if (ex.barbell) return PlateMath.floor(weight, _gym.value.plates)
+        ex.bar?.let { return PlateMath.floor(weight, _gym.value.plates, it) }
         val step = weightStep(ex.unit)
         return Math.floor(weight / step + 1e-9) * step
     }
@@ -553,7 +557,7 @@ class WorkoutStore(
                 val entry = ex.completedEntry()
                 val updated = withContext(env.work) { service.afterSet(s.day, ex.key, entry, ref.set) }
                 if (updated != entry) {
-                    val planned = if (ex.barbell) withContext(env.work) { roundSets(plannedSets(updated, ex.unit), _gym.value.plates) } else null
+                    val planned = ex.bar?.let { bar -> withContext(env.work) { roundSets(plannedSets(updated, ex.unit), _gym.value.plates, bar) } }
                     _state.update { it?.withUpdatedEntry(ref.exercise, updated, planned) }
                 }
             }
@@ -562,15 +566,15 @@ class WorkoutStore(
 
     /**
      * The plates for the set the rest is for, and how to get there from the set just done, put into the running rest. Both
-     * need a barbell in pounds: moving to a dumbbell or a cable leaves them out, and the instruction needs the set before it
-     * to have been on a bar too. Worked out again whenever [key] changes, so editing either weight moves the sleeve.
+     * need a bar in pounds: moving to a dumbbell or a cable leaves them out, and the instruction needs the set before it
+     * to have been on the same bar. Worked out again whenever [key] changes, so editing either weight moves the sleeve.
      */
     private suspend fun restPlates(key: PlatesKey, setup: PlateSettings) {
         val answer = withContext(env.work) {
-            val next = key.nextWeight?.takeIf { key.nextBarbell }
-            val hint = next?.let { PlateMath.hint(it, setup) }
-            val from = key.fromWeight?.takeIf { key.fromBarbell }
-            val change = if (hint != null && from != null) PlateMath.hint(from, setup)?.let { PlateMath.change(it.perSide, next, setup)?.instruction } else null
+            val bar = key.nextBar ?: return@withContext Triple(null, null, null)
+            val hint = key.nextWeight?.let { PlateMath.hint(it, setup, bar) }
+            val from = key.fromWeight?.takeIf { key.fromBar == bar }
+            val change = if (hint != null && from != null) PlateMath.hint(from, setup, bar)?.let { PlateMath.change(it.perSide, key.nextWeight, setup, bar)?.instruction } else null
             Triple(hint?.perSide, change, hint?.total)
         }
         // A weight edited while this was being worked out has a newer key and its own answer coming.
@@ -652,7 +656,7 @@ class WorkoutStore(
             val first = old.sets.firstOrNull { !it.skipped }
             val plan = withContext(env.work) {
                 planWarmupFor(
-                    listOf(WarmupExercise(exercise.id, exercise.name, start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, barbell = equipment == "barbell")),
+                    listOf(WarmupExercise(exercise.id, exercise.name, start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, bar = BarKind.of(equipment ?: exercise.defaultEquipment))),
                     start.unit,
                 )
             }
@@ -668,7 +672,7 @@ class WorkoutStore(
 
     /**
      * Where the weight step of a swap in the plan starts (S61): a weight the lifter can do for 5 on the new lift, from its best estimated 1RM on this
-     * equipment in the history, else the catalog's starting weight. On a barbell it is rounded to the plates; otherwise to the nearest half unit.
+     * equipment in the history, else the catalog's starting weight. On a bar it is rounded to the plates; otherwise to the nearest half unit.
      */
     suspend fun fiveRepStart(exercise: CatalogExercise, equipment: String?): Double {
         val unit = settings.settings.first().unit
@@ -677,7 +681,7 @@ class WorkoutStore(
         val raw = best?.let { it * Builtins.FiveRepShare } ?: exercise.startingWeight(unit)
         val setup = _gym.value.plates
         return withContext(env.work) {
-            if (PlateMath.applies(unit, (equipment ?: exercise.defaultEquipment) == "barbell")) QalaCore.roundWeight(raw, setup.defaultBar, setup.plates) else Math.round(raw * 2) / 2.0
+            PlateMath.barOf(unit, equipment ?: exercise.defaultEquipment)?.let { QalaCore.roundWeight(raw, setup.weightOf(it), setup.plates) } ?: (Math.round(raw * 2) / 2.0)
         }
     }
 
@@ -699,7 +703,7 @@ class WorkoutStore(
             ?: return result
         val rounded = roundedPrescriptions(planned)
         val ramps = rampsFor(planned)
-        val fresh = WorkoutState.exerciseOf(ex, planned.unit, rounded[ex.key] ?: ex.sets, planned.lastTime[ex.oneRepMaxKey]?.let(::lastTimeLine), ramps[ex.key].orEmpty())
+        val fresh = WorkoutState.exerciseOf(ex, planned.unit, rounded[ex.key] ?: ex.sets, planned.lastTime[ex.oneRepMaxKey]?.let(::lastTimeLine), ramps[ex.key].orEmpty(), planned.past[ex.oneRepMaxKey].orEmpty(), planned.best[ex.oneRepMaxKey])
         edit { it.replacePlanned(index, fresh) }
         return result
     }
@@ -803,7 +807,7 @@ class WorkoutStore(
                 reps = top?.reps ?: ex.sets.firstOrNull()?.reps ?: 5.0,
                 repsLabel = top?.let { repsTarget(it) } ?: ex.sets.firstOrNull()?.let { repsTarget(it) }.orEmpty(),
                 reference = oneRepMax(planned.exerciseData, ex, planned.unit),
-                barbell = ex.equipment == "barbell",
+                bar = BarKind.of(ex.equipment),
             )
         }
         return planWarmupFor(exercises, planned.unit, zeroGear = planned.programId == VacationProgram.ID)

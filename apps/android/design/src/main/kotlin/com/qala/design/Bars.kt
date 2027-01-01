@@ -49,19 +49,19 @@ val TabBarHeight = 72.dp
  */
 val LocalBarClearance = androidx.compose.runtime.compositionLocalOf { 0.dp }
 
-private val GlassFill = Color(0xEB160D08)
+private val GlassFill = Kit.Card
 private val GlassRule = Color(0x29FFFFFF)
-private val GlassInactive = Color(0xFFBCC5DA)
-private val GlassEmber = Color(0xFFE0652B)
+private val GlassInactive = Kit.Sand
+private val GlassEmber = Kit.Red
 private val IslandShadow = QalaShadow(dx = 2.dp, dy = 4.dp, color = Color(0, 0, 0, 80), ringWidth = 0.dp, ringColor = Color.Transparent)
 
 private val TabLabel = QalaType.button.copy(fontSize = 13.sp, lineHeight = 16.sp)
 
 /** The island's own height: the rest of [TabBarHeight] is the 8 dp of air above and below it. */
-private val IslandHeight = 56.dp
+private val IslandHeight = 50.dp
 
 /** The page left either side of the island: less than the 16 dp the cards keep, so the bar reads a touch wider than the cards above it. */
-private val IslandMargin = 10.dp
+private val IslandMargin = 14.dp
 
 /**
  * The bottom tab bar, a dark island that floats in the [TabBarHeight] zone above the navigation inset (S50): 56 dp tall, fully rounded,
@@ -88,7 +88,7 @@ fun TabBar(
                 .fillMaxWidth()
                 .padding(horizontal = IslandMargin)
                 .height(IslandHeight)
-                .beamerSurface(GlassFill, GlassRule, IslandHeight / 2, IslandShadow, borderWidth = 1.dp)
+                .kitSurface(Kit.Card, IslandHeight / 2)
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -100,7 +100,7 @@ fun TabBar(
                     Modifier
                         .weight(1f + 1.3f * open)
                         .fillMaxHeight()
-                        .background(GlassEmber.copy(alpha = open), CircleShape)
+                        .background(Kit.Red.copy(alpha = open), CircleShape)
                         .selectable(
                             selected = active,
                             interactionSource = remember { MutableInteractionSource() },
@@ -109,7 +109,7 @@ fun TabBar(
                             onClick = { onSelect(i) },
                         )
                         .semantics { text = AnnotatedString(item.label) },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     QalaIcon(item.icon, null, size = 22.dp, tint = if (active) Color.White else GlassInactive)
@@ -118,7 +118,7 @@ fun TabBar(
                         QalaText(
                             item.label,
                             Modifier.clearAndSetSemantics { },
-                            TabLabel,
+                            KitType.title(13, 1.2f),
                             Color.White.copy(alpha = open),
                             maxLines = 1,
                         )

@@ -1,5 +1,7 @@
 package com.qala.design
 
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -39,7 +41,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +57,7 @@ import androidx.compose.ui.unit.sp
 
 private const val OpenMs = 240
 private const val CloseMs = 200
-private val SheetRadius = 12.dp
+private val SheetRadius = 0.dp
 
 /** A sheet tells the shell it is up (+1) and gone (-1), so the tab bar does not draw over it. */
 val LocalSheetCover = staticCompositionLocalOf<(Int) -> Unit> { {} }
@@ -106,7 +107,7 @@ fun QalaSheet(
         onDispose { cover(-1) }
     }
 
-    val c = Qala.colors
+    val c = Kit.CardColors
     val rail = railColors()
     val shape = RoundedCornerShape(topStart = SheetRadius, topEnd = SheetRadius)
     Box(modifier.fillMaxSize()) {
@@ -123,26 +124,15 @@ fun QalaSheet(
                 },
         )
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), contentAlignment = Alignment.BottomCenter) {
-            Column(
+            OnCard { Column(
                 Modifier
                     .widthIn(max = ContentMaxWidth)
                     .fillMaxWidth()
                     .graphicsLayer { translationY = size.height * (1f - progress.value) }
                     .drawBehind {
-                        // The sheet runs off the bottom of the screen, so its own bottom edge is never drawn: the fill
-                        // and the border are taller than the box. The shadow sits 4 dp above the top edge.
-                        val below = 24.dp.toPx()
-                        val radius = CornerRadius(SheetRadius.toPx())
-                        val border = QalaTokens.borderWidth.toPx()
-                        drawRoundRect(c.shadowCard.color, Offset(0f, -4.dp.toPx()), Size(size.width, size.height + below), radius)
-                        drawRoundRect(c.bg, Offset.Zero, Size(size.width, size.height + below), radius)
-                        drawRoundRect(
-                            c.borderStrong,
-                            Offset(border / 2, border / 2),
-                            Size(size.width - border, size.height + below),
-                            CornerRadius((SheetRadius.toPx() - border / 2).coerceAtLeast(0f)),
-                            style = Stroke(border),
-                        )
+                        // The sheet runs off the bottom of the screen, so the fill is taller than the box. `.q-sheet` has a red edge.
+                        drawRect(c.bg, Offset.Zero, Size(size.width, size.height + 24.dp.toPx()))
+                        drawRect(Kit.Red, Offset.Zero, Size(size.width, 6.dp.toPx()))
                     }
                     .pointerInput(Unit) { detectTapGestures { } }          // a tap on the sheet is not a tap on the scrim
                     .semantics {
@@ -160,27 +150,20 @@ fun QalaSheet(
                                 onDragEnd = { if (travelled > 56.dp.toPx()) onClose() },
                             ) { _, delta -> travelled += delta }
                         }
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 6.dp),
                 ) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(bottom = 10.dp)
-                            .background(c.borderStrong, RoundedCornerShape(2.dp))
-                            .height(4.dp)
-                            .widthIn(min = 36.dp),
-                    )
                     // The hint sits beside the title when both fit and drops under it when not: in one row a long hint took all
                     // the width, and the title vanished.
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        QalaText(
+                        CapsText(
                             title,
-                            Modifier.align(Alignment.Bottom).padding(end = 12.dp).semantics { heading() },
-                            QalaType.pageTitle.copy(fontSize = 24.sp, lineHeight = 28.sp),
+                            Modifier.align(Alignment.Bottom).padding(end = 12.dp),
+                            KitType.title(34, 1f).copy(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, -2f))),
                             c.fg,
                             maxLines = 2,
+                            isHeading = true,
                         )
-                        if (hint != null) QalaText(hint, Modifier.align(Alignment.Bottom), QalaType.hint, c.fgMuted)
+                        if (hint != null) QalaText(hint, Modifier.align(Alignment.Bottom), KitType.ui(13f), c.fg)
                     }
                 }
                 val scroll = rememberScrollState()
@@ -189,17 +172,17 @@ fun QalaSheet(
                         .weight(1f, fill = false)
                         .fadeEdges(scroll)          // a row running out of the sheet fades instead of being sliced
                         .verticalScroll(scroll)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 14.dp),
                     content = body,
                 )
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
                     content = footer,
                 )
-            }
+            } }
         }
     }
 }

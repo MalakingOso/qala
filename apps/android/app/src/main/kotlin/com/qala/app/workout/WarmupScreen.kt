@@ -1,5 +1,8 @@
 package com.qala.app.workout
 
+import com.qala.design.SecondaryButton
+import com.qala.design.CircleButton
+import com.qala.design.KitHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -101,15 +103,14 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
 
     Column(Modifier.fillMaxSize()) {
         val ready = (load as? WarmupLoad.Ready)?.view
-        WashHead(
+        KitHeader(
             title = "Warm-up",
-            kicker = if (ready != null) "Before ${ready.dayName} · ${if (ready.blocksOff) "ramp sets only" else "${ready.plan.minutes} min"}" else "Before the lift",
+            small = if (ready != null) "Before ${ready.dayName} · ${if (ready.blocksOff) "ramp sets only" else "${ready.plan.minutes} min"}" else "Before the lift",
             onBack = onBack,
-            modifier = Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp),
         ) {
             if (ready != null) {
-                GlassButton(onAllExercises, icon = QalaIcons.LayoutGrid, description = "All exercises")
-                GlassButton(onSkip, label = "Skip")
+                CircleButton(QalaIcons.LayoutGrid, "All exercises", onAllExercises)
+                SecondaryButton("Skip", onSkip, small = true)
             }
         }
         val scroll = rememberScrollState()
@@ -253,8 +254,8 @@ private fun WarmupCard(title: String, time: String, content: @Composable () -> U
     val c = Qala.colors
     WashCard {
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            QalaText(title, Modifier.weight(1f).semantics { heading() }, QalaType.cardTitle, c.fg)
-            QalaText(time, style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = c.fgMuted, maxLines = 1)
+            QalaText(title, Modifier.weight(1f).semantics { heading() }, QalaType.cardTitle, Qala.colors.fg)
+            QalaText(time, style = QalaType.hint.copy(fontSize = 11.5.sp, lineHeight = 15.sp), color = Qala.colors.fgMuted, maxLines = 1)
         }
         content()
     }
@@ -284,15 +285,15 @@ private fun CheckRow(
         Box(
             Modifier
                 .size(24.dp)
-                .background(if (done) c.progressFill else Color.Transparent, RoundedCornerShape(QalaTokens.radius))
-                .border(QalaTokens.borderWidth, if (done) c.progressFill else c.borderStrong, RoundedCornerShape(QalaTokens.radius)),
+                .background(if (done) Qala.colors.progressFill else Color.Transparent, RoundedCornerShape(QalaTokens.radius))
+                .border(QalaTokens.borderWidth, if (done) Qala.colors.progressFill else Qala.colors.borderStrong, RoundedCornerShape(QalaTokens.radius)),
             contentAlignment = Alignment.Center,
         ) {
             if (done) QalaIcon(QalaIcons.Check, null, size = 16.dp, tint = Color.White)
         }
         Column(Modifier.weight(1f)) {
-            QalaText(title, style = QalaType.bodyStrong, color = if (done) c.fgMuted else c.fg)
-            QalaText(detail, style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 17.sp), color = c.fgMuted)
+            QalaText(title, style = QalaType.bodyStrong, color = if (done) Qala.colors.fgMuted else Qala.colors.fg)
+            QalaText(detail, style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 17.sp), color = Qala.colors.fgMuted)
         }
         trailing?.invoke()
     }

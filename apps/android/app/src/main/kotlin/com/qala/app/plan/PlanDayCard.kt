@@ -1,6 +1,18 @@
 package com.qala.app.plan
 
-import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
+import com.qala.app.exercise.gearOf
+import com.qala.design.GearSlot
+import com.qala.design.QalaGear
+import com.qala.design.kitCard
+import com.qala.design.OnCard
+import com.qala.design.KitType
+import com.qala.design.KitChips
+import com.qala.design.Kit
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,8 +22,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,7 +33,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
 import com.qala.app.LocalPush
 import com.qala.app.Route
@@ -35,19 +44,16 @@ import com.qala.app.today.Destination
 import com.qala.app.today.vector
 import com.qala.data.core.PlateEntry
 import com.qala.data.model.GymSettings
-import com.qala.design.ChoiceChip
-import com.qala.design.GroupLabel
-import com.qala.design.IconTile
 import com.qala.design.PrimaryButton
-import com.qala.design.Qala
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
-import com.qala.design.SheetCard
 
-/** The selected day on a sheet card. Today's eyebrow is ember, and its button is the one ember fill on the screen. */
+/**
+ * The selected day on a dark card (`.q-day`): a red top edge on today's, a cream one on any other; the eyebrow, the day's name at
+ * 44 sp, what is on it, its button and then the views and the exercises.
+ */
 @Composable
 internal fun DayCardView(
     card: DayCard,
@@ -56,136 +62,128 @@ internal fun DayCardView(
     onExercise: (ExerciseRef) -> Unit,
     modifier: Modifier = Modifier,
     runModifier: Modifier = Modifier,
+    /** In Today's drawer: the day to read, with no buttons or views of its own (Today's are above it) and a smaller name. */
+    bare: Boolean = false,
+    eyebrow: String = card.eyebrow,
+    /** The top edge: red on today's day, cream on any other. */
+    edge: Color = if (card.hero) Kit.Red else Kit.Cream,
 ) {
-    val c = Qala.colors
     val push = LocalPush.current
-    SheetCard(modifier) {
-        GroupLabel(card.eyebrow, color = if (card.hero) c.accent else c.fgMuted)
-        if (card.reason != null) {
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconTile(skipIcon(card.reason))
-                Column {
-                    QalaText(card.title, Modifier.semantics { heading() }, QalaType.cardTitle)
-                    card.subtitle?.let { QalaText(it, style = QalaType.hint, color = c.fgMuted) }
+    OnCard {
+        Column(
+            modifier
+                .fillMaxWidth()
+                .kitCard()
+                .clip(RoundedCornerShape(Kit.CardRadius))
+                .drawBehind { drawRect(edge, size = Size(size.width, 6.dp.toPx())) }
+                .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 12.dp),
+        ) {
+            QalaText(eyebrow.uppercase(), style = KitType.title(11, 1.3f), color = Kit.RedOnCard)
+            if (card.reason != null) {
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QalaIcon(skipIcon(card.reason), null, size = 28.dp, tint = Kit.Cream)
+                    Column {
+                        QalaText(card.title.uppercase(), Modifier.semantics { heading(); contentDescription = card.title }, KitType.title(30, 1f), Kit.Cream)
+                        card.subtitle?.let { QalaText(it, style = KitType.ui(12.5f), color = Kit.Sand) }
+                    }
+                }
+            } else {
+                QalaText(card.title.uppercase(), Modifier.semantics { heading(); contentDescription = card.title }, KitType.title(if (bare) 36 else 44, 0.98f), Kit.Cream)
+                card.subtitle?.let { QalaText(it, style = KitType.ui(13f, italic = true), color = Kit.Sand) }
+            }
+            card.detail?.let { QalaText(it, Modifier.padding(top = 6.dp), KitType.mono(11.5f), Kit.Sand) }
+            card.lines.forEach { QalaText(it, Modifier.padding(top = 8.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
+            card.note?.let { QalaText("Note: $it", Modifier.padding(top = 6.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
+            card.cta?.takeUnless { bare }?.let {
+                Spacer(Modifier.height(10.dp))
+                PrimaryButton(it.label, onClick = { onGo(it.to) }, large = true, icon = it.icon.vector())
+                card.ctaNote?.let { note -> QalaText(note, Modifier.padding(top = 6.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
+            }
+            card.secondary?.takeUnless { bare }?.let {
+                Spacer(Modifier.height(if (card.cta == null) 10.dp else 8.dp))
+                SecondaryButton(it.label, onClick = {
+                    val lift = card.sessionId
+                    val ran = card.runId
+                    when {
+                        it.label == "Review" && lift != null -> push(Route.LiftDetail(lift))
+                        it.label == "Review" && ran != null -> push(Route.RunDetail(ran))
+                        else -> onGo(it.to)
+                    }
+                })
+            }
+            if (card.views.isNotEmpty() && !bare) {
+                KitChips(card.views.map { it to it.label }, card.view, onPick, Modifier.padding(top = 10.dp))
+            }
+            if (card.exercises.isNotEmpty()) ExerciseList(card, onExercise, bare)
+            card.run?.let { run ->
+                Row(
+                    runModifier
+                        .fillMaxWidth()
+                        .then(run.id?.let { id -> Modifier.clickable(onClickLabel = "Open run") { push(Route.RunDetail(id)) } } ?: Modifier)
+                        .padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QalaIcon(QalaIcons.SportShoe, null, size = 20.dp, tint = Kit.Cream)
+                    Column(Modifier.weight(1f)) {
+                        QalaText(run.title.uppercase(), style = KitType.title(21, 1f), color = Kit.Cream)
+                        QalaText(run.line, style = KitType.mono(12f, line = 1.7f), color = Kit.Sand)
+                    }
+                    if (run.id != null) QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = Kit.Cream)
                 }
             }
-        } else {
-            QalaText(card.title, Modifier.padding(top = 6.dp).semantics { heading() }, QalaType.stageTitle.copy(fontSize = 26.sp, lineHeight = 30.sp))
-            card.subtitle?.let { QalaText(it, Modifier.padding(top = 4.dp), QalaType.hint, c.fgMuted) }
+            card.footnote?.takeUnless { bare }?.let { QalaText(it, Modifier.padding(top = 8.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
         }
-        card.detail?.let {
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                QalaIcon(QalaIcons.ListChecks, null, size = 16.dp, tint = c.fgSecondary)
-                QalaText(it, style = QalaType.body.copy(fontSize = QalaType.groupLabel.fontSize), color = c.fgSecondary)
-            }
-        }
-        card.lines.forEach { QalaText(it, Modifier.padding(top = 10.dp), BodyStyle, c.fgSecondary) }
-        card.note?.let { QalaText("Note: $it", Modifier.padding(top = 6.dp), QalaType.hint, c.fgMuted) }
-        card.cta?.let {
-            Spacer(Modifier.height(18.dp))
-            PrimaryButton(it.label, onClick = { onGo(it.to) }, large = true, icon = it.icon.vector())
-            card.ctaNote?.let { note -> QalaText(note, Modifier.padding(top = 8.dp), QalaType.hint, c.fgMuted) }
-        }
-        card.secondary?.let {
-            Spacer(Modifier.height(if (card.cta == null) 18.dp else 8.dp))
-            SecondaryButton(it.label, onClick = {
-                val lift = card.sessionId
-                val ran = card.runId
-                when {
-                    it.label == "Review" && lift != null -> push(Route.LiftDetail(lift))
-                    it.label == "Review" && ran != null -> push(Route.RunDetail(ran))
-                    else -> onGo(it.to)
-                }
-            })
-        }
-        if (card.views.isNotEmpty()) {
-            Row(
-                Modifier.padding(top = 18.dp).fillMaxWidth().selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                card.views.forEach { view -> ChoiceChip(view.label, view == card.view, onClick = { onPick(view) }, Modifier.weight(1f)) }
-            }
-        }
-        if (card.exercises.isNotEmpty()) ExerciseList(card, onExercise)
-        card.run?.let { run ->
-            Row(
-                // The last exercise row has its own bottom padding, so the rule sits right under it.
-                runModifier
-                    .padding(top = if (card.exercises.isEmpty()) 12.dp else 0.dp)
-                    .fillMaxWidth()
-                    .rule()
-                    .then(run.id?.let { id -> Modifier.clickable(onClickLabel = "Open run") { push(Route.RunDetail(id)) } } ?: Modifier)
-                    .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                QalaIcon(QalaIcons.SportShoe, null, size = 20.dp, tint = c.fgSecondary)
-                Column(Modifier.weight(1f)) {
-                    QalaText(run.title, style = QalaType.bodyStrong, color = c.fg)
-                    QalaText(run.line, style = Mono, color = c.fgSecondary)
-                }
-                if (run.id != null) QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = c.fgMuted)
-            }
-        }
-        card.footnote?.let { QalaText(it, Modifier.padding(top = 12.dp), QalaType.hint, c.fgMuted) }
     }
 }
 
-private val Mono = QalaType.log
-
-/** A 1 dp rule across the top of the element, in the card border's colour. */
 @Composable
-private fun Modifier.rule(): Modifier {
-    val color = Qala.colors.border
-    return drawBehind { drawRect(color, Offset.Zero, Size(size.width, 1.dp.toPx())) }
-}
-
-@Composable
-private fun ExerciseList(card: DayCard, onExercise: (ExerciseRef) -> Unit) {
-    val c = Qala.colors
+private fun ExerciseList(card: DayCard, onExercise: (ExerciseRef) -> Unit, bare: Boolean) {
     val rows = if (card.view == PlanView.WarmUp) card.exercises.filter { it.warmups.isNotEmpty() } else card.exercises
     // Plate faces next to the prescribed weights, as "Show plates" in Settings has them (S46).
     val gym by LocalAppContainer.current.settings.gym.collectAsState(initial = GymSettings())
-    val perSide = rememberPerSide(rows.flatMap { it.plateWeights }.filterNotNull(), gym.plates, enabled = gym.rest.showPlates && card.view != PlanView.WarmUp)
-    Column(Modifier.padding(top = 12.dp)) {
+    val perSide = rememberPerSide(rows.flatMap { it.plateLoads }.filterNotNull(), gym.plates, enabled = gym.rest.showPlates && card.view != PlanView.WarmUp)
+    Column(Modifier.padding(top = 2.dp)) {
         rows.forEachIndexed { i, e ->
+            // The drawer draws no rule under its last row.
+            val rule = !bare || card.run != null || i < rows.lastIndex
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (i == 0) Modifier else Modifier.rule())
                     .then(if (e.exerciseId.isEmpty()) Modifier else Modifier.clickable(onClickLabel = "Open ${e.name}") { onExercise(ExerciseRef(e.exerciseId, e.equipment)) })
-                    .defaultMinSize(minHeight = 48.dp)
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .drawBehind { if (rule) drawRect(Kit.Cream.copy(alpha = 0.14f), Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
+                    .defaultMinSize(minHeight = if (bare) 54.dp else 48.dp)
+                    .padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    QalaText(e.name, style = QalaType.bodyStrong, color = c.fg)
+                    QalaText(e.name.uppercase(), Modifier.semantics { contentDescription = e.name }, KitType.title(21, 1f), Kit.Cream)
                     when (card.view) {
-                        PlanView.Overview -> QalaText(e.scheme, Modifier.padding(top = 2.dp), Mono, c.fgSecondary)
-                        PlanView.EverySet -> SetLines(e.sets, e.plateWeights.map { w -> w?.let { perSide[it] } }, gym.plates.plates)
+                        PlanView.Overview -> QalaText(e.scheme, style = KitType.mono(12f, line = 1.7f), color = Kit.Sand)
+                        PlanView.EverySet -> SetLines(e.sets, e.plateLoads.map { l -> l?.let { perSide[it] } }, gym.plates.plates)
                         PlanView.WarmUp -> SetLines(e.warmups)
                     }
                 }
-                // The heaviest set's plates, once for the exercise, at the row's end.
-                if (card.view == PlanView.Overview) {
-                    e.plateWeights.filterNotNull().maxOrNull()?.let { w -> perSide[w]?.let { PlateFaces(it, gym.plates.plates, Modifier.widthIn(max = 148.dp), height = 28f) } }
-                }
-                if (e.exerciseId.isNotEmpty()) QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = c.fgMuted)
+                // The heaviest set's plates, once for the exercise, in a column of their own, beside a dumbbell, EZ or trap bar when that is what it is.
+                val faces = if (card.view == PlanView.Overview) e.plateLoads.filterNotNull().maxByOrNull { it.weight }?.let { perSide[it] } else null
+                val gear = gearOf(e.equipment).takeIf { it != QalaGear.Barbell }
+                if (gear != null) GearSlot(gear, width = 52.dp, height = 36.dp)
+                if (faces != null) PlateFaces(faces, gym.plates.plates, Modifier.width((if (bare) 158.dp else 132.dp) - if (gear != null) 60.dp else 0.dp), height = 28f)
+                if (e.exerciseId.isNotEmpty() && !bare) QalaIcon(QalaIcons.ChevronRight, null, size = 18.dp, tint = Kit.Cream)
             }
         }
-        if (rows.isEmpty()) QalaText("No warm-up sets are planned.", Modifier.padding(vertical = 10.dp), QalaType.hint, c.fgMuted)
+        if (rows.isEmpty()) QalaText("No warm-up sets are planned.", Modifier.padding(vertical = 10.dp), KitType.ui(12.5f, italic = true), Kit.Sand)
     }
 }
 
 @Composable
 private fun SetLines(sets: List<String>, faces: List<List<Double>?> = emptyList(), inventory: List<PlateEntry> = emptyList()) {
-    val c = Qala.colors
-    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column {
         sets.forEachIndexed { i, text ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                QalaText("${i + 1}", style = Mono, color = c.fgMuted)
-                QalaText(text, style = Mono, color = c.fgSecondary)
+            Row(Modifier.defaultMinSize(minHeight = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                QalaText("${i + 1}", Modifier.width(12.dp), KitType.mono(12f), Kit.Sand)
+                QalaText(text, style = KitType.mono(12f), color = Kit.Sand)
                 faces.getOrNull(i)?.let { PlateFaces(it, inventory) }
             }
         }

@@ -2,6 +2,7 @@ package com.qala.app.workout
 
 import com.qala.data.core.AutoregAction
 import com.qala.data.core.AutoregWhy
+import com.qala.data.model.BarKind
 import com.qala.data.model.WeightUnit
 import kotlinx.serialization.Serializable
 
@@ -45,9 +46,9 @@ data class PlatesKey(
     val next: SetRef,
     val startedAtMs: Long,
     val nextWeight: Double?,
-    val nextBarbell: Boolean,
+    val nextBar: BarKind?,
     val fromWeight: Double?,
-    val fromBarbell: Boolean,
+    val fromBar: BarKind?,
 )
 
 /** What a grind changed: the load of the [sets] still to do went down by [percent] (to [weight] on the next of them) or they were dropped. */

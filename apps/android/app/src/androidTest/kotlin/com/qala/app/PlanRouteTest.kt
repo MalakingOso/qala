@@ -76,7 +76,7 @@ class PlanRouteTest {
     private fun waitFor(timeoutMs: Long = 120_000, condition: () -> Boolean) = rule.waitUntil(timeoutMs, condition)
 
     private fun textShown(text: String, substring: Boolean = false) =
-        rule.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+        rule.onAllNodes(hasText(text, substring = substring, ignoreCase = true)).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitForText(text: String, substring: Boolean = false) = waitFor { textShown(text, substring) }
 
@@ -118,8 +118,8 @@ class PlanRouteTest {
         openPlan()
         dayTab("Sunday").performClick()
         waitForText("REST DAY", substring = true)
-        rule.onNodeWithText("Rest day").assertExists()
-        rule.onNodeWithText("Start workout").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Rest day").assertExists()
+        rule.onNodeWithText("Start workout", ignoreCase = true).assertDoesNotExist()
     }
 
     @Test
@@ -131,11 +131,11 @@ class PlanRouteTest {
         runBlocking { container.availability.skip(today, SkipReason.Vacation, note = "Cabin") }
         openPlan()
         waitForText("SKIPPED, VACATION · SHIFTS THE PLAN", substring = true)
-        rule.onNodeWithText("On vacation").assertExists()
+        rule.onNodeWithContentDescription("On vacation").assertExists()
         rule.onNodeWithText("Away from training. The plan shifts out.").assertExists()
         waitFor { textShown("The lift moves to ", substring = true) }
         rule.onNodeWithText("Note: Cabin").assertExists()
-        rule.onNodeWithText("Start workout").assertDoesNotExist()
+        rule.onNodeWithText("Start workout", ignoreCase = true).assertDoesNotExist()
         assertTrue(rule.onAllNodes(hasContentDescription("skipped, vacation", substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 }

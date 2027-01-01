@@ -1,5 +1,18 @@
 package com.qala.app.plan
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import com.qala.design.KitType
+import com.qala.design.KitChips
+import com.qala.design.KitHeader
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import com.qala.design.Kit
+import com.qala.design.kitCard
+import com.qala.design.OnCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -40,7 +53,6 @@ import com.qala.data.program.BuiltinPlan
 import com.qala.data.program.Builtins
 import com.qala.data.program.StartResult
 import com.qala.data.program.StartingWeights
-import com.qala.design.ChoiceChip
 import com.qala.design.DayStrip
 import com.qala.design.Group
 import com.qala.design.GroupLabel
@@ -53,8 +65,6 @@ import com.qala.design.QalaText
 import com.qala.design.QalaTextField
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
-import com.qala.design.ScreenHead
-import com.qala.design.SheetPage
 import com.qala.design.beamerSurface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -95,15 +105,9 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
         else -> "Choose a plan"
     }
 
-    SheetPage(
-        scroll,
-        head = {
-            ScreenHead(
-                title,
-                onBack = { if (inDetail) backToList() else onBack() },
-            )
-        },
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        KitHeader(title, null, onBack = { if (inDetail) backToList() else onBack() })
+        Column(Modifier.weight(1f).verticalScroll(scroll).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp)) {
         val settings = record
         val exerciseData = data
         when {
@@ -111,15 +115,9 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
             picked != null -> StartingWeightsStep(picked, current = active?.id == picked.id, settings, exerciseData, onStarted = onBack)
             pickedTrack != null -> RunPlanConfigStep(pickedTrack, settings, snapshot, onStarted = onBack)
             else -> {
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ChoiceChip("Lifting", !runningTab, { runningTab = false }, Modifier.weight(1f))
-                    ChoiceChip("Running", runningTab, { runningTab = true }, Modifier.weight(1f))
-                }
+                KitChips(listOf(false to "Lifting", true to "Running"), runningTab, { runningTab = it }, Modifier.padding(bottom = 10.dp))
                 if (!runningTab) {
-                    QalaText("A plan starts at week 1. What you have logged stays in History.", Modifier.padding(bottom = 12.dp), QalaType.hint, Qala.colors.fgMuted)
+                    QalaText("What you have logged stays in History.", Modifier.padding(bottom = 10.dp), KitType.ui(13f), Qala.colors.fgMuted)
                     for (plan in Builtins.all) {
                         PlanCard(plan.name, "${plan.daysPerWeek} days a week · ${plan.audience}", plan.blurb, current = active?.id == plan.id, onClick = { pickedId = plan.id })
                     }
@@ -134,33 +132,33 @@ fun PlanPickerScreen(scroll: ScrollState, onBack: () -> Unit, initialRunning: Bo
                 }
             }
         }
+        }
     }
 }
 
-/** A plan to choose: a sheet card (the Beamer surface of [com.qala.design.SheetCard]) that is one tap target; the plan in use has the accent border. */
+/** A plan to choose (`.q-planopt`): a dark card that is one tap target; the plan in use has a red ring and says so. */
 @Composable
 internal fun PlanCard(name: String, detail: String, blurb: String, current: Boolean, onClick: () -> Unit) {
-    val c = Qala.colors
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .beamerSurface(c.bgSurface, if (current) c.accent else c.border, QalaTokens.radiusLg, c.shadowCard)
-            .clickable(role = Role.Button, onClickLabel = "Choose $name", onClick = onClick)
-            .semantics(mergeDescendants = true) {}
-            .padding(QalaTokens.borderWidth + 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            QalaText(name, Modifier.weight(1f), QalaType.cardTitle, c.fg)
-            if (current) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QalaIcon(QalaIcons.Check, null, size = 14.dp, tint = c.accent)
-                    GroupLabel("Current", color = c.accent)
-                }
+    OnCard {
+        Column(
+            Modifier
+                .padding(bottom = 10.dp)
+                .fillMaxWidth()
+                .kitCard()
+                .clip(RoundedCornerShape(Kit.CardRadius))
+                .then(if (current) Modifier.border(3.dp, Kit.Red, RoundedCornerShape(Kit.CardRadius)) else Modifier)
+                .clickable(role = Role.Button, onClickLabel = "Choose $name", onClick = onClick)
+                .semantics(mergeDescendants = true) {}
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                QalaText(name.uppercase(), Modifier.weight(1f).semantics { contentDescription = name }, KitType.title(26, 1f), Kit.Cream)
+                if (current) QalaText("CURRENT", style = KitType.title(11, 1.3f), color = Kit.RedOnCard)
             }
+            QalaText(detail, style = KitType.mono(12.5f), color = Kit.Sand)
+            QalaText(blurb, style = KitType.ui(12.5f), color = Kit.Cream)
         }
-        QalaText(detail, Modifier.padding(top = 2.dp), QalaType.hint, c.fgMuted)
-        QalaText(blurb, Modifier.padding(top = 10.dp), BodyStyle, c.fgSecondary)
     }
 }
 
@@ -184,14 +182,14 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
     val ui = rememberCoroutineScope()
 
     if (plan.startsOptional) {
-        QalaText("Fill in what you know. A lift you leave empty starts at a default weight, and you can change it in the workout.", Modifier.padding(bottom = 8.dp), QalaType.hint, c.fgMuted)
+        QalaText("Fill in what you know. A lift you leave empty starts at a default weight, and you can change it in the workout.", Modifier.padding(bottom = 8.dp), QalaType.hint, Qala.colors.fgMuted)
     }
     Group("Starting weights") {
         plan.startingLifts.forEachIndexed { i, lift ->
             GroupRow(last = i == plan.startingLifts.lastIndex) {
                 Column(Modifier.weight(1f)) {
-                    QalaText(lift.name, style = QalaType.bodyStrong, color = c.fg)
-                    QalaText("heaviest for ${lift.reps} clean reps", style = QalaType.hint, color = c.fgMuted)
+                    QalaText(lift.name, style = QalaType.bodyStrong, color = Qala.colors.fg)
+                    QalaText("heaviest for ${lift.reps} clean reps", style = QalaType.hint, color = Qala.colors.fgMuted)
                 }
                 QalaTextField(
                     value = texts[i],
@@ -201,7 +199,7 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
                     modifier = Modifier.width(96.dp),
                     keyboardType = KeyboardType.Decimal,
                 )
-                QalaText(unitLabel(unit), Modifier.width(24.dp), QalaType.hint, c.fgMuted)
+                QalaText(unitLabel(unit), Modifier.width(24.dp), QalaType.hint, Qala.colors.fgMuted)
             }
         }
     }
@@ -219,7 +217,7 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
                     if (days.size != plan.daysPerWeek) " ${plan.name} is built for ${plan.daysPerWeek} days a week." else "",
                 Modifier.padding(top = 10.dp),
                 BodyStyle,
-                c.fgSecondary,
+                Qala.colors.fgSecondary,
             )
         }
     }
@@ -228,7 +226,7 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
             "${plan.name} keeps its stages and weights in its own text, so they go back to the start from the weights above.",
             Modifier.padding(top = 8.dp),
             QalaType.hint,
-            c.fgMuted,
+            Qala.colors.fgMuted,
         )
     }
     message?.let { QalaText(it, Modifier.padding(top = 12.dp), QalaType.bodyStrong, c.danger) }

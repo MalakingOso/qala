@@ -54,3 +54,9 @@ fun lastTimeLine(sets: List<LastSet>): String? {
     }
     return runs.joinToString(", ") { (w, reps) -> "${formatWeight(w)} $unit: ${reps.joinToString(" ") { formatReps(it) }}" }
 }
+
+/** Weight times reps over every logged set: what has been moved today. */
+internal fun WorkoutState.movedWeight(): Double = exercises.sumOf { ex -> ex.sets.sumOf { if (it.done) (it.weight ?: 0.0) * it.reps else 0.0 } }
+
+/** "14,670". */
+internal fun groupedWeight(w: Double): String = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(w)

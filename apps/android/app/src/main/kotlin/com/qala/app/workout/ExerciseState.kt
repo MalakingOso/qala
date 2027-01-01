@@ -1,5 +1,7 @@
 package com.qala.app.workout
 
+import com.qala.data.model.BarKind
+import com.qala.data.program.e1rmOf
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.ExerciseClass
 import com.qala.data.program.LoggedRest
@@ -62,6 +64,9 @@ data class SetState(
     }
 }
 
+/** A set's estimated 1RM and the best it beat. */
+class NewBest(val estimate: Double, val was: Double)
+
 /** One exercise of the day. [entry] is the LS++ history entry the scripts want back; [selected] is the set the logger shows. */
 @Serializable
 data class ExerciseState(
@@ -95,12 +100,36 @@ data class ExerciseState(
     val added: Boolean = false,
     /** The planned exercise this one stands in for today (S61), whole, so swapping back restores it; null when this is not a swap. The program's scripts never see either. */
     val swappedOut: ExerciseState? = null,
+    /** The reps every set has to reach for the next weight increase; null for a lift with no rep target. */
+    val topReps: Int? = null,
+    /** What the weight goes up by once every set reaches [topReps]; null when the plan does not say. */
+    val step: Double? = null,
+    /** The heaviest set of the last few sessions, oldest first, for the bars beside "Last time". */
+    val past: List<Double> = emptyList(),
+    /** The best estimated 1RM this lift had given before today; null when it has never been lifted. */
+    val best: Double? = null,
 ) {
+    /** The done sets that beat every one before them, in history and today, by set index: what gets the "New best" stamp. */
+    fun newBests(): Map<Int, NewBest> {
+        var top = best ?: return emptyMap()
+        return buildMap {
+            sets.forEachIndexed { i, set ->
+                if (!set.done || set.skipped) return@forEachIndexed
+                val estimate = set.weight?.let { e1rmOf(it, set.reps) } ?: return@forEachIndexed
+                // Whole pounds or kilos, as it is read out: a rounding crumb is no record.
+                if (Math.round(estimate) > Math.round(top)) {
+                    put(i, NewBest(estimate, top))
+                    top = estimate
+                }
+            }
+        }
+    }
+
     /** The name of the planned lift this one replaces today. */
     val swappedFrom: String? get() = swappedOut?.name
 
-    /** Whether the lift is loaded with plates on a bar, which is what plate hints are for. */
-    val barbell: Boolean get() = PlateMath.applies(unit, equipment == "barbell")
+    /** The bar the lift is loaded on, which is what plate hints are for; null for a dumbbell, a cable and anything in kilograms. */
+    val bar: BarKind? get() = PlateMath.barOf(unit, equipment)
 
     val doneCount: Int get() = sets.count { it.done }
 

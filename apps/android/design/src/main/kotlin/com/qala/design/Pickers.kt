@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -58,12 +57,12 @@ import kotlinx.coroutines.launch
  * (the foreground colour with the on-ink text), never ember: ember is the one primary action on a screen.
  */
 
-private val StripShape = RoundedCornerShape(QalaTokens.radiusMd)
-private val ChipShape = RoundedCornerShape(QalaTokens.radius)
+private val StripShape = RoundedCornerShape(16.dp)
+private val ChipShape = RoundedCornerShape(14.dp)
 
 /** The ink fill's text colour: white on the light ink, the ground colour on the dark one. */
 @Composable
-private fun onInk(): Color = railColors().onInk
+private fun onInk(): Color = Qala.colors.bg
 
 /** A cell of a strip: [picked] is ink, and every cell after the first has the strip's divider on its start edge. */
 @Composable
@@ -273,7 +272,7 @@ fun QalaTextField(
 ) {
     val c = Qala.colors
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(QalaTokens.radiusMd)
+    val shape = RoundedCornerShape(22.dp)
     val bringIntoView = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     BasicTextField(
@@ -291,7 +290,7 @@ fun QalaTextField(
             .border(QalaTokens.borderWidth, if (focused) c.accent else c.border, shape)
             .defaultMinSize(minHeight = 48.dp)
             .semantics { contentDescription = label }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         textStyle = QalaType.body.copy(fontSize = 14.sp, lineHeight = 20.sp, color = c.fg),
         singleLine = true,
         cursorBrush = SolidColor(c.accent),
@@ -317,23 +316,5 @@ fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 36.dp,
         contentAlignment = Alignment.Center,
     ) {
         QalaIcon(icon, null, size = size * 0.55f, tint = if (ink) onInk() else c.fg)
-    }
-}
-
-/** A quiet text action under a card's sentence: bold, underlined, with a 48 dp touch height. [color] is the theme's ink unless a night surface needs another. */
-@Composable
-fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Qala.colors.fg) {
-    Box(
-        modifier
-            .heightIn(min = 48.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        QalaText(
-            text,
-            style = QalaType.button.copy(fontSize = 13.sp, lineHeight = 18.sp, textDecoration = TextDecoration.Underline),
-            color = color,
-            maxLines = 1,
-        )
     }
 }

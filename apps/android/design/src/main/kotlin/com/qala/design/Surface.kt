@@ -1,6 +1,5 @@
 package com.qala.design
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -70,10 +69,7 @@ private fun DrawScope.drawBeamerBox(fill: Color, border: Color, radius: Dp, shad
     }
 }
 
-/**
- * A white surface with a 2 dp border and 6 dp radius. Flat at rest; [hero] carries the card shadow. [contentPadding] is
- * the space inside the border: 20 dp on a phone page, less where a control has to be wide (the check-in's strips).
- */
+/** The matte dark card. [contentPadding] is the space inside it: 20 dp on a phone page, less where a control has to be wide. */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
@@ -81,18 +77,13 @@ fun Card(
     contentPadding: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val c = Qala.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .beamerSurface(c.bgSurface, c.border, QalaTokens.radiusMd, if (hero) c.shadowCard else null)
-            .padding(QalaTokens.borderWidth + contentPadding),
-        content = content,
-    )
+    OnCard {
+        Column(modifier = modifier.fillMaxWidth().kitCard().padding(contentPadding), content = content)
+    }
 }
 
 /**
- * A bordered list: a recessed 48 dp header with a [title] and, at its end, an optional [action] (a link such as Change),
+ * A list on a card: a header with a [title] over a cream rule and, at its end, an optional [action] (a link such as Change),
  * then [GroupRow]s.
  */
 @Composable
@@ -102,29 +93,23 @@ fun Group(
     action: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val c = Qala.colors
-    val border = QalaTokens.borderWidth
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .beamerSurface(c.bgSurface, c.border, QalaTokens.radiusMd)
-            .padding(border)                                      // overflow: hidden clips to the padding box
-            .clip(RoundedCornerShape((QalaTokens.radiusMd - border).coerceAtLeast(0.dp))),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(c.bgRecessed)
-                .defaultMinSize(minHeight = 48.dp)
-                .drawBehind { drawRect(c.border, Offset(0f, size.height - border.toPx()), Size(size.width, border.toPx())) }
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + border),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            GroupLabel(title)
-            action?.invoke()
+    OnCard {
+        Column(modifier = modifier.fillMaxWidth().kitCard().clip(RoundedCornerShape(Kit.CardRadius)).padding(bottom = 4.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                    .defaultMinSize(minHeight = 44.dp)
+                    .drawBehind { drawRect(Kit.Cream, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                GroupLabel(title, color = Kit.Cream)
+                action?.invoke()
+            }
+            content()
         }
-        content()
     }
 }
 

@@ -27,6 +27,7 @@ import com.qala.app.coach.ReplyStatus
 import com.qala.app.coach.SuggestionStatus
 import com.qala.app.coach.Why
 import com.qala.app.coach.WireLift
+import com.qala.data.model.BarKind
 import com.qala.data.model.GymSettings
 import com.qala.design.QalaTheme
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -94,7 +95,7 @@ class CoachScreenTest {
         today = "Lower A",
         checkIn = "recovery 7, quads 4",
         lift = WireLift("Squat top set", 245.0, "lb", 4, 4, 8.0),
-        barbell = true,
+        bar = BarKind.Straight,
     )
 
     private fun show(client: CoachClient, day: CoachDay = liftDay) {
@@ -128,7 +129,7 @@ class CoachScreenTest {
         waitForText("Your quads are still sore", substring = true)
         rule.onNode(hasText("Why this weight today?") and hasClickAction()).assertDoesNotExist()      // the starters go once there is a thread
         rule.onNodeWithText("Why this weight today?").assertExists()                                    // and the question is the You turn
-        rule.onNodeWithText("Suggested change".uppercase()).assertExists()
+        rule.onNodeWithText("Suggested change").assertExists()
         rule.onNodeWithText("Squat top set").assertExists()
         rule.onNodeWithText("245 lb").assertExists()
         rule.onNodeWithText("240 lb").assertExists()
@@ -226,13 +227,13 @@ class CoachScreenTest {
         show(FakeCoachClient(declined))
         ask("What is the capital of France?")
         waitForText("I am your training coach", substring = true)
-        rule.onNodeWithText("Suggested change".uppercase()).assertDoesNotExist()
+        rule.onNodeWithText("Suggested change").assertDoesNotExist()
     }
 
     @Test
     fun aRestDayOffersRecoveryQuestionsAndNoLift() {
         val client = FakeCoachClient(fakeAnswer("Easy day.", withCard = false))
-        show(client, CoachDay(today = "Rest day", checkIn = null, lift = null, barbell = false))
+        show(client, CoachDay(today = "Rest day", checkIn = null, lift = null, bar = null))
         rule.onNodeWithText("Today: Rest day").assertExists()
         rule.onNodeWithText("Check-in: not yet").assertExists()
         rule.onNodeWithText("How is my recovery?").performClick()

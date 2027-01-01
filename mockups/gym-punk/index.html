@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Qala pull-up themes</title>
+<meta name="claude:search" content="Gym-punk redesign of the Qala lifting app: working Workout and Plan screen mocks in five looks, shown beside screenshots of the app today, plus nine pull-up drawer themes for the Today screen.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;900&family=Chakra+Petch:wght@600;700&family=Sofia+Sans+Extra+Condensed:ital,wght@1,900&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="screens.css">
+</head>
+<body>
+<header class="top">
+  <h1>Gym-punk</h1>
+  <p>A 1980s iron gym that's pointed at the future: grainy, hard-nosed, aspirational. Every screen shows the work and the next level.</p>
+  <nav id="tabs" aria-label="Screens">
+    <button type="button" data-to="workout" aria-pressed="true">Workout</button>
+    <button type="button" data-to="plan" aria-pressed="false">Plan</button>
+    <button type="button" data-to="run" aria-pressed="false">Run</button>
+    <button type="button" data-to="progress" aria-pressed="false">Progress</button>
+    <button type="button" data-to="body" aria-pressed="false">Body</button>
+    <button type="button" data-to="history" aria-pressed="false">History</button>
+    <button type="button" data-to="settings" aria-pressed="false">Settings</button>
+    <button type="button" data-to="pullups" aria-pressed="false">Pull-ups</button>
+  </nav>
+</header>
+
+<main>
+  <div class="page" id="page-workout">
+    <h3>Changed since last time</h3>
+    <p>The warm-up button is the app's heart-pulse. The rep target moved into the open set, above Reps, and the unlock boxes are gone. The bars follow your real weights and only show once there are two past sessions. Real Kit has more room between sets and one capsule around a superset. A lift's page charts weight lifted and estimated 1RM, with plate marks as the gridlines.</p>
+    <h3>New in these, not in the app</h3>
+    <p>A New best stamp when a set beats your estimated one-rep max, weight moved today, a Next time card when you finish, the change since last time and your earlier sessions.</p>
+    <h3>What moved</h3>
+    <p>The lift's name takes over from the &ldquo;Workout&rdquo; title. Everything else keeps its place and behaviour.</p>
+    <h3>Not drawn</h3>
+    <p>The cardio and mobility warm-up screen, and a dropped set. Loads, history and times are made up.</p>
+  </div>
+  <div class="page off" id="page-plan">
+    <h3>New in these, not in the app</h3>
+    <p>The strip across the six-week block, sets and miles done this week, and &ldquo;Where this block goes&rdquo;: each main lift now and where the plan's jumps put it.</p>
+    <h3>What moved</h3>
+    <p>Week, days, the two session cards and &ldquo;+ Workout&rdquo; / &ldquo;+ Run&rdquo; are where they are now.</p>
+    <h3>Not drawn</h3>
+    <p>The later steps of choosing a plan (starting weights and training days). The running plan list is a placeholder.</p>
+  </div>
+  <div class="page off" id="page-run">
+    <h3>New in these, not in the app</h3>
+    <p>The new runner, auto-pause, tabs that hang from the live card and charts you can drag. Today's run billed like a session, a ghost of last week's run to race (on the map and in the words above the card, with a button to hide it), best-mile and beat-your-ghost stamps, splits against last time, and miles this week on your saved runs.</p>
+    <h3>What it does like the app</h3>
+    <p>Outdoor or treadmill, cues, free run, the mile and interval cards, pause, finish, &ldquo;Stop, something hurts&rdquo;, the summary with map, charts, splits, plan progress and effort, and saved runs. Drag the map and re-center.</p>
+    <h3>Not real</h3>
+    <p>The town is drawn, so the streets don't match yours. Permission prompts and the lock screen notification aren't drawn.</p>
+  </div>
+  <div class="page off" id="page-progress">
+    <h3>Your progress, in plates</h3>
+    <p>The chart's gridlines are plate marks and the bar above it is loaded to the day under your finger. Drag along the line and plates slide on and off. Each mark you lift stamps a plate on your rack; a ringed peg means your estimate has passed it and you haven't lifted it yet. Tap a stamped plate to see it large. None of this is in the app.</p>
+    <h3>What it keeps from the app</h3>
+    <p>Lift chips, the estimated 1RM line, sets by muscle, weeks of running, saved runs, the table switches and each lift's page.</p>
+  </div>
+  <div class="page off" id="page-body">
+    <h3>Every control the app has</h3>
+    <p>Weigh-in, readiness and its last seven days, the check-in prompt, weight against the 7-day average, and past weigh-ins you can edit or delete. The charts take the same drag as the others. The check-in itself isn't redrawn.</p>
+  </div>
+  <div class="page off" id="page-history">
+    <h3>Every control the app has</h3>
+    <p>Weeks of sessions, a lift day by exercise, and each lift's page. A run opens under Run.</p>
+  </div>
+  <div class="page off" id="page-settings">
+    <h3>Every control the app has</h3>
+    <p>The same three groups and eleven pages, the skip sheet, the plate calculator and your rendered equipment. The strap list and the run plans are placeholders, and the runner preview stays Ember and tan whatever you pick.</p>
+  </div>
+  <div class="page off" id="page-pullups">
+  <section class="player" aria-label="Pull-up player">
+    <div class="picker">
+      <div class="group"><h2>Built on gym-punk</h2><div class="chips" id="chips-punk"></div></div>
+      <div class="group"><h2>My earlier ideas</h2><div class="chips" id="chips-earlier"></div></div>
+    </div>
+    <p class="blurb" id="blurb"></p>
+    <div id="stage"><div id="fit"></div></div>
+    <div class="controls">
+      <button id="play" type="button">Pause</button>
+      <input id="scrub" type="range" min="0" max="10599" value="0" aria-label="Scrub the animation">
+      <div class="stops">
+        <button type="button" data-at="900">Closed</button>
+        <button type="button" data-at="3400">Half</button>
+        <button type="button" data-at="4900">Full</button>
+      </div>
+    </div>
+    <p class="hint">It plays on its own. Drag the drawer to take over. Loads and reps are made up; the plan is your Legs A day. The app can't write the &ldquo;Short sleep&rdquo; line yet.</p>
+  </section>
+
+  <section class="compare">
+    <h2>All nine, pulled up</h2>
+    <p>Tap one to play it.</p>
+    <div id="grid"></div>
+  </section>
+
+  <section class="sheetdoc">
+    <h2>The gym-punk theme sheet</h2>
+    <ol class="rules">
+      <li>Grain and warmth come from your film. Film grain, never TV static.</li>
+      <li>Hard edges: square or cut corners, heavy rules, hard offset shadows. Glass only where film shows behind it.</li>
+      <li>Type does the shouting: huge numbers, heavy titles, mono readouts.</li>
+      <li>Warm black, bone and ember. Plate colours appear on plates.</li>
+      <li>Real objects wherever a render exists. No likenesses and no sticker clutter.</li>
+      <li>Growth is on view: a number sits beside where it came from or where it's headed.</li>
+    </ol>
+    <div class="swatches">
+      <div style="--s:#17100b"><span>Warm black<br>#17100B</span></div>
+      <div style="--s:#ede3cf" class="light"><span>Bone<br>#EDE3CF</span></div>
+      <div style="--s:#e0561c"><span>Ember<br>#E0561C</span></div>
+      <div style="--s:#ffb238" class="light"><span>Readout amber<br>#FFB238</span></div>
+      <div style="--s:#2f5cc0"><span>45 lb</span></div>
+      <div style="--s:#d9a514" class="light"><span>35 lb</span></div>
+      <div style="--s:#2e8a50"><span>25 lb</span></div>
+    </div>
+    <div class="specimens">
+      <div><b class="sp1">245</b><span>Big Shoulders 900, for the numbers and names that shout</span></div>
+      <div><b class="sp2">+10 lb / 3:00</b><span>DM Mono, for readouts</span></div>
+      <div><b class="sp3">Start workout</b><span>Qala Test, your face, for buttons and titles</span></div>
+    </div>
+    <div class="surfaces">
+      <div class="s-rule">Heavy rule</div>
+      <div class="s-shadow">Hard shadow</div>
+      <div class="s-cut">Cut corner</div>
+      <div class="s-glass">Glass over film</div>
+    </div>
+    <h3>Does it carry past Today?</h3>
+    <div class="frames">
+      <figure><div class="framefit"><div class="frame" id="f-workout"></div></div><figcaption>Workout</figcaption></figure>
+      <figure><div class="framefit"><div class="frame" id="f-run"></div></div><figcaption>Run</figcaption></figure>
+    </div>
+  </section>
+  </div>
+</main>
+<script src="app.js"></script>
+<script src="screens.js"></script>
+<script src="run.js"></script>
+<script src="more.js"></script>
+</body>
+</html>

@@ -5,6 +5,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -25,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,13 +37,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,14 +56,13 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 /** The rail's column: its line and nodes are centred 42 dp from the screen's edge, and the content starts at its right. */
-val RailWidth = 80.dp
+val RailWidth = 68.dp
 private val RailCentre = 42.dp
 
 /** The size of a node: the open one is the big one. */
 fun railDotSize(state: StageDotState): Dp = when (state) {
     StageDotState.Now -> 40.dp
-    StageDotState.Done -> 24.dp
-    else -> 28.dp
+    else -> 30.dp
 }
 
 /**
@@ -89,90 +90,85 @@ class RailFill {
 private const val PourDelayMs = 250
 private const val PourMs = 650
 
-/** A round node: ember when it is the open one, teal when done, dark glass with a white ring when still to come. */
+/** A node: a square box, red when it is the open one, filled with ink when done, a ring when still to come. [round] is its look in a superset's capsule. */
 @Composable
-fun RailDot(state: StageDotState, modifier: Modifier = Modifier, text: String? = null, icon: ImageVector? = null, quiet: Boolean = false) {
-    val now = if (quiet) Wash.Cream else Wash.Ember
-    val done = if (quiet) Wash.TealQuiet else Wash.Teal
+fun RailDot(state: StageDotState, modifier: Modifier = Modifier, text: String? = null, icon: ImageVector? = null, round: Boolean = false) {
+    val c = Qala.colors
     val d = railDotSize(state)
     val fill = when (state) {
-        StageDotState.Now -> now
-        StageDotState.Done -> done
-        else -> Wash.NodeFill
+        StageDotState.Now -> Kit.Red
+        StageDotState.Done -> c.fg
+        else -> Color.Transparent
     }
-    val ring = when (state) {
-        StageDotState.Now -> now
-        StageDotState.Done -> done
-        else -> Wash.NodeRing
-    }
+    val ring = if (state == StageDotState.Now) Kit.Red else c.fg
     val ink = when (state) {
-        StageDotState.Now -> Wash.EmberInk
-        StageDotState.Done -> Wash.TealInk
-        else -> Wash.Text
+        StageDotState.Now -> Color.White
+        StageDotState.Done -> c.bg
+        else -> c.fg
     }
+    val corner = if (round) 11.dp else 3.dp
     Box(
         modifier
             .size(d)
             .clearAndSetSemantics { }          // the node around it says what it is; its glyph is not a text of its own
             .drawBehind {
-                if (state == StageDotState.Now) drawCircle(Color(0, 0, 0, 115), center = center + Offset(2.dp.toPx(), 4.dp.toPx()))
-                drawCircle(fill)
-                drawCircle(ring, radius = size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+                val r = CornerRadius(corner.toPx())
+                val w = 3.dp.toPx()
+                drawRoundRect(fill, cornerRadius = r)
+                drawRoundRect(ring, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius((r.x - w / 2).coerceAtLeast(0f)), style = Stroke(w))
             },
         contentAlignment = Alignment.Center,
     ) {
         when {
-            state == StageDotState.Done -> QalaIcon(QalaIcons.Check, null, size = 13.dp, tint = ink)
-            icon != null -> QalaIcon(icon, null, size = if (state == StageDotState.Now) 20.dp else 14.dp, tint = ink)
-            text != null -> QalaText(text, style = QalaType.log.copy(fontSize = if (state == StageDotState.Now) 15.sp else 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
+            state == StageDotState.Done -> QalaIcon(QalaIcons.Check, null, size = 16.dp, tint = ink)
+            icon != null -> QalaIcon(icon, null, size = if (state == StageDotState.Now) 22.dp else 15.dp, tint = ink)
+            text != null -> QalaText(text, style = if (state == StageDotState.Now) QalaType.figure.copy(fontSize = 22.sp, lineHeight = 26.sp) else QalaType.log.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
         }
     }
 }
 
-/** The name under a node: 10 sp, centred in [RailLabelWidth], three lines at most, and no part of what TalkBack reads (the node describes itself). */
+/** The name under a node: capitals, centred, three lines at most, and no part of what TalkBack reads (the node describes itself). */
 @Composable
-private fun RailLabel(label: String, modifier: Modifier) {
+private fun RailLabel(label: String, modifier: Modifier = Modifier, width: Dp = RailLabelWidth) {
     QalaText(
-        label,
-        modifier.width(RailLabelWidth).clearAndSetSemantics { },
+        label.uppercase(),
+        modifier.width(width).clearAndSetSemantics { },
         RailLabelStyle,
-        Wash.Text2,
+        Qala.colors.fgMuted,
         TextAlign.Center,
         maxLines = 3,
     )
 }
 
 private val RailLabelWidth = 70.dp          // narrow enough to keep clear of the screen's edge
-private val RailLabelStyle =
-    QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, shadow = Shadow(Color(0x99000000), Offset(0f, 1f), 6f))
+private val RailLabelStyle = KitType.ui(9.5f, FontWeight.Bold, line = 1.2f)
+private val LineWidth = 6.dp
 
-private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color, width: Dp = 2.dp) {
-    if (to <= from) return
-    // Square ends: each slot draws its own share, and two rounded ends left a notch where the shares meet.
-    drawRect(color, Offset(x.toPx() - width.toPx() / 2, from), Size(width.toPx(), to - from))
+/** The rail's line: a track, and the part of it that is done, from the top. */
+@Composable
+private fun RailLine(filled: () -> Float, modifier: Modifier = Modifier) {
+    val track = Qala.colors.fg.copy(alpha = 0.3f)
+    val done = Qala.colors.fg
+    Box(
+        modifier.width(LineWidth).drawBehind {
+            val r = CornerRadius(size.width / 2)
+            drawRoundRect(track, cornerRadius = r)
+            val length = size.height * filled()
+            if (length > 0f) drawRoundRect(done, size = Size(size.width, length), cornerRadius = r)
+        },
+    )
 }
 
-/** The line between two nodes: the plain one, or a thick cream bracket when the pair is a superset. */
-private fun DrawScope.railSegment(x: Dp, from: Float, to: Float, joined: Boolean) {
-    if (joined) railLine(x, from, to, Wash.Cream, 5.dp) else railLine(x, from, to, Wash.Line)
-}
-
-/** The teal that has run down a line, over it. Square ends: a slot's share meets the next one, and the nodes hide the outer two. */
-private fun DrawScope.pour(x: Dp, from: Float, length: Float) {
-    if (length > 0f) drawRect(Wash.TealQuiet, Offset(x.toPx() - 3.dp.toPx(), from), Size(6.dp.toPx(), length))
-}
-
-private fun lineColor(upper: StageDotState?) = if (upper == StageDotState.Done) Wash.Teal else Wash.Line
-
-/** The shortest slot a node gets: a node, its label and a little air. */
-private val MinSlot = 72.dp
+/** The least a stop takes when the rail has to scroll, and what a superset's capsule takes. */
+private val MinStop = 72.dp
+private val MinPair = 176.dp
 
 /**
- * Today's vertical day timeline, reused as the way through the workout (S49): a line down the left edge with one node per stop, the
- * open one big and in cream (S67). Each node is a whole slot of the rail's height, so the tap target is never under 44 dp; [onPick] is the
- * index tapped. A vertical drag on the rail calls [onStep] with -1 or +1 (the stop before or after the open one). With no [onPick] the
- * rail is a display and nothing on it is tappable. The slots share the height evenly and the rail scrolls when they no longer fit.
- * Finishing a stop pours teal down to the next one, whose node swells when it lands (S68); [fill] carries what has been seen.
+ * The way through the workout: a line down the left edge with one box per stop, the open one big and red, each name under its box
+ * and the line starting below the name. A superset's two lifts share one dark capsule. The stops share the height, and the rail
+ * scrolls when they no longer fit; [onPick] is the index tapped, and a vertical drag calls [onStep] with -1 or +1. With no [onPick]
+ * the rail is a display. Finishing a stop pours ink down to the next one, whose box swells when it lands (S68); [fill] carries what
+ * has been seen.
  */
 @Composable
 fun FlowRail(
@@ -183,7 +179,7 @@ fun FlowRail(
     fill: RailFill? = null,
 ) {
     val scroll = rememberScrollState()
-    val pours = List((nodes.size - 1).coerceAtLeast(0)) { i ->
+    val pours = List(nodes.size) { i ->
         key(i) {
             val target = if (nodes[i].filled) 1f else 0f
             val pour = remember { Animatable(fill?.filled?.let { if (i in it) 1f else 0f } ?: target) }
@@ -197,6 +193,15 @@ fun FlowRail(
         LaunchedEffect(fill, filled) {
             if (fill.filled != null) delay((PourDelayMs + PourMs).toLong())
             fill.filled = filled
+        }
+    }
+    // A stop is one node, or the two nodes of a superset.
+    val stops = buildList {
+        var i = 0
+        while (i < nodes.size) {
+            val size = if (nodes[i].joinNext && i + 1 < nodes.size) 2 else 1
+            add(List(size) { i + it })
+            i += size
         }
     }
     BoxWithConstraints(
@@ -214,65 +219,72 @@ fun FlowRail(
                 },
             ),
     ) {
-        val slot = maxOf(MinSlot, if (nodes.isEmpty()) MinSlot else maxHeight / nodes.size)
-        // Scrolling only when the slots no longer fit: a scroll modifier takes every vertical drag, even with nothing to scroll, and the step gesture would never see one.
-        val overflow = MinSlot * nodes.size > maxHeight
-        // How tall each node's name came out, so the line can stop above it and carry on below instead of running through the words.
-        val labelPx = remember { mutableStateMapOf<Int, Int>() }
-        Column(if (overflow) Modifier.verticalScroll(scroll) else Modifier) {
-            nodes.forEachIndexed { i, node ->
-                val d = railDotSize(node.state)
-                val centreY = slot * 0.42f
-                // Derived, so the rail recomposes when the pour lands and not on every frame of it.
-                val pourAbove = if (node.state == StageDotState.Now && i > 0 && nodes[i - 1].filled) pours[i - 1] else null
-                val waiting by remember(pourAbove) { derivedStateOf { pourAbove != null && pourAbove.value < 0.98f } }
-                val swell by animateFloatAsState(if (waiting) 0.7f else 1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow), label = "rail node")
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(slot)
-                        .drawBehind {
-                            val cy = centreY.toPx()
-                            val r = d.toPx() / 2
-                            // Where the line may start under the node at [n]: below its name, when it has one.
-                            fun underName(n: Int): Float {
-                                val dot = cy + railDotSize(nodes[n].state).toPx() / 2
-                                val name = if (nodes[n].label != null) labelPx[n] ?: 0 else 0
-                                return if (name > 0) dot + 6.dp.toPx() + name else dot - 2.dp.toPx()
-                            }
-                            // A line's lower share is in its node's slot, its upper share in the next one's.
-                            if (i > 0) {
-                                val end = cy - r + 2.dp.toPx()
-                                val above = size.height - (cy + railDotSize(nodes[i - 1].state).toPx() / 2 - 2.dp.toPx())
-                                val top = maxOf(0f, underName(i - 1) - size.height)       // a name of three lines reaches into this slot
-                                railSegment(RailCentre, top, end, nodes[i - 1].joinNext)
-                                pour(RailCentre, top, minOf(end, pours[i - 1].value * (above + end) - above) - top)
-                            }
-                            if (i < nodes.lastIndex) {
-                                val start = underName(i)
-                                val below = cy - railDotSize(nodes[i + 1].state).toPx() / 2 + 2.dp.toPx()
-                                railSegment(RailCentre, start, size.height, node.joinNext)
-                                pour(RailCentre, start, minOf(size.height - start, pours[i].value * (size.height - start + below)))
+        // Scrolling only when the stops no longer fit: a scroll modifier takes every vertical drag, even with nothing to scroll, and the step gesture would never see one.
+        val overflow = stops.fold(0.dp) { h, stop -> h + if (stop.size > 1) MinPair else MinStop } > maxHeight
+        Column(Modifier.fillMaxHeight().fillMaxWidth().then(if (overflow) Modifier.verticalScroll(scroll) else Modifier).padding(bottom = 4.dp)) {
+            stops.forEachIndexed { s, stop ->
+                val last = s == stops.lastIndex
+                Column(
+                    Modifier.fillMaxWidth().then(
+                        when {
+                            last -> Modifier
+                            overflow -> Modifier.height(if (stop.size > 1) MinPair else MinStop)
+                            else -> Modifier.weight(1f)
+                        },
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val line: @Composable ColumnScope.() -> Unit = {
+                        if (!last) RailLine({ pours[stop.last()].value }, Modifier.weight(1f).padding(vertical = 5.dp))
+                    }
+                    if (stop.size == 1) {
+                        val i = stop.single()
+                        // The whole of the stop, its line included, is the tap target.
+                        Column(Modifier.fillMaxWidth().then(if (last) Modifier else Modifier.weight(1f)).railTap(nodes[i], i, onPick), horizontalAlignment = Alignment.CenterHorizontally) {
+                            RailStop(nodes[i], i, nodes, pours, RailLabelWidth, round = false)
+                            line()
+                        }
+                    } else {
+                        Column(Modifier.width(66.dp).background(Kit.Card, RoundedCornerShape(22.dp)).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            OnCard {
+                                stop.forEachIndexed { n, i ->
+                                    if (n > 0) QalaText("⇄", Modifier.padding(vertical = 2.dp).clearAndSetSemantics { }, QalaType.figure.copy(fontSize = 17.sp, lineHeight = 22.sp), Kit.Cream)
+                                    Column(Modifier.fillMaxWidth().railTap(nodes[i], i, onPick), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        RailStop(nodes[i], i, nodes, pours, 66.dp, round = true)
+                                    }
+                                }
                             }
                         }
-                        .then(
-                            if (onPick == null) Modifier.semantics { contentDescription = node.description }
-                            else Modifier
-                                .clickable(role = Role.Tab, onClickLabel = node.description) { onPick(i) }
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = node.description
-                                    selected = node.state == StageDotState.Now
-                                },
-                        ),
-                ) {
-                    RailDot(node.state, Modifier.offset(RailCentre - d / 2, centreY - d / 2).graphicsLayer { scaleX = swell; scaleY = swell }, node.text, node.icon, quiet = true)
-                    if (node.label != null) {
-                        RailLabel(node.label, Modifier.offset(RailCentre - RailLabelWidth / 2, centreY + d / 2 + 3.dp).onSizeChanged { labelPx[i] = it.height })
+                        line()
                     }
                 }
             }
         }
     }
+}
+
+private fun Modifier.railTap(node: FlowNode, i: Int, onPick: ((Int) -> Unit)?): Modifier =
+    if (onPick == null) semantics(mergeDescendants = true) { contentDescription = node.description }
+    else clickable(role = Role.Tab, onClickLabel = node.description) { onPick(i) }
+        .semantics(mergeDescendants = true) {
+            contentDescription = node.description
+            selected = node.state == StageDotState.Now
+        }
+
+/** A node's box, which swells as the ink reaches it, and its name. */
+@Composable
+private fun RailStop(node: FlowNode, i: Int, nodes: List<FlowNode>, pours: List<Animatable<Float, *>>, width: Dp, round: Boolean) {
+    // Derived, so the rail recomposes when the pour lands and not on every frame of it.
+    val pourAbove = if (node.state == StageDotState.Now && i > 0 && nodes[i - 1].filled) pours[i - 1] else null
+    val waiting by remember(pourAbove) { derivedStateOf { pourAbove != null && pourAbove.value < 0.98f } }
+    val swell by animateFloatAsState(if (waiting) 0.7f else 1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow), label = "rail node")
+    RailDot(node.state, Modifier.graphicsLayer { scaleX = swell; scaleY = swell }, node.text, node.icon, round)
+    if (node.label != null) RailLabel(node.label, Modifier.padding(top = 4.dp), width)
+}
+
+private fun DrawScope.railLine(x: Dp, from: Float, to: Float, color: Color) {
+    if (to <= from) return
+    drawRect(color, Offset(x.toPx() - LineWidth.toPx() / 2, from), Size(LineWidth.toPx(), to - from))
 }
 
 /**
@@ -297,6 +309,8 @@ fun RailStepRow(
     content: @Composable () -> Unit,
 ) {
     val d = railDotSize(state)
+    val ink = Qala.colors.fg
+    fun lineColor(upper: StageDotState?) = if (upper == StageDotState.Done) ink else ink.copy(alpha = 0.3f)
     Row(modifier.height(IntrinsicSize.Min)) {
         Box(
             Modifier

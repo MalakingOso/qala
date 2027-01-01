@@ -29,7 +29,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -47,6 +50,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qala.data.core.PlateEntry
+import com.qala.data.model.BarKind
 import com.qala.design.Qala
 import com.qala.design.QalaText
 import com.qala.design.QalaType
@@ -87,8 +91,9 @@ internal fun rememberSprites(files: List<String>): State<Map<String, ImageBitmap
  * the top of its box and the box is as tall as the fullest sleeve needs ([sleeveDepth]), which can be a little over [height]; whatever
  * is set under it then clears the plates and the floor at any load. With [animated] each plate slides to its
  * place as the load changes and a new plate slides on, so a stepper that moves the weight moves only the plates. The
- * [labelled] weights under the inner plates are for the large drawing; a small one leaves them to the numbers beside it. [barLength] cuts the bar
- * behind the collar down to a stub that long; the default draws it to the edge.
+ * [labelled] weights under the inner plates are for the large drawing; a small one leaves them to the numbers beside it. The bar runs back from the
+ * collar and fades out toward the edge.
+ * On a dark ground the bar is silver, on a light one black ([Qala.onDark]).
  * [floorColor] replaces the ellipse the bar sits on (a dark one, over the wash), and [labelColor] the weights under the plates (a light
  * one, over a dark ground).
  */
@@ -98,21 +103,21 @@ fun LoadedSleeve(
     inventory: List<PlateEntry>,
     modifier: Modifier = Modifier,
     height: Dp = DrawHeightDp.dp,
-    ez: Boolean = false,
+    bar: BarKind = BarKind.Straight,
     labelled: Boolean = false,
     animated: Boolean = true,
     description: String? = null,
-    barLength: Dp? = null,
     floorColor: Color? = null,
     labelColor: Color? = null,
 ) {
     val c = Qala.colors
+    val silver = Qala.onDark
     BoxWithConstraints(
         modifier
-            .height(sleeveDepth(height.value, labelled).dp)
+            .height(sleeveDepth(height.value, labelled, bar).dp)
             .semantics { if (description != null) contentDescription = description else hideFromAccessibility() },
     ) {
-        val layout = remember(perSide, ez, maxWidth, inventory, height, labelled, barLength) { plateLayout(perSide, ez, maxWidth.value, inventory, height.value, labelled, barLength?.value) }
+        val layout = remember(perSide, bar, maxWidth, inventory, height, labelled, silver) { plateLayout(perSide, bar, maxWidth.value, inventory, height.value, labelled, silver) }
         val bitmaps by rememberSprites(layout.draws.map { it.sprite.file }.distinct())
         layout.floor?.let { floor ->
             Canvas(Modifier.fillMaxSize()) {
@@ -128,7 +133,7 @@ fun LoadedSleeve(
             if (animated && draw.z in PlateZ) {
                 key(draw.z) { PlateSpriteImage(bitmap, draw) }
             } else {
-                StillSprite(bitmap, draw)
+                StillSprite(bitmap, draw, fadeFrom = layout.fadeFrom.takeIf { draw.z == BackZ })
             }
         }
         // The sleeve's end is one sprite with the tube's last inches and its cap, which starts inside the plate stack: clipped to the bore
@@ -162,7 +167,7 @@ fun LoadedSleeve(
             QalaText(
                 label.text,
                 style = QalaType.log.copy(fontSize = 10.sp),
-                color = labelColor ?: c.fgMuted,
+                color = labelColor ?: Qala.colors.fgMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .offset(x = (label.centerX - 14f).dp, y = label.top.dp)
@@ -175,18 +180,31 @@ fun LoadedSleeve(
 /** The z of the plate sprites in [plateLayout]: 10 and up for the plates, the sleeve and bar below, the sleeve end above. */
 private val PlateZ = 10..39
 
-/** A sprite that never moves: the bar, the sleeve and its end. */
+/** A sprite that never moves: the bar, the sleeve and its end. With [fadeFrom] it comes in from nothing over [FadeDp] from there. */
 @Composable
-private fun StillSprite(bitmap: ImageBitmap, draw: SpriteDraw) {
+private fun StillSprite(bitmap: ImageBitmap, draw: SpriteDraw, fadeFrom: Float? = null) {
     Image(
         bitmap = bitmap,
         contentDescription = null,
         modifier = Modifier
             .offset(x = draw.left.dp, y = draw.top.dp)
-            .size(width = draw.width.dp, height = draw.height.dp),
+            .size(width = draw.width.dp, height = draw.height.dp)
+            .then(
+                if (fadeFrom == null) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+                        drawContent()
+                        val from = (fadeFrom - draw.left).dp.toPx()
+                        drawRect(Brush.horizontalGradient(0.2f to Color.Transparent, 1f to Color.Black, startX = from, endX = from + FadeDp.dp.toPx()), blendMode = BlendMode.DstIn)
+                    }
+                },
+            ),
         contentScale = ContentScale.FillBounds,
     )
 }
+
+private const val FadeDp = 56f
 
 /** One plate: it glides to its place when the layout moves it, and slides on from the end of the sleeve when it is new. Its place and its fade are read in layout and draw, so a frame of the slide recomposes nothing. */
 @Composable

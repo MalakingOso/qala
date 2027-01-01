@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -44,7 +45,7 @@ private fun StepButton(icon: ImageVector, description: String, enabled: Boolean,
             .size(size)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick)
-            .beamerSurface(if (pressed) c.bgActive else c.bgSurface, if (pressed) c.borderStrong else c.border, QalaTokens.radiusMd),
+            .beamerSurface(if (pressed) c.bgActive else Color.Transparent, c.fg.copy(alpha = 0.7f), Kit.PillRadius),
         contentAlignment = Alignment.Center,
     ) {
         QalaIcon(icon, description, size = if (size < 52.dp) 20.dp else 22.dp, tint = c.fg)

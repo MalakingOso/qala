@@ -1,6 +1,5 @@
 package com.qala.app.settings
 
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -12,141 +11,120 @@ import com.qala.data.model.GymSettings
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
 import com.qala.design.GearSlot
-import com.qala.design.Group
-import com.qala.design.GroupRow
-import com.qala.design.LinkButton
-import com.qala.design.Qala
+import com.qala.design.KitBox
+import com.qala.design.KitLink
+import com.qala.design.KitMiniStepper
+import com.qala.design.KitRow
 import com.qala.design.QalaSwitch
-import com.qala.design.QalaText
-import com.qala.design.QalaType
-import com.qala.design.RowStepper
-import com.qala.design.ToggleRow
 
 /* The pages under Gym & gear: units, bars, plates and equipment. */
 
 @Composable
 internal fun UnitsSection(unit: WeightUnit, onUnit: (WeightUnit) -> Unit) {
-    val c = Qala.colors
-    Group("Units") {
-        PickerRow("Weight", UnitLabels, selected = UnitChoices.indexOf(unit), width = 132.dp, groupLabel = "Weight unit") { i ->
+    KitBox("Units") {
+        SegRow("Weight", UnitLabels, UnitChoices.indexOf(unit), "Weight unit") { i ->
             val picked = UnitChoices[i]
             if (picked != unit) onUnit(picked)
         }
-        GroupRow(last = true) {
-            QalaText("Distance and pace", Modifier.weight(1f), QalaType.body)
-            QalaText(distanceAndPace(unit), style = QalaType.hint, color = c.fgMuted)
-        }
+        KitRow("Distance and pace", last = true, trailing = { Em(distanceAndPace(unit)) })
     }
 }
 
 @Composable
-internal fun BarsSection(gym: GymSettings, unit: WeightUnit, edit: EditGym, onPlates: () -> Unit) {
-    val c = Qala.colors
+internal fun BarsSection(gym: GymSettings, unit: WeightUnit, edit: EditGym, onCalculator: () -> Unit) {
     val plates = gym.plates
-    Group(
+    KitBox(
         "Bars and plates",
-        action = {
-            LinkButton("Calculator", onClick = onPlates, Modifier.semantics { contentDescription = "Open plate calculator" })
-        },
+        trailing = { KitLink("Calculator", onCalculator, Modifier.semantics { contentDescription = "Open plate calculator" }, go = true) },
     ) {
-        PickerRow("Default bar", DefaultBarLabels, selected = defaultBarIndex(plates.defaultBar), width = 150.dp, groupLabel = "Default bar") { i ->
+        SegRow("Default bar", DefaultBarLabels, defaultBarIndex(plates.defaultBar), "Default bar") { i ->
             val bar = PlateSettings.DefaultBarChoices[i]
             edit(gym.copy(plates = plates.copy(defaultBar = bar))) { setDefaultBar(bar) }
         }
-        GroupRow(vertical = 6.dp) {
-            QalaText("EZ bar", Modifier.weight(1f), QalaType.body)
-            RowStepper(
-                value = barText(plates.ezBar),
-                onStep = { d ->
-                    val weight = stepEzBar(plates.ezBar, d)
-                    edit(gym.copy(plates = plates.copy(ezBar = weight))) { setEzBar(weight) }
-                },
-                decreaseDescription = "Lighter EZ bar",
-                increaseDescription = "Heavier EZ bar",
-                canDecrease = canStepEzBar(plates.ezBar, -1),
-                canIncrease = canStepEzBar(plates.ezBar, 1),
-                valueWidth = 72.dp,
-            )
-        }
+        BarRow("EZ bar", BarStep.Ez, plates.ezBar) { w -> edit(gym.copy(plates = plates.copy(ezBar = w))) { setEzBar(w) } }
+        BarRow("Trap bar", BarStep.Trap, plates.trapBar) { w -> edit(gym.copy(plates = plates.copy(trapBar = w))) { setTrapBar(w) } }
         val kgNote = kilogramPlatesNote(unit)
-        GroupRow(last = kgNote == null) {
-            QalaText("Collars", Modifier.weight(1f), QalaType.body)
-            QalaText(barText(0.0), style = QalaType.hint, color = c.fgMuted)
-        }
-        if (kgNote != null) GroupRow(last = true) { QalaText(kgNote, style = QalaType.hint, color = c.fgMuted) }
+        KitRow("Collars", last = kgNote == null, trailing = { Em(barText(0.0)) })
+        if (kgNote != null) Meta(kgNote)
     }
 }
 
-/** The plate faces in Settings rows are a little smaller than the calculator's, so a stepper fits beside the 55s. */
-private const val PlateChipDp = 32f
+/** A bar whose weight is stepped: [name] beside its [weight] between a minus and a plus. */
+@Composable
+private fun BarRow(name: String, step: BarStep, weight: Double, onWeight: (Double) -> Unit) = KitRow(name, trailing = {
+    KitMiniStepper(
+        barText(weight),
+        onLess = { onWeight(step.from(weight, -1)) },
+        onMore = { onWeight(step.from(weight, 1)) },
+        lessLabel = "Lighter $name",
+        moreLabel = "Heavier $name",
+        canLess = step.can(weight, -1),
+        canMore = step.can(weight, 1),
+    )
+})
+
+/** The plate faces of the mock's rows. */
+private const val PlateChipDp = 34f
 
 @Composable
 internal fun PlatesSection(gym: GymSettings, edit: EditGym) {
-    val c = Qala.colors
     val plates = gym.plates
-    Group("Your plates") {
+    fun put(next: PlateSettings) = edit(gym.copy(plates = next)) { setPlates(next.plates) }
+    KitBox("Your plates") {
         val on55 = plates.uses55
-        GroupRow(vertical = 6.dp) {
-            PlateFace(PlateSettings.OptionalPlate, plates.plates, height = PlateChipDp)
-            QalaText("55 lb", style = QalaType.body)
-            Spacer(Modifier.weight(1f))
-            if (on55) {
-                RowStepper(
-                    value = text55(plates),
-                    onStep = { d ->
-                        val next = plates.stepped55(d)
-                        edit(gym.copy(plates = next)) { setPlates(next.plates) }
-                    },
-                    decreaseDescription = "One fewer pair of 55 lb plates",
-                    increaseDescription = "One more pair of 55 lb plates",
-                    canDecrease = canStep55(plates, -1),
-                    canIncrease = canStep55(plates, 1),
-                    valueWidth = 58.dp,
-                )
-            } else {
-                QalaText(text55(plates), style = QalaType.hint, color = c.fgMuted)
-            }
-            QalaSwitch(
-                on = on55,
-                onToggle = { on ->
-                    val next = plates.with55(if (on) 1.0 else null)
-                    edit(gym.copy(plates = next)) { setPlates(next.plates) }
-                },
-                label = "Use 55 lb plates",
-            )
-        }
         val rows = plateRows(plates)
+        KitRow(
+            "55 lb",
+            leading = { PlateFace(PlateSettings.OptionalPlate, plates.plates, height = PlateChipDp) },
+            last = rows.isEmpty(),
+            trailing = {
+                if (on55) {
+                    KitMiniStepper(
+                        text55(plates),
+                        onLess = { put(plates.stepped55(-1)) },
+                        onMore = { put(plates.stepped55(1)) },
+                        lessLabel = "One fewer pair of 55 lb plates",
+                        moreLabel = "One more pair of 55 lb plates",
+                        canLess = canStep55(plates, -1),
+                        canMore = canStep55(plates, 1),
+                    )
+                } else {
+                    Em(text55(plates))
+                }
+                QalaSwitch(on = on55, onToggle = { on -> put(plates.with55(if (on) 1.0 else null)) }, label = "Use 55 lb plates")
+            },
+        )
         rows.forEachIndexed { i, row ->
-            GroupRow(last = i == rows.lastIndex, vertical = 6.dp) {
-                PlateFace(row.weight, plates.plates, height = PlateChipDp)
-                QalaText(row.label, Modifier.weight(1f), QalaType.body)
-                RowStepper(
-                    value = pairsText(row.pairs),
-                    onStep = { d ->
-                        val next = plates.stepped(row.weight, d)
-                        edit(gym.copy(plates = next)) { setPlates(next.plates) }
-                    },
-                    decreaseDescription = "One fewer pair of ${row.label} plates",
-                    increaseDescription = "One more pair of ${row.label} plates",
-                    canDecrease = row.canLess,
-                    canIncrease = row.canMore,
-                    valueWidth = 64.dp,
-                )
-            }
+            KitRow(
+                row.label,
+                leading = { PlateFace(row.weight, plates.plates, height = PlateChipDp) },
+                last = i == rows.lastIndex,
+                trailing = {
+                    KitMiniStepper(
+                        pairsText(row.pairs),
+                        onLess = { put(plates.stepped(row.weight, -1)) },
+                        onMore = { put(plates.stepped(row.weight, 1)) },
+                        lessLabel = "One fewer pair of ${row.label} plates",
+                        moreLabel = "One more pair of ${row.label} plates",
+                        canLess = row.canLess,
+                        canMore = row.canMore,
+                    )
+                },
+            )
         }
     }
 }
 
 @Composable
 internal fun EquipmentSection(gym: GymSettings, edit: EditGym) {
-    Group("Equipment you own") {
+    KitBox("Equipment you own") {
         EquipmentRows.forEachIndexed { i, row ->
-            ToggleRow(
-                label = row.label,
-                on = gym.equipment.owns(row.item),
-                onToggle = { owned -> edit(gym.copy(equipment = gym.equipment.with(row.item, owned))) { setOwned(row.item, owned) } },
+            SwitchRow(
+                row.label,
+                gym.equipment.owns(row.item),
+                { owned -> edit(gym.copy(equipment = gym.equipment.with(row.item, owned))) { setOwned(row.item, owned) } },
                 last = i == EquipmentRows.lastIndex,
-                leading = { GearSlot(row.gear, width = 64.dp) },
+                leading = { GearSlot(row.gear, width = 58.dp, height = 46.dp) },
             )
         }
     }

@@ -87,8 +87,9 @@ class NavTest {
     fun theBarIsDroppedInTheFlowAndOnAnExerciseOpenedFromIt() {
         assertTrue(root.push(Route.Workout).hidesBar)
         assertTrue((root + Route.Workout + lift).hidesBar)
-        assertFalse((selectTab(Route.Progress) + lift).hidesBar)
-        assertFalse(root.push(Route.Settings).hidesBar)
+        assertTrue((selectTab(Route.Progress) + lift).hidesBar)
+        assertTrue(root.push(Route.Settings).hidesBar)
+        assertFalse(selectTab(Route.Progress).hidesBar)
         // An entry is judged by the one under it, so one that is leaving does not change with the stack.
         assertFalse((root + Route.Workout + lift).hidesBarAt(0))
     }

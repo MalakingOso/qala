@@ -55,8 +55,8 @@ pub struct WarmupExercise {
     pub reps: f64,
     /// The 1RM in the lifter's unit, when one is known.
     pub reference: Option<f64>,
-    /// False for a dumbbell, cable or machine lift: no empty bar to start from.
-    pub barbell: bool,
+    /// The empty bar the lift starts from (straight, EZ or trap); none for a dumbbell, cable or machine lift.
+    pub bar_weight: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -74,7 +74,6 @@ pub struct WarmupInput {
     /// The time for the first three blocks, in minutes.
     pub budget_min: i32,
     pub plates: Vec<PlateEntry>,
-    pub bar_weight: f64,
     pub soft_tissue: bool,
     /// Off, only the ramp sets are built.
     pub enabled: bool,
@@ -459,7 +458,7 @@ pub fn plan_warmup(input: &WarmupInput) -> WarmupPlan {
                 let extra = e.muscles.iter().any(|m| input.soreness.get(m) == Some(&4)) || input.recovery.is_some_and(|r| r <= 4.0);
                 let first = e.muscles.iter().any(|m| !trained.contains(&m));
                 let ramp = RampInput { weight, intensity, isolation: e.class == RestClass::Isolation, first_for_muscle: first, already_trained_secondary: already, extra_step: extra };
-                ramp_sets(&ramp, unit, if e.barbell { input.bar_weight } else { 0.0 }, &input.plates)
+                ramp_sets(&ramp, unit, e.bar_weight.unwrap_or(0.0), &input.plates)
             }
         };
         trained.extend(e.muscles.iter());
@@ -486,14 +485,14 @@ mod tests {
     }
 
     fn exercise(id: &str, class: RestClass, muscles: &[&str], weight: f64, reference: Option<f64>) -> WarmupExercise {
-        WarmupExercise { exercise_id: id.into(), class, muscles: muscles.iter().map(|m| m.to_string()).collect(), weight: Some(weight), reps: 5.0, reference, barbell: true }
+        WarmupExercise { exercise_id: id.into(), class, muscles: muscles.iter().map(|m| m.to_string()).collect(), weight: Some(weight), reps: 5.0, reference, bar_weight: Some(45.0) }
     }
 
     fn input(exercises: Vec<WarmupExercise>) -> WarmupInput {
         WarmupInput {
             exercises, unit: Unit::Lb, soreness: BTreeMap::new(), recovery: None,
             equipment: Equipment { foam_roller: true, percussion: true, cardio: Some("bike".into()) },
-            prefer_percussion: true, budget_min: 15, plates: plates(), bar_weight: 45.0, soft_tissue: true, enabled: true,
+            prefer_percussion: true, budget_min: 15, plates: plates(), soft_tissue: true, enabled: true,
         }
     }
 
@@ -586,10 +585,12 @@ mod tests {
         let multi = plan_warmup(&input(vec![
             exercise("bench", RestClass::Main, &["chest"], 185.0, Some(250.0)),
             exercise("incline", RestClass::Secondary, &["chest"], 135.0, Some(200.0)),
-            WarmupExercise { barbell: false, ..exercise("fly", RestClass::Main, &["sidedelts"], 20.0, Some(30.0)) },
+            WarmupExercise { bar_weight: None, ..exercise("fly", RestClass::Main, &["sidedelts"], 20.0, Some(30.0)) },
+            WarmupExercise { bar_weight: Some(25.0), ..exercise("skullcrusher", RestClass::Main, &["triceps"], 45.0, Some(60.0)) },
         ]));
         assert_eq!(multi.ramps[1].steps.len(), 1);
         assert!(multi.ramps[2].steps.iter().all(|s| !s.bar));
+        assert!(multi.ramps[3].steps[0].bar && multi.ramps[3].steps[0].load == 25.0);
 
         let rows = mobility_rows(&["quads".into(), "hamstrings".into(), "chest".into(), "lats".into()]);
         assert_eq!(rows.len(), 3);

@@ -70,6 +70,10 @@ data class LiftExercise(
     val superset: String? = null,
     /** The plan says `warmup: none`, so the app builds no ramp sets for it. */
     val noWarmup: Boolean = false,
+    /** Under double progression, the reps every set has to reach before the weight goes up; null for any other progression. */
+    val topReps: Double? = null,
+    /** Under double progression, what the weight goes up by, in the entry's unit; null for any other progression. */
+    val step: Double? = null,
 ) {
     /** The key LS++ files this exercise's 1RM under in `exerciseData` (`squat_barbell`). */
     val oneRepMaxKey: String get() = liftKey(exerciseId, equipment)
@@ -246,7 +250,7 @@ fun liftEntryRecord(exerciseId: String, planned: List<PlannedSet>, logged: List<
 internal fun weightIn(weight: JsonObject, unit: WeightUnit): Double? =
     weight["value"].double()?.let { converted(it, weightUnitOf(weight, unit), unit) }
 
-private fun converted(v: Double, from: WeightUnit, to: WeightUnit): Double = when {
+internal fun converted(v: Double, from: WeightUnit, to: WeightUnit): Double = when {
     from == to -> v
     from == WeightUnit.Kg -> v * 2.2046226218
     else -> v / 2.2046226218
@@ -276,6 +280,7 @@ fun ProgramEngine.liftPlan(
     val exercises = used.map { ex ->
         val entry = entryFor(p, day, ex, lifted)
         val type = entry["exercise"].obj()
+        val progress = p.usedViews(day)[ex.index]["progress"] as? JsonObject
         LiftExercise(
             key = ex.key,
             exerciseId = ex.exerciseId,
@@ -287,6 +292,9 @@ fun ProgramEngine.liftPlan(
             cls = classOf(ex.exerciseId),
             superset = ex.superset,
             noWarmup = ex.noWarmup,
+            topReps = progress?.takeIf { it["type"]?.jsonPrimitive?.content == "dp" }?.get("state").obj()?.get("maxReps").double(),
+            step = (progress?.takeIf { it["type"]?.jsonPrimitive?.content == "dp" }?.get("state").obj()?.get("increment").obj())
+                ?.let { weightIn(it, weightUnitOf(it, WeightUnit.Lb)) },
         )
     }
     return LiftPlan(day, QalaCore.dayName(p.program, day) ?: "Day $day", programName.removeSuffix(".md"), exercises)

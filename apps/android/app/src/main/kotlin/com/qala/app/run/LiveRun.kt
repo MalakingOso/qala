@@ -5,35 +5,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,42 +37,29 @@ import com.qala.data.core.RunLiveStep
 import com.qala.data.core.RunStepKind
 import com.qala.data.core.RunWorkoutStep
 import com.qala.data.model.WeightUnit
-import com.qala.design.GroupLabel
-import com.qala.design.LinkButton
-import com.qala.design.LocalBarClearance
-import com.qala.design.PinnedBar
+import com.qala.design.CapsText
+import com.qala.design.Kit
+import com.qala.design.KitBox
+import com.qala.design.KitLink
+import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.QalaTokens
-import com.qala.design.QalaType
-import com.qala.design.ScreenHead
 import com.qala.design.SecondaryButton
-import com.qala.design.Wash
-import com.qala.design.WashCard
-import com.qala.design.WashPage
-import com.qala.design.WashScrim
-import com.qala.design.beamerSurface
-
-/** The pause button and Finish run beside it: what the pinned bar adds over the page's own bottom padding. */
-private val LiveControl = 72.dp
-
-/** The Live head's height, over-reserved (the status gap, two title lines under the kicker, the page's top padding) so centring the figures never makes the page scroll. */
-private val LiveHeadReserve = 12.dp + 84.dp + 16.dp
+import com.qala.design.kitSurface
+import com.qala.design.rule
 
 /** A treadmill run: no map, so the numbers have the screen. An outdoor run is [LiveMapRun]. */
 @Composable
-internal fun LiveRun(state: RunState.Active, unit: WeightUnit) {
+internal fun LiveRun(state: RunState.Active, unit: WeightUnit, onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val view = LocalView.current
-    val c = Qala.colors
     val live = state.live
     val paused = state.run.paused
     val step = live?.step
     val steps = state.run.opts?.workout?.steps.orEmpty()
-    val nextStep = step?.let { steps.getOrNull(it.step.index + 1) }
     // Keep screen awake & speak cues locally when indoor without the foreground service.
     DisposableEffect(Unit) {
         view.keepScreenOn = true
@@ -96,140 +76,107 @@ internal fun LiveRun(state: RunState.Active, unit: WeightUnit) {
         }
     }
 
+    val elapsed = live?.elapsedSec ?: 0.0
     val figures = listOfNotNull(
-        "Elapsed" to elapsedText(live?.elapsedSec ?: 0.0),
+        "Elapsed" to elapsedText(elapsed),
         step?.let { "Step" to "${it.step.index + 1} / ${steps.size.coerceAtLeast(1)}" },
         state.hr?.let { "HR" to it.toString() },
     )
-
-    val heroValue = step?.let { s -> s.remaining.sec?.let(::elapsedText) ?: s.remaining.distM?.let { distanceText(it, unit) } }
-        ?: elapsedText(live?.elapsedSec ?: 0.0)
+    val heroValue = step?.let { s -> s.remaining.sec?.let(::elapsedText) ?: s.remaining.distM?.let { distanceText(it, unit) } } ?: elapsedText(elapsed)
     val heroLabel = when {
         step == null -> "treadmill time"
         step.remaining.sec != null -> "${stepLabel(step.step.kind, step.step.intensity)} remaining"
         else -> "${distanceUnit(unit)} left"
     }
 
-    // The figures sit centred between the head and the bar. The page scrolls, so its content has no height to centre in: the screen's own
-    // is taken here, and the head, the bar and the bottom padding come off it.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val room = (maxHeight - WindowInsets.statusBars.asPaddingValues().calculateTopPadding() - LiveHeadReserve - LocalBarClearance.current - 16.dp - LiveControl).coerceAtLeast(0.dp)
-        WashPage(
-            scroll = rememberScrollState(),
-            scrim = WashScrim.Soft,
-            head = { LiveHead(state.run.title, paused) },
-            pinned = {
-                PinnedBar {
-                    // A square ember button, the DESIGN 7.14 pause. 72 dp so a thumb finds it with a hand that is moving.
-                    Box(
-                        Modifier
-                            .size(LiveControl)
-                            .beamerSurface(c.accent, Color.Transparent, QalaTokens.radiusMd, c.shadowCta, 0.dp)
-                            .clickable(role = Role.Button, onClickLabel = if (paused) "Resume the run" else "Pause the run") {
-                                if (paused) container.runRecording.resume() else container.runRecording.pause()
-                            }
-                            .semantics { contentDescription = if (paused) "Resume" else "Pause" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        QalaIcon(if (paused) QalaIcons.Play else QalaIcons.Pause, null, size = 32.dp, tint = c.onAccent)
-                    }
-                    Spacer(Modifier.width(6.dp))          // 14 dp between the two, so a thumb on Pause does not land on Finish
-                    SecondaryButton("Finish run", { container.runRecording.finish() }, Modifier.weight(1f).height(LiveControl))
-                }
-            },
-        ) {
-            // The numbers: the guided banner, the hero figure, the figures grid and the pain exit.
-            Column(Modifier.fillMaxWidth().heightIn(min = room), verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically)) {
-                if (step != null) {
-                    GuidedStepBanner(
-                        step = step,
-                        totalSteps = steps.size.coerceAtLeast(1),
-                        next = nextStep,
-                        unit = unit,
-                        onAdvance = { container.runRecording.advance() },
-                    )
-                } else if (live?.workoutComplete == true) {
-                    WashCard {
-                        GroupLabel("Workout complete", color = Wash.Teal)
-                        QalaText("All intervals finished. Tap Finish run whenever you're ready.", Modifier.padding(top = 4.dp), QalaType.body, c.fg)
-                    }
-                }
-                Column(
-                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = liveDescription(live, unit) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    FitFigure(heroValue, 128, textAlign = TextAlign.Center)
-                    WashLabel(heroLabel, Modifier.padding(top = 10.dp), TextAlign.Center)
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Wash.Line))
-                Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                    figures.chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            row.forEach { (label, value) -> WashFigure(label, value, 42, Modifier.weight(1f), TextAlign.Center) }
+    RunPage(
+        title = state.run.title,
+        small = if (paused) "Paused" else "Indoor · treadmill",
+        onBack = onBack,
+        dot = !paused,
+        quietDot = paused,
+        foot = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    Modifier
+                        .size(72.dp, 56.dp)
+                        .clickable(role = Role.Button, onClickLabel = if (paused) "Resume the run" else "Pause the run") {
+                            if (paused) container.runRecording.resume() else container.runRecording.pause()
                         }
-                    }
-                }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    LinkButton(
-                        "Stop, something hurts",
-                        onClick = { container.runRecording.finishWithPain() },
-                        color = Wash.Text2,
-                    )
+                        .kitSurface(Kit.Red, Kit.PillRadius)
+                        .semantics { contentDescription = if (paused) "Resume" else "Pause" },
+                    contentAlignment = Alignment.Center,
+                ) { QalaIcon(if (paused) QalaIcons.Play else RunIcons.Pause, null, size = 28.dp, tint = Color.White) }
+                SecondaryButton("Finish run", { container.runRecording.finish() }, Modifier.weight(1f).height(56.dp))
+            }
+        },
+    ) {
+        if (step != null) {
+            StepCard(step, steps.size.coerceAtLeast(1), steps.getOrNull(step.step.index + 1), unit) { container.runRecording.advance() }
+        } else if (live?.workoutComplete == true) {
+            KitBox("Workout complete") {
+                QalaText("All intervals finished. Tap Finish run whenever you're ready.", style = KitType.ui(14f), color = Qala.colors.fg)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.weight(1f))
+        Column(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = liveDescription(live, unit) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            FitText(heroValue, KitType.title(150, 0.92f).ticking(), Qala.colors.fg, textAlign = TextAlign.Center)
+            CapsText(heroLabel, style = KitType.title(13, 1.35f), color = Qala.colors.fgMuted)
+        }
+        // The belt: how far into the current minute.
+        val minute = (elapsed / 60 % 1) * 24
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(24) { Box(Modifier.weight(1f).height(14.dp).background(if (it < minute) Kit.Red else Qala.colors.fg.copy(alpha = 0.18f))) }
+        }
+        val rule = Qala.colors.rule
+        Row(Modifier.fillMaxWidth().drawBehind { drawRect(rule, Offset.Zero, Size(size.width, 3.dp.toPx())) }.padding(top = 13.dp)) {
+            figures.forEach { (label, value) ->
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                    CapsText(label, style = KitType.title(11, 1.35f), color = Qala.colors.fgMuted)
+                    FitText(value, KitType.title(40, 1.2f).ticking(), Qala.colors.fg, textAlign = TextAlign.Center)
                 }
             }
-            Spacer(Modifier.height(LiveControl))          // the pinned bar is this tall over the last row
+        }
+        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+/** The guided step: what it is, what is left of it, and what comes next. */
+@Composable
+private fun StepCard(step: RunLiveStep, total: Int, next: RunWorkoutStep?, unit: WeightUnit, onAdvance: () -> Unit) {
+    KitBox {
+        val c = Qala.colors
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+                .drawBehind { drawRect(c.fg, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
+                .padding(bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            CapsText(
+                stepLabel(step.step.kind, step.step.intensity),
+                Modifier.background(if (step.step.kind == RunStepKind.Work) Kit.Red else Kit.Walk).padding(horizontal = 6.dp, vertical = 1.dp),
+                KitType.title(11, 1.3f),
+                BadgeInk,
+            )
+            CapsText("Step ${step.step.index + 1} of $total", Modifier.weight(1f).padding(start = 12.dp), KitType.title(12, 1.35f), c.fg)
+            QalaText(remainingText(step, unit), style = KitType.title(26, 1f).ticking(), color = c.fg)
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            val after = next?.let { "Next: ${stepLabel(it.kind, it.intensity)} ${amountText(it, unit)}".trim() } ?: "Final step"
+            QalaText(after, Modifier.weight(1f), KitType.ui(13.5f), c.fg)
+            KitLink("Next step", onAdvance, Modifier.padding(vertical = 6.dp))
         }
     }
 }
 
-@Composable
-private fun GuidedStepBanner(
-    step: RunLiveStep,
-    totalSteps: Int,
-    next: RunWorkoutStep?,
-    unit: WeightUnit,
-    onAdvance: () -> Unit,
-) {
-    val c = Qala.colors
-    val badgeColor = when (step.step.kind) {
-        RunStepKind.Walk -> Wash.Teal            // distinct calm teal for Walk — never recovery colour
-        RunStepKind.Work -> c.accent
-        RunStepKind.Recover -> Color(0xFF60A5FA)
-        RunStepKind.Warmup, RunStepKind.Cooldown -> c.fgMuted
-    }
-    WashCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.background(badgeColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                    QalaText(stepLabel(step.step.kind, step.step.intensity).uppercase(), style = QalaType.groupLabel, color = badgeColor)
-                }
-                QalaText("Step ${step.step.index + 1} of $totalSteps", style = QalaType.hint, color = c.fgMuted)
-            }
-            QalaText(remainingText(step, unit), style = QalaType.log, color = c.fg)
-        }
-        val nextText = next?.let { "Next: ${stepLabel(it.kind, it.intensity)} ${amountText(it, unit)}".trim() } ?: "Final step"
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            QalaText(nextText, style = QalaType.hint, color = c.fgSecondary)
-            LinkButton("Next step", onClick = onAdvance)
-        }
-    }
-}
-
-/**
- * The Live head. [ScreenHead] has no room for the ember dot that says the run is happening, so this draws the kicker with it, and the
- * 30 sp title the board has, in the same faces. A paused run's dot goes quiet.
- */
-@Composable
-private fun LiveHead(title: String, paused: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.padding(end = 8.dp).size(8.dp).background(if (paused) Wash.Line else Wash.ChartEmber, CircleShape))
-            val tag = if (paused) "Paused" else "Indoor · treadmill"
-            QalaText(tag.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 1)
-        }
-        QalaText(title, Modifier.semantics { heading() }, Wash.Title, Wash.Text, maxLines = 2)
-    }
-}
+private val BadgeInk = Color(0xFF17100B)
 
 private fun liveDescription(live: RunLive?, unit: WeightUnit): String =
     if (live == null) "Waiting for the first position" else "${distanceText(live.distM, unit)} ${if (unit == WeightUnit.Kg) "kilometres" else "miles"}, ${spokenDuration(live.elapsedSec)}"

@@ -1,15 +1,24 @@
 package com.qala.app.plan
 
+import com.qala.design.Kit
+import androidx.compose.foundation.layout.Arrangement
+import com.qala.app.today.weekdayName
+import com.qala.app.Route
+import com.qala.app.LocalPush
+import com.qala.design.SecondaryButton
+import com.qala.design.KitBox
+import com.qala.design.KitType
+import com.qala.design.KitTitle
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.text.format.DateFormat
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
@@ -37,15 +46,11 @@ import com.qala.data.IsoTime
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.plan.PlanWeekData
 import com.qala.data.today.StageId
-import com.qala.design.GlassButton
 import com.qala.design.LocalBarClearance
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
 import com.qala.design.QalaType
-import com.qala.design.ScreenHead
-import com.qala.design.SheetCard
-import com.qala.design.SheetPage
 import kotlinx.coroutines.withContext
 
 private val PlanNavSaver: Saver<PlanNav, List<Int>> = Saver(
@@ -88,8 +93,9 @@ fun PlanScreen(
 /** The page with nothing to show yet: the title under [eyebrow] and, if there is one, the [note] on the sheet. */
 @Composable
 private fun PlanShell(scroll: ScrollState, eyebrow: String, note: String?) {
-    SheetPage(scroll, head = { ScreenHead("Plan", eyebrow = eyebrow) }) {
-        note?.let { QalaText(it, style = BodyStyle, color = Qala.colors.fgSecondary) }
+    Column(Modifier.fillMaxSize()) {
+        KitTitle("Plan", eyebrow)
+        note?.let { QalaText(it, Modifier.padding(horizontal = 14.dp), KitType.ui(13f), Qala.colors.fgMuted) }
     }
 }
 
@@ -111,6 +117,30 @@ private object LastWeek {
         this.snapshot = snapshot
         this.offset = offset
         this.data = data
+    }
+}
+
+/** Today's cards as Plan draws them, without their buttons: the day's list in Today's drawer. */
+@Composable
+internal fun TodayDayCards(snapshot: EngineSnapshot, modifier: Modifier = Modifier) {
+    val input = snapshot.input ?: return
+    val container = LocalAppContainer.current
+    val push = LocalPush.current
+    val zone = container.env.clock.zone
+    val bounds = remember(snapshot) { container.planCompute.bounds(input, snapshot.builtAtMs, zone) }
+    val week by produceState(LastWeek.of(snapshot, 0), snapshot) {
+        value = withContext(container.env.work) { container.planCompute.week(input, snapshot.builtAtMs, zone, 0) }
+    }
+    val data = week?.takeIf { it.programName != null || snapshot.hasRunPlan } ?: return
+    val use24h = DateFormat.is24HourFormat(LocalContext.current)
+    val model = remember(data, bounds, use24h) { PlanModel(data, PlanNav(day = IsoTime.weekdayIndex(snapshot.date)), bounds, use24h) }
+    val eyebrow = "${weekdayName(snapshot.date)} · today"
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // A skipped day has nothing to show here: the status card above already says why and until when.
+        listOfNotNull(model.card, model.secondCard).filter { it.reason == null }.forEachIndexed { i, card ->
+            // The session that leads the day is the red one.
+            DayCardView(card, onPick = {}, onGo = {}, onExercise = { push(Route.Exercise(it)) }, bare = true, eyebrow = eyebrow, edge = if (i == 0) Kit.Red else Kit.Cream)
+        }
     }
 }
 
@@ -150,7 +180,7 @@ private fun PlanContent(
     val secondCard = remember { BringIntoViewRequester() }
     val runRow = remember { BringIntoViewRequester() }
     val density = LocalDensity.current
-    val headroom = WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.toPx() }
+    val headroom = with(density) { 12.dp.toPx() }          // the page scrolls under the status bar, not behind it
     val runRoom = with(density) { (96.dp + LocalBarClearance.current).toPx() }     // the row, and the tab bar it has to clear
     val window = LocalWindowInfo.current.containerSize.height.toFloat()
     LaunchedEffect(focus) {
@@ -173,36 +203,32 @@ private fun PlanContent(
     val showWeek = hasProgram || snapshot.hasRunPlan
     var addSheet by remember { mutableStateOf(AddSheet.None) }
     Box(Modifier.fillMaxSize()) {
-        SheetPage(
-            scroll,
-            head = {
-                Column {
-                    ScreenHead(
-                        "Plan",
-                        eyebrow = model.eyebrow,
-                        actions = { if (showWeek) GlassButton(onChangePlan, Modifier.padding(top = 10.dp), label = "Change plan") },
-                    )
-                    if (showWeek) {
-                        WeekArea(model, todayWeekday, onNav = { nav = it })
-                    }
-                }
-            },
-        ) {
-            if (!hasProgram && !snapshot.hasRunPlan) {
-                SheetCard {
-                    QalaText("No plan yet. Choose a lifting or running plan and each training day shows up here.", style = QalaType.hint, color = c.fgMuted)
-                    Spacer(Modifier.height(16.dp))
-                    PrimaryButton("Choose a plan", onClick = onChangePlan, large = true)
-                }
+        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(scroll)) {
+            KitTitle("Plan", model.eyebrow) {
+                if (showWeek) SecondaryButton("Change plan", onChangePlan, small = true)
             }
             if (showWeek) {
-                val run = Modifier.bringIntoViewRequester(runRow)
-                DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise, runModifier = run)
-                model.secondCard?.let {
-                    Spacer(Modifier.height(12.dp))
-                    DayCardView(it, onPick = { view -> nav = shown.show(view) }, onGo = onGo, onExercise = onExercise, modifier = Modifier.bringIntoViewRequester(secondCard), runModifier = run)
+                WeekArea(model, todayWeekday, onNav = { nav = it }, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
+            }
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = LocalBarClearance.current + 16.dp)) {
+                if (!hasProgram && !snapshot.hasRunPlan) {
+                    KitBox {
+                        QalaText("No plan yet. Choose a lifting or running plan and each training day shows up here.", style = KitType.ui(13f, italic = true), color = Qala.colors.fgMuted)
+                        Spacer(Modifier.height(12.dp))
+                        PrimaryButton("Choose a plan", onClick = onChangePlan, large = true)
+                    }
                 }
-                model.addDate?.let { date -> AddToDayButtons(date == snapshot.date, data.dayCount, onSheet = { addSheet = it }, onGo = onGo) }
+                if (showWeek) {
+                    WeekMeter(model.meter)
+                    val run = Modifier.bringIntoViewRequester(runRow)
+                    DayCardView(model.card, onPick = { nav = shown.show(it) }, onGo = onGo, onExercise = onExercise, runModifier = run)
+                    model.secondCard?.let {
+                        Spacer(Modifier.height(12.dp))
+                        DayCardView(it, onPick = { view -> nav = shown.show(view) }, onGo = onGo, onExercise = onExercise, modifier = Modifier.bringIntoViewRequester(secondCard), runModifier = run)
+                    }
+                    BlockClimb(model.climbs)
+                    model.addDate?.let { date -> AddToDayButtons(date == snapshot.date, data.dayCount, onSheet = { addSheet = it }, onGo = onGo) }
+                }
             }
         }
         model.addDate?.let { date -> AddToDaySheets(addSheet, date, snapshot.date, data.dayCount, model.nearestProgramDay, data.unit, onClose = { addSheet = AddSheet.None }, onGo = onGo) }

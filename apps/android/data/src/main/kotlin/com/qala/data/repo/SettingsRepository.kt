@@ -55,7 +55,7 @@ object SettingsGroups {
     /** `exerciseData`: LS++ `ISettings.exerciseData`, the 1RMs that percentage weights resolve against. */
     const val LSPP = "lspp"
 
-    /** `defaultBar`, `ezBar` and `plates` (a JSON list of `PlateEntry`): what the plate math plans with. See [GymSettings]. */
+    /** `defaultBar`, `ezBar`, `trapBar` and `plates` (a JSON list of `PlateEntry`): what the plate math plans with. See [GymSettings]. */
     const val PLATES = "plates"
 
     /** One boolean per [EquipmentItem]: what the lifter owns. */
@@ -209,6 +209,11 @@ class SettingsRepository(
     suspend fun setEzBar(weight: Double) {
         require(weight in PlateSettings.BarRange) { "a bar weighs ${PlateSettings.BarRange}" }
         leaf(SettingsGroups.PLATES, "ezBar", JsonPrimitive(weight))
+    }
+
+    suspend fun setTrapBar(weight: Double) {
+        require(weight in PlateSettings.BarRange) { "a bar weighs ${PlateSettings.BarRange}" }
+        leaf(SettingsGroups.PLATES, "trapBar", JsonPrimitive(weight))
     }
 
     /** The whole inventory, one row a plate weight; the list is one field, so a write replaces it. */

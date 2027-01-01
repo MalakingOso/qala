@@ -1,5 +1,12 @@
 package com.qala.design
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import android.graphics.BlurMaskFilter
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,13 +36,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -68,8 +72,7 @@ private fun WashScrim.stops(): Array<Pair<Float, Color>> {
 /** The scrim of [kind] over the wash: an umber vertical gradient that fills its parent. The shell's backdrop paints none, so this is the only one. */
 @Composable
 fun WashScrimLayer(kind: WashScrim, modifier: Modifier = Modifier) {
-    val brush = remember(kind) { Brush.verticalGradient(*kind.stops()) }
-    Box(modifier.fillMaxSize().background(brush))
+    Box(modifier.fillMaxSize())          // the paper needs no scrim; [kind] still says which carrier asks
 }
 
 private val TabTitle = Wash.Title.copy(fontSize = 34.sp, lineHeight = 38.sp)
@@ -91,7 +94,7 @@ fun ScreenHead(
         if (onBack != null) GlassButton(onBack, icon = QalaIcons.ChevronLeft, description = "Back")
         Column(Modifier.weight(1f).padding(top = 2.dp)) {
             if (eyebrow != null) QalaText(eyebrow.uppercase(), style = Wash.Kicker, color = Wash.Text2, maxLines = 3)
-            QalaText(title, Modifier.semantics { heading() }, if (onBack == null) TabTitle else Wash.Title, Wash.Text, maxLines = 2)
+            CapsText(title, Modifier, if (onBack == null) TabTitle else Wash.Title, Wash.Text, maxLines = 2, isHeading = true)
         }
         actions()
     }
@@ -107,12 +110,13 @@ private fun Modifier.headPadding(): Modifier = statusBarsPadding().padding(start
 @Composable
 private fun BoxScope.StatusShade(scroll: ScrollState) {
     val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val paper = sheetColor()
     Box(
         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(inset + 16.dp).drawBehind {
             // Read while drawing, so a scroll repaints the shade without recomposing the page.
             val alpha = (scroll.value / 24.dp.toPx()).coerceIn(0f, 1f)
             val solid = (inset.toPx() / size.height).coerceIn(0f, 1f)
-            if (alpha > 0f) drawRect(Brush.verticalGradient(0f to ShadeUmber, solid to ShadeUmber, 1f to Color.Transparent), alpha = alpha)
+            if (alpha > 0f) drawRect(Brush.verticalGradient(0f to paper, solid to paper, 1f to paper.copy(alpha = 0f)), alpha = alpha)
         },
     )
 }
@@ -167,13 +171,12 @@ fun SheetPage(
         WashScrimLayer(WashScrim.Board3)
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.headPadding()) { head() }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             Column(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = screen)
-                    .sheetSurface(sheetColor())
-                    .padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = LocalBarClearance.current + 16.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = LocalBarClearance.current + 16.dp),
                 content = content,
             )
         }
@@ -193,51 +196,68 @@ fun GlassPage(
     WashPage(scroll, WashScrim.Glass, head, modifier) { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
 }
 
-/** The shadow a sheet or a pinned bar throws upward: umber, fading out over 34 dp above the top edge. */
+/** The shadow above the sheet: deepest just over its edge and gone again below it, so it ends on no line. */
 private fun DrawScope.sheetShadow(alpha: Float) {
-    val reach = 34.dp.toPx()
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Umber.copy(alpha = alpha)), startY = -reach, endY = 0f), Offset(0f, -reach), Size(size.width, reach))
+    val from = -34.dp.toPx()
+    val to = 12.dp.toPx()
+    val deepest = (-6.dp.toPx() - from) / (to - from)
+    drawRect(
+        Brush.verticalGradient(0f to Color.Transparent, deepest to Umber.copy(alpha = alpha), 1f to Color.Transparent, startY = from, endY = to),
+        Offset(0f, from), Size(size.width, to - from),
+    )
 }
 
+/** The warm light along the sheet's top edge. */
+private val Horizon = Color(0xFFFFE2AA)
+
+/** How far above the sheet's top its edge reaches, and how far below: what is laid over the sheet thickens across this. */
+val SheetRise = 14.dp
+val SheetSolid = 24.dp
+
+/** 0 to 1 over 0 to 1, flat at both ends: a fade on this curve shows no line where it begins or ends. */
+fun eased(x: Float): Float = x * x * (3f - 2f * x)
+
 /**
- * Today's sheet paint: [fill] on a 20 dp rounded top, a white 2 dp edge along the top and round the corners, and a shadow above it
- * that deepens with [shadow] (0 to 1). [shadow] is read when drawn, so a drag moves it without recomposing. [fill] is [sheetColor], passed in
- * so this stays a plain modifier. The paint reaches above the bounds for the shadow, so nothing between here and the screen may clip.
+ * Today's sheet paint: [fill] on a 20 dp rounded top that fades in the way a horizon does at sunset, a warm glow with no hard line,
+ * and a shadow above it that deepens with [shadow] (0 to 1). [shadow] is read when drawn, so a drag moves it without recomposing.
+ * [fill] is [sheetColor]. The paint reaches above the bounds, so nothing between here and the screen may clip.
  */
 fun Modifier.sheetSurface(fill: Color, shadow: () -> Float = { 0.3f }): Modifier = drawWithCache {
     val d = density
     val radius = 20f * d
-    // The white edge along the top and round the corners.
-    val inset = d
     val edge = Path().apply {
-        moveTo(inset, radius + inset)
-        arcTo(Rect(inset, inset, 2 * radius + inset, 2 * radius + inset), 180f, 90f, false)
-        lineTo(size.width - radius - inset, inset)
-        arcTo(Rect(size.width - 2 * radius - inset, inset, size.width - inset, 2 * radius + inset), 270f, 90f, false)
+        moveTo(0f, radius)
+        arcTo(Rect(0f, 0f, 2 * radius, 2 * radius), 180f, 90f, false)
+        lineTo(size.width - radius, 0f)
+        arcTo(Rect(size.width - 2 * radius, 0f, size.width, 2 * radius), 270f, 90f, false)
+    }.asAndroidPath()
+    val soft = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = fill.toArgb()
+        maskFilter = BlurMaskFilter(5f * d, BlurMaskFilter.Blur.NORMAL)
     }
-    val stroke = Stroke(2f * d)
-    // The shadow is read in here, so a drag repaints with the same edge and only the gradient is made again.
+    val glow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 8f * d
+        color = Horizon.copy(alpha = 0.6f).toArgb()
+        maskFilter = BlurMaskFilter(9f * d, BlurMaskFilter.Blur.NORMAL)
+    }
+    // The sides turn solid gradually below the corners; starting all at once left a step at each.
+    val sides = Brush.verticalGradient(listOf(fill.copy(alpha = 0f), fill), startY = radius, endY = 3 * radius)
     onDrawBehind {
         val s = shadow()
-        if (s > 0f) sheetShadow(0.38f * s)
-        drawRoundRect(fill, Offset.Zero, size, CornerRadius(radius))
-        drawPath(edge, Color.White.copy(alpha = 0.7f), style = stroke)
+        if (s > 0f) sheetShadow(0.3f * s)
+        drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, soft) }
+        drawRect(sides, Offset(0f, radius), Size(size.width, size.height - radius))
+        drawIntoCanvas { it.nativeCanvas.drawPath(edge, glow) }
     }
 }
 
 /** A card on the cream sheet: a plain surface, the Beamer border and shadow, 14 dp inside and 12 dp of air under it. */
 @Composable
 fun SheetCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val c = Qala.colors
-    val border = QalaTokens.borderWidth
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .beamerSurface(c.bgSurface, c.border, QalaTokens.radiusLg, c.shadowCard)
-            .padding(border + 14.dp),
-        content = content,
-    )
+    OnCard {
+        Column(modifier.fillMaxWidth().padding(bottom = 12.dp).kitCard().padding(16.dp), content = content)
+    }
 }
 
 /**
@@ -251,11 +271,8 @@ fun PinnedBar(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
     Row(
         modifier
             .fillMaxWidth()
-            .drawBehind {
-                sheetShadow(0.3f)
-                drawRect(fill)
-            }
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = LocalBarClearance.current + 8.dp),
+            .drawBehind { drawRect(fill) }
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = LocalBarClearance.current + 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,

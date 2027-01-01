@@ -4,7 +4,6 @@ import com.qala.data.core.RunPoint
 import com.qala.data.core.RunSplit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.maplibre.spatialk.geojson.Feature as GeoFeature
 import org.maplibre.spatialk.geojson.FeatureCollection
 import org.maplibre.spatialk.geojson.Geometry
@@ -15,9 +14,9 @@ import org.maplibre.spatialk.geojson.Position
 /** Everything the map draws, or null when there is no line (under 2 points). */
 internal data class RouteGeometry(
     val lines: FeatureCollection<Geometry, JsonObject?>,
-    val marks: FeatureCollection<Geometry, JsonObject?>,
+    /** Where each whole mile (or kilometre) ended. */
+    val miles: List<Position>,
     val start: FeatureCollection<Geometry, JsonObject?>,
-    val finish: FeatureCollection<Geometry, JsonObject?>,
     /** minLon, minLat, maxLon, maxLat. */
     val bounds: DoubleArray,
     val center: Position,
@@ -25,8 +24,8 @@ internal data class RouteGeometry(
 
 private fun posOf(p: RunPoint): Position = Position(latitude = p.lat, longitude = p.lon)
 
-/** The line broken at `gap` points, one pace-coloured circle per split, start and finish dots. */
-internal fun routeGeometry(points: List<RunPoint>, splits: List<RunSplit>): RouteGeometry? {
+/** The line broken at `gap` points, the start dot and a mark at the end of each whole split of [wholeM] metres. */
+internal fun routeGeometry(points: List<RunPoint>, splits: List<RunSplit>, wholeM: Double): RouteGeometry? {
     if (points.size < 2) return null
     val segments = mutableListOf<MutableList<Position>>()
     var current = mutableListOf(posOf(points[0]))
@@ -40,22 +39,7 @@ internal fun routeGeometry(points: List<RunPoint>, splits: List<RunSplit>): Rout
     }
     val lines = segments.filter { it.size >= 2 }
     if (lines.isEmpty()) return null
-    val avgSecPerM = splits.lastOrNull()?.let { if (it.cumDistM > 0) it.cumSec / it.cumDistM else null }
-    val marks = splits.filter { it.distM > 0 }.mapNotNull { s ->
-        val at = points.firstOrNull { it.distM >= s.cumDistM } ?: return@mapNotNull null
-        val pace = if (s.distM > 0) s.sec / s.distM else null
-        val bucket = if (avgSecPerM != null && pace != null && avgSecPerM > 0) {
-            when {
-                pace < avgSecPerM * 0.97 -> 0
-                pace > avgSecPerM * 1.03 -> 2
-                else -> 1
-            }
-        } else 1
-        GeoFeature<Geometry, JsonObject?>(
-            Point(posOf(at)),
-            buildJsonObject { put("bucket", bucket) },
-        )
-    }
+    val miles = splits.filter { it.distM >= wholeM * 0.99 }.mapNotNull { s -> points.firstOrNull { it.distM >= s.cumDistM }?.let(::posOf) }
     var minLon = Double.MAX_VALUE
     var minLat = Double.MAX_VALUE
     var maxLon = -Double.MAX_VALUE
@@ -80,9 +64,8 @@ internal fun routeGeometry(points: List<RunPoint>, splits: List<RunSplit>): Rout
     }
     return RouteGeometry(
         lines = FeatureCollection<Geometry, JsonObject?>(lines.map { GeoFeature(LineString(it), buildJsonObject { }) }),
-        marks = FeatureCollection<Geometry, JsonObject?>(marks),
+        miles = miles,
         start = FeatureCollection<Geometry, JsonObject?>(listOf(GeoFeature(Point(posOf(points.first())), buildJsonObject { }))),
-        finish = FeatureCollection<Geometry, JsonObject?>(listOf(GeoFeature(Point(posOf(points.last())), buildJsonObject { }))),
         bounds = doubleArrayOf(minLon, minLat, maxLon, maxLat),
         center = Position(latitude = (minLat + maxLat) / 2, longitude = (minLon + maxLon) / 2),
     )

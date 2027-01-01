@@ -7,6 +7,7 @@ The body is `runner_body.npz` (build_body.py: MakeHuman's CC0 mesh, weighted to 
 `runner_motion.json` (capture_run.py: one stride fitted to video of real runners). Clothes are cut from the
 body's own surface, so they carry its weights and move with it. Each frame renders as two transparent layers
 that add up to the finished picture: `base` with the skin cut out, and `skin` alone in neutral grey.
+`--treadmill` renders the indoor start screen instead (treadmill_scene.py).
 `pack_runner.py` turns those into sprite sheets and fits one tint per skin tone, so a new tone costs no
 renders. `--tones` renders true-colour frames for that fit. Outfits and shoes are original, with no logos.
 """
@@ -328,6 +329,9 @@ HAND = {"fist": (((50, 122, 160), (58, 132, 170), (63, 138, 175), (66, 140, 176)
         "loose": (((18, 40, 54), (22, 48, 66), (27, 56, 76), (33, 62, 84)), ((.80, .42, .42), (.90, .16, .40), (.92, .02, .38)))}
 
 
+FOOT_FIX = lambda ph: 0.0  # the treadmill locks the planted foot to its belt
+
+
 def pose(gait, ph):
     """Every bone's move from rest as a 4x4, then each foot as (ankle, pitch, toe bend)."""
     R, feet = {}, {}
@@ -343,6 +347,8 @@ def pose(gait, ph):
     for side, e in S.items():
         hip, ank = at + hips @ (HIP[side] - HIPS), at + leg_reach(gait, ph, side)
         pitch = ch(gait, "ft", ph, side) - 90
+        if gait == "run":
+            ank[0] += FOOT_FIX(ph + .5 * (side > 0))
         floor = sole_depth(pitch)
         lift = ank[2] - floor - .010  # pressed flat onto the ground while planted
         lift = .006 * math.log1p(math.exp(lift / .006))
@@ -939,12 +945,33 @@ def glasses(frame, lens):
          [.0030, .0034, .0034, .0030], acetate, 12)
 
 
-def make_head(name):
+def face():
+    """Eyeballs in the body's empty sockets, and brows. Outdoors the sunglasses cover both."""
+    white, iris, pupil = mat("D9CFC6", .18), mat("3A2415", .12), mat("0B0806", .08)
+    turns = [2 * math.pi * i / 32 for i in range(32)]
+    for side in (-1, 1):
+        at, r = Vector((.1335, side * .0330, 1.6968)), .0121
+        polar = [math.radians(a) for a in (.5, 5, 10, 15, 21, 27, 35, 48, 65, 90, 120, 150, 179)]  # from the pupil back
+        loft([[at + Vector((math.cos(a), math.sin(a) * math.cos(t), math.sin(a) * math.sin(t))) * r for t in turns] for a in polar],
+             [white, iris, pupil], caps=False, pick=lambda i, j: 2 if i < 2 else 1 if i < 5 else 0)
+        brow = []
+        for y, z in ((.015, 1.7100), (.025, 1.7130), (.036, 1.7142), (.046, 1.7130), (.054, 1.7100)):
+            x = whole()[1].ray_cast(Vector((.4, side * y, z)), Vector((-1, 0, 0)))[0].x
+            brow.append((x + .0004, side * y, z))
+        tube(brow, [.0021, .0025, .0023, .0019, .0010], mat("2B1A12", .72, bump=.35), 12, squash=.4)
+
+
+def make_head(name, indoors=False):
+    """Hair, and what the outfit wears on it. Indoors there is no sun: no cap, no glasses."""
     o = OUTFIT[name]
-    glasses(*o["shades"])
-    hair(0 if o["hat"] else .010)
+    if indoors:
+        face()
+    else:
+        glasses(*o["shades"])
+    hair(.010 if indoors or not o["hat"] else 0)
     if o["hat"]:
-        cap(*o["hat"])
+        if not indoors:
+            cap(*o["hat"])
     else:  # a fat towelling sweatband in three colours
         lo, hi = around(1.722, .24), around(1.757, .24)
 
@@ -1221,27 +1248,41 @@ def points(o):
     return P.reshape(-1, 3)
 
 
-rig = set(bpy.data.objects)
-for name in OUTFITS:
+def suit_up(name):
+    """Clear the last runner and dress the next; returns the meshes that are them."""
+    global HEAD, SHOES
     clear(rig)
     PARTS.clear()
     HANG.clear()
-    if VIEW == "shoe":
-        SHOE_KIND[OUTFIT[name]["shoe"]]()
-        camera((.055, 0, -.035), 1.62, float(opt("yaw", "24")), 0.20)
-        render(f"{OUT}/{name}_shoe.png")
-        continue
-    camera((0.0, 0, 0.92), float(opt("dist", "7.6")), float(opt("yaw", "28")))
     dress(name)
-    HEAD = group(lambda: make_head(name))
+    HEAD = group(lambda: make_head(name, "--treadmill" in argv))
     shoe = group(SHOE_KIND[OUTFIT[name]["shoe"]])
     SHOES = [[(o, points(o)) for o in shoe], []]
     for o in shoe:
         c = o.copy()
         c.data = o.data.copy()
-        sc.collection.objects.link(c)
+        bpy.context.scene.collection.objects.link(c)
         SHOES[1].append((c, points(o)))
-    objs = [o for o in bpy.data.objects if o.type == "MESH"]
+    return [o for o in bpy.data.objects if o.type == "MESH" and o not in rig]
+
+
+if "--treadmill" in argv:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, HERE)
+    import treadmill_scene
+    treadmill_scene.run(globals())
+    sys.exit()
+
+rig = set(bpy.data.objects)
+for name in OUTFITS:
+    if VIEW == "shoe":
+        clear(rig)
+        SHOE_KIND[OUTFIT[name]["shoe"]]()
+        camera((.055, 0, -.035), 1.62, float(opt("yaw", "24")), 0.20)
+        render(f"{OUT}/{name}_shoe.png")
+        continue
+    camera((0.0, 0, 0.92), float(opt("dist", "7.6")), float(opt("yaw", "28")))
+    objs = suit_up(name)
     grey = next(n for n in skin().node_tree.nodes if n.type == "VECT_MATH").inputs[0]
     for gait in GAITS:
         DRAPED = drape(gait)

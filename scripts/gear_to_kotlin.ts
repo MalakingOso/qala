@@ -30,6 +30,11 @@ const sprites: Record<string, Sprite> = JSON.parse(
 );
 const names = Object.keys(sprites).sort();
 
+// A bar's `NAME_silver` is its finish for a dark ground: a second drawable on the same entry, not an entry of its own.
+const items = names.filter((n) => !n.endsWith("_silver"));
+const onDark = (n: string) =>
+  `${n}_silver` in sprites ? `, R.drawable.${resource(`${n}_silver`)}` : "";
+
 const pascal = (s: string) => s[0].toUpperCase() + s.slice(1);
 const resource = (name: string) => `gear_${name}`;
 
@@ -42,14 +47,15 @@ import androidx.annotation.DrawableRes
 
 /**
  * The owner's equipment as Blender renders (DECISIONS L14): transparent WebP, lit once, so one image sits on either theme.
- * [width] and [height] are the image's pixel size; the picture is never drawn in code.
+ * The bars are the exception: black on a light ground, and [onDark] is the same bar in silver. [width] and [height] are the
+ * image's pixel size; the picture is never drawn in code.
  */
-enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int) {
+enum class QalaGear(@DrawableRes val drawable: Int, val width: Int, val height: Int, @DrawableRes val onDark: Int = drawable) {
 ${
-    names.map((n) =>
+    items.map((n) =>
       `    ${pascal(n)}(R.drawable.${resource(n)}, ${sprites[n].w}, ${
         sprites[n].h
-      }),`
+      }${onDark(n)}),`
     ).join("\n")
   }
 }

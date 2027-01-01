@@ -1,21 +1,10 @@
 package com.qala.app.workout
 
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.qala.design.FlowNode
 import com.qala.design.QalaIcons
-import com.qala.design.ScreenHead
 import com.qala.design.StageDotState
-
-/**
- * The head of a screen pushed over the wash (S49): a glass Back, the white [kicker] over the title, and the screen's own [actions] at the
- * end. It is [ScreenHead] with a Back; Warm-up, Workout and Rest call it until they take [ScreenHead] themselves.
- */
-@Composable
-fun WashHead(title: String, kicker: String?, onBack: () -> Unit, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    ScreenHead(title, modifier, eyebrow = kicker, onBack = onBack, actions = actions)
-}
 
 /** The names in `exercises.json`'s `equipmentNames`, which `LiftService` appends to a lift done with other than its usual equipment. */
 private val EquipmentNames = setOf("Barbell", "Cable", "Dumbbell", "Smith Machine", "Band", "Kettlebell", "Bodyweight", "Leverage Machine", "Medicine Ball", "EZ Bar", "Trap Bar")
@@ -43,7 +32,7 @@ fun flowNodes(state: WorkoutState, hourglass: Boolean): List<FlowNode> = buildLi
                     ?: "${ex.name}, ${ex.doneCount} of ${ex.setCount} sets done",
                 text = "${i + 1}",
                 icon = if (current && hourglass) QalaIcons.Hourglass else null,
-                label = if (current || ex.complete) null else railName(ex.name),
+                label = if ((current || ex.complete) && ex.superset == null) null else railName(ex.name),          // a superset names both its lifts
                 joinNext = ex.superset != null && state.exercises.getOrNull(i + 1)?.superset == ex.superset,
                 filled = ex.complete,
             ),

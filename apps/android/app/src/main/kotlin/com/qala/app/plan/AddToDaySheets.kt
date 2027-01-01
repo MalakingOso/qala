@@ -1,5 +1,12 @@
 package com.qala.app.plan
 
+import com.qala.design.KitLink
+import com.qala.design.rule
+import com.qala.design.kitSurface
+import com.qala.design.QalaIcon
+import com.qala.design.KitType
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,8 +39,6 @@ import com.qala.data.core.dayName
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.repo.NewRun
-import com.qala.design.InkButton
-import com.qala.design.LinkButton
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
@@ -61,9 +66,28 @@ enum class AddSheet { None, Workout, Run }
  */
 @Composable
 fun AddToDayButtons(isToday: Boolean, dayCount: Int, onSheet: (AddSheet) -> Unit, onGo: (Destination) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (dayCount > 0) InkButton("Workout", QalaIcons.Dumbbell, { onSheet(AddSheet.Workout) }, Modifier.weight(1f))
-        InkButton("Run", QalaIcons.SportShoe, { if (isToday) onGo(Destination.Run) else onSheet(AddSheet.Run) }, Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (dayCount > 0) AddButton("Workout", QalaIcons.Dumbbell, { onSheet(AddSheet.Workout) }, Modifier.weight(1f))
+        AddButton("Run", QalaIcons.SportShoe, { if (isToday) onGo(Destination.Run) else onSheet(AddSheet.Run) }, Modifier.weight(1f))
+    }
+}
+
+/** `.q-add button`: a raised paper key with a plus, the kind's glyph and its name. */
+@Composable
+private fun AddButton(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier) {
+    val c = Qala.colors
+    Row(
+        modifier
+            .kitSurface(c.bg, 0.dp)
+            .border(2.dp, c.rule)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QalaIcon(QalaIcons.Plus, null, size = 16.dp, tint = c.fg)
+        QalaIcon(icon, null, size = 16.dp, tint = c.fg)
+        QalaText(label.uppercase(), style = KitType.title(20, 1.2f), color = c.fg, maxLines = 1)
     }
 }
 
@@ -128,12 +152,12 @@ private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // A program whose days are just numbered ("Day 3") has nothing to add to the name.
-                if (numbered && name != "Day $day") QalaText("Day $day", Modifier.width(56.dp), QalaType.hint, c.fgMuted)
-                QalaText(name, style = QalaType.bodyStrong, color = c.fg)
+                if (numbered && name != "Day $day") QalaText("Day $day", Modifier.width(56.dp), QalaType.hint, Qala.colors.fgMuted)
+                QalaText(name, style = QalaType.bodyStrong, color = Qala.colors.fg)
             }
         }
         message?.let { QalaText(it, Modifier.padding(top = 10.dp), QalaType.bodyStrong, c.danger) }
-        if (message == BusyMessage) LinkButton("Go to the workout", onClick = onGo)
+        if (message == BusyMessage) KitLink("Go to the workout", onClick = onGo, go = true)
     }
 }
 
@@ -171,11 +195,11 @@ private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () 
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
-                QalaText("Distance (${distanceUnit(unit)})", Modifier.padding(bottom = 6.dp), QalaType.hint, c.fgMuted)
+                QalaText("Distance (${distanceUnit(unit)})", Modifier.padding(bottom = 6.dp), QalaType.hint, Qala.colors.fgMuted)
                 QalaTextField(distance, { distance = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, "0.0", "Distance in ${distanceUnit(unit)}", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Decimal)
             }
             Column(Modifier.weight(1f)) {
-                QalaText("Time (minutes)", Modifier.padding(bottom = 6.dp), QalaType.hint, c.fgMuted)
+                QalaText("Time (minutes)", Modifier.padding(bottom = 6.dp), QalaType.hint, Qala.colors.fgMuted)
                 QalaTextField(minutes, { minutes = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, "0", "Time in minutes", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Decimal)
             }
         }
