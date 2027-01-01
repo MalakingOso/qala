@@ -147,7 +147,7 @@ mod tests {
                 assert!(engine_muscle(name).is_some(), "{}: unmapped {name}", ex.id);
             }
         }
-        assert_eq!(without_target, ["ellipticalMachine"]);
+        assert_eq!(without_target, ["ellipticalMachine", "shoulderPassThrough"]);
         assert!(!exercise_muscles("ellipticalMachine").unwrap().synergists.is_empty());
     }
 
