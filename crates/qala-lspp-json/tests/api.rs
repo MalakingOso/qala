@@ -137,6 +137,11 @@ fn tools_and_catalog_wire_shapes() {
     let exs = cat["exercises"].as_array().unwrap();
     assert!(exs.len() >= 200);
     assert!(exs.iter().all(|e| e["description"].as_str().is_some_and(|d| !d.is_empty())), "every exercise has a description");
+    for e in exs.iter().filter(|e| e["defaultEquipment"].is_string()) {
+        for k in e["equipment"].as_array().unwrap().iter().filter(|k| **k != e["defaultEquipment"]) {
+            assert!(e["descriptions"][k.as_str().unwrap()].is_string(), "{} has no description for {k}", e["id"]);
+        }
+    }
     assert!(exs.iter().any(|e| e["id"] == "squat" && e["equipment"].is_array() && e["startingWeightLb"].is_number()));
 
     assert_eq!(result_of(&api::diagnose_planner("# Week 1\n## Day 1\nSquat / 3x5 100lb\n").unwrap()), json!([]));

@@ -83,7 +83,7 @@ fun ExerciseScreen(ref: ExerciseRef, scroll: ScrollState, onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     KitPage(title ?: "Exercise", ref.from ?: equipmentName, scroll, onBack) {
         if (exercise != null && title != null) {
-            About(exercise, gearOf(equipment))
+            About(exercise, exercise.describe(equipment), gearOf(equipment))
             SecondaryButton("Watch videos", { uri.openUri(videoSearchUrl(title)) }, icon = QalaIcons.Play)
             Done(title, ref.id.takeIf { barbell && unit == WeightUnit.Lb }, sessions, observed, unit)
         } else {
@@ -95,7 +95,7 @@ fun ExerciseScreen(ref: ExerciseRef, scroll: ScrollState, onBack: () -> Unit) {
 /** What the lift is done with, when there is a picture of it, then the muscles as square tags, the targets filled and the helpers outlined, over the cues. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun About(e: CatalogExercise, gear: QalaGear?) {
+private fun About(e: CatalogExercise, description: String, gear: QalaGear?) {
     KitBox {
         if (gear != null) GearImage(gear, Modifier.padding(top = 4.dp, bottom = 14.dp).align(Alignment.CenterHorizontally), width = 300.dp, height = 190.dp)
         val c = Qala.colors
@@ -109,7 +109,7 @@ private fun About(e: CatalogExercise, gear: QalaGear?) {
                 e.synergistMuscles.forEach { MuscleTag(it, strong = false) }
             }
         }
-        if (e.description.isNotBlank()) QalaText(e.description, style = KitType.ui(14f), color = c.fg)
+        if (description.isNotBlank()) QalaText(description, style = KitType.ui(14f), color = c.fg)
     }
 }
 

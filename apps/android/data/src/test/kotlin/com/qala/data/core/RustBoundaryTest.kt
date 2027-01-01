@@ -138,9 +138,12 @@ class RustBoundaryTest {
         assertTrue(cat.exercises.any { it.id == "squat" && it.equipment.isNotEmpty() })
         fun title(id: String, on: String? = null) = cat.exercises.first { it.id == id }.title(on)
         assertEquals(
-            listOf("Barbell Bench Press", "Dumbbell Bench Press", "Lat Pulldown", "Pull Up", "Machine Chest Press", "Trap Bar Deadlift", "Safety Squat Bar Squat"),
-            listOf(title("benchPress"), title("benchPress", "dumbbell"), title("latPulldown"), title("pullUp"), title("chestPress", "leverageMachine"), title("trapBarDeadlift"), title("safetySquatBarSquat")),
+            listOf("Barbell Bench Press", "Dumbbell Bench Press", "Lat Pulldown", "Pull Up", "Machine Chest Press", "Trap Bar Deadlift", "Safety Squat Bar Squat", "Dumbbell Swing", "Jumping Jack"),
+            listOf(title("benchPress"), title("benchPress", "dumbbell"), title("latPulldown"), title("pullUp"), title("chestPress", "leverageMachine"), title("trapBarDeadlift"), title("safetySquatBarSquat"), title("kettlebellSwing", "dumbbell"), title("jumpingJack", "bodyweight")),
         )
+        val bench = cat.exercises.first { it.id == "benchPress" }
+        assertEquals(bench.description, bench.describe("barbell"))
+        assertTrue("dumbbell" in bench.describe("dumbbell"))
 
         val settings = JSONObject(qalaSettingsToLiftoscript("""{"v":1,"coreSettings":{"units":{"weight":"lb","distance":"mi"}}}""")).getJSONObject("result")
         val dr = JSONObject(dryRun(JSONObject().put("v", 1).put("programText", "# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: lp(5lb)\n").put("name", "t").put("settings", settings).put("sessions", 2).toString())).getJSONObject("result")

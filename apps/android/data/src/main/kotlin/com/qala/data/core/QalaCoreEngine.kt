@@ -110,23 +110,30 @@ data class CatalogExercise(
     val targetMuscles: List<String> = emptyList(),
     val synergistMuscles: List<String> = emptyList(),
     val description: String = "",
+    val descriptions: Map<String, String> = emptyMap(),
 ) {
+    /** How to do the lift with [on]; null is the usual equipment, which [description] is written for. */
+    fun describe(on: String? = null): String = descriptions[on] ?: description
+
     /**
      * The title this lift is shown and tracked under, what it is done with first: "Dumbbell Bench Press". [on] null is the usual equipment.
      * Free weights are always named. A machine, cable or band is left out when it is the only way to do the lift ("Lat Pulldown"), as is
-     * bodyweight when it is the usual way ("Pull Up"), and nothing is said twice ("Trap Bar Deadlift"). [shown] stands in for the name when
-     * the plan has its own. Plan text keeps [name]: LS++ finds the lift by it.
+     * bodyweight when it is the usual way ("Pull Up"). Nothing is said twice ("Trap Bar Deadlift") or against itself: a Kettlebell Swing
+     * done with a dumbbell is a "Dumbbell Swing". [shown] stands in for the name when the plan has its own. Plan text keeps [name]: LS++
+     * finds the lift by it.
      */
     fun title(on: String? = null, shown: String = name): String {
         val kind = on ?: defaultEquipment ?: return shown
         val word = TitleWords[kind] ?: return shown
         val implied = when (kind) {
             in FreeWeights -> false
-            "bodyweight" -> kind == defaultEquipment
+            "bodyweight" -> kind == defaultEquipment || equipment.size < 2
             else -> equipment.size < 2
         }
         val said = shown.contains(word, ignoreCase = true) || (kind == "barbell" && " Bar " in shown)
-        return if (implied || said) shown else "$word $shown"
+        if (implied || said) return shown
+        val other = TitleWords.values.firstOrNull { shown.startsWith("$it ") }
+        return "$word ${if (other == null) shown else shown.removePrefix("$other ")}"
     }
 }
 

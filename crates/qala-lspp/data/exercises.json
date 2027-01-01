@@ -840,7 +840,6 @@
     "Chest"
    ],
    "sortedEquipment": [
-    "barbell",
     "cable",
     "dumbbell",
     "leverageMachine"
@@ -1524,8 +1523,7 @@
    ],
    "sortedEquipment": [
     "barbell",
-    "smith",
-    "leverageMachine"
+    "smith"
    ]
   },
   {
@@ -2772,7 +2770,6 @@
     "barbell",
     "dumbbell",
     "band",
-    "leverageMachine",
     "cable",
     "ezbar"
    ]
@@ -4064,7 +4061,6 @@
    ],
    "sortedEquipment": [
     "bodyweight",
-    "barbell",
     "leverageMachine"
    ]
   },

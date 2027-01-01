@@ -239,15 +239,16 @@ pub fn get_day(request: &str) -> ApiResult {
     })
 }
 
-/// Short coaching text per exercise id, kept out of `exercises.json` so a slip in either file cannot empty the other.
+/// Short coaching text per lift, keyed `benchPress` for the usual equipment and `benchPress_dumbbell` for any other. Kept out of
+/// `exercises.json` so a slip in either file cannot empty the other.
 fn exercise_notes() -> &'static std::collections::HashMap<String, String> {
     static NOTES: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
     NOTES.get_or_init(|| serde_json::from_str(include_str!("../data/exercise_notes.json")).expect("exercise_notes.json parses"))
 }
 
 /// `exerciseCatalog`. Request: `{v}`. Result: `{equipmentNames, exercises}`, every built-in exercise with its id, name, default
-/// equipment, the equipment it can be done with, its starting weights, its muscles and a short description, for the app's
-/// exercise picker and exercise screen.
+/// equipment, the equipment it can be done with, its starting weights, its muscles and a short description for each kind of
+/// equipment, for the app's exercise picker and exercise screen.
 pub fn exercise_catalog(request: &str) -> ApiResult {
     guarded(|| {
         let _: Value = parse_request(request)?;
@@ -263,6 +264,8 @@ pub fn exercise_catalog(request: &str) -> ApiResult {
                         equipment.insert(0, d.clone());
                     }
                 }
+                let descriptions: std::collections::HashMap<&String, &String> =
+                    equipment.iter().filter_map(|k| Some((k, notes.get(&format!("{}_{k}", e.id))?))).collect();
                 serde_json::json!({
                     "id": e.id,
                     "name": e.name,
@@ -273,6 +276,7 @@ pub fn exercise_catalog(request: &str) -> ApiResult {
                     "targetMuscles": e.meta.target_muscles,
                     "synergistMuscles": e.meta.synergist_muscles,
                     "description": notes.get(&e.id).cloned().unwrap_or_default(),
+                    "descriptions": descriptions,
                 })
             })
             .collect();
