@@ -103,8 +103,8 @@ class BuiltinsTest {
         assertEquals((2..72 step 2).toSet(), p.afternoons)
         assertEquals(61..72, p.weekOf(61))
         fun day(d: Int, of: EvaluatedProgram = p) = engine.liftPlan(of, d, plan.programName, WeightUnit.Lb)!!
-        assertEquals("Pull A AM", day(1).dayName)
-        assertEquals("Legs B PM (deload)", day(72).dayName)
+        assertEquals("Pull [A] A.M.", day(1).dayName)
+        assertEquals("Legs [B] P.M. (deload)", day(72).dayName)
 
         // 105 working sets a week and three of pass-throughs; the deload halves each exercise, rounding up.
         fun sets(d: Int) = day(d).exercises.map { it.sets.size }

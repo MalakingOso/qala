@@ -7,6 +7,7 @@ import com.qala.data.db.LiftStage
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.VacationProgram
+import com.qala.data.program.dayTitle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -74,7 +75,7 @@ private fun liftRow(s: LiftSessionWithEntries, dayNames: Map<Int, String>, unit:
     val resolvedDay = if (isVacation) {
         "Vacation · ${VacationProgram.dayName(session.programDayIndex ?: 1)}"
     } else {
-        session.programDayIndex?.let { dayNames[it] }
+        session.programDayIndex?.let { dayNames[it] }?.let(::dayTitle)
     }
     if (session.stub) {
         // A stub carries its program day, so it reads like the real row it stands in for. The warm-up stub says

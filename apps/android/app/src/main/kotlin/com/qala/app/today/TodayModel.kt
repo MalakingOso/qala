@@ -61,7 +61,7 @@ class TodayModel(
     /** A two-a-day's afternoon while it is still to come, for the closed drawer; null otherwise. */
     val pmLift: InfoCard? = snapshot.secondHero?.takeIf { plan.stages.any { it.id == StageId.SECOND_LIFT && it.state == StageState.LATER } }?.let { pm ->
         val top = pm.topSet.weight?.let { " ${trimNumber(it)}" }.orEmpty()
-        InfoCard("PM lift", pm.exerciseName + top, lines = listOf("${plural(pm.exerciseCount, "exercise")} · ${plural(pm.setCount, "set")}"))
+        InfoCard("P.M. lift", pm.exerciseName + top, lines = listOf("${plural(pm.exerciseCount, "exercise")} · ${plural(pm.setCount, "set")}"))
     }
 
     val week: WeekCard = weekCard(snapshot)
@@ -92,12 +92,12 @@ val StageId.label: String
         StageId.CHECK_IN -> "Check-in"
         StageId.WARM_UP -> "Warm-up"
         StageId.LIFT -> "Lift"
-        StageId.SECOND_LIFT -> "PM lift"
+        StageId.SECOND_LIFT -> "P.M. lift"
         StageId.RUN -> "Run"
     }
 
-/** A stage's name on the day [plan]: a two-a-day's first lift is the AM one. */
-fun TodayPlan.label(id: StageId): String = if (id == StageId.LIFT && secondDay != null) "AM lift" else id.label
+/** A stage's name on the day [plan]: a two-a-day's first lift is the A.M. one. */
+fun TodayPlan.label(id: StageId): String = if (id == StageId.LIFT && secondDay != null) "A.M. lift" else id.label
 
 /** The rail's id for a stage: stable across days, so a preview survives the list changing shape. */
 val StageId.railId: String

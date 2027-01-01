@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 private const val LbPerKg = 2.2046226218
 
 /**
- * The clock time of a record, read at the record's own UTC offset (not the device's): "7:12 am", or "07:12" when
+ * The clock time of a record, read at the record's own UTC offset (not the device's): "7:12 a.m.", or "07:12" when
  * [use24h]. An instant stored in another zone still reads as the wall clock it was made on.
  */
 fun formatClock(epochMs: Long, offsetMin: Int, use24h: Boolean): String {
@@ -30,8 +30,11 @@ fun formatClock(epochMs: Long, offsetMin: Int, use24h: Boolean): String {
     val m = t.minute
     if (use24h) return "%02d:%02d".format(Locale.US, h, m)
     val hour = if (h % 12 == 0) 12 else h % 12
-    return "%d:%02d %s".format(Locale.US, hour, m, if (h < 12) "am" else "pm")
+    return "%d:%02d %s".format(Locale.US, hour, m, if (h < 12) "a.m." else "p.m.")
 }
+
+/** "Done at 7:12 a.m." as a sentence: one period, whether or not the time already ends in one. */
+fun doneAt(epochMs: Long, offsetMin: Int, use24h: Boolean): String = "Done at ${formatClock(epochMs, offsetMin, use24h).removeSuffix(".")}."
 
 /** "Friday" for a local `YYYY-MM-DD` key. */
 fun weekdayName(date: String): String = LocalDate.parse(date).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)

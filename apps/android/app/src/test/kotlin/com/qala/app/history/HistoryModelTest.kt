@@ -37,7 +37,7 @@ class HistoryModelTest {
         )
         val weeks = historyWeeks(lifts, listOf(run("r", "2026-09-12T11:30:00Z")), mapOf(1 to "Lower A"))
         assertEquals(listOf("Sep 7–13, 2026", "Aug 31–Sep 6, 2026"), weeks.map { it.label })
-        assertEquals(listOf("Lower A", "Run"), weeks[0].rows.map { it.title })
+        assertEquals(listOf("Lower [A]", "Run"), weeks[0].rows.map { it.title })
         assertEquals("Sun" to "1.1k lb · 58 min", weeks[0].rows[0].let { it.day to it.detail })
         assertEquals("Sat" to "7.0 mi · 1:04", weeks[0].rows[1].let { it.day to it.detail })
 
@@ -51,7 +51,7 @@ class HistoryModelTest {
         val stubWarm = lift("v", "2026-09-13T20:00:00Z", stub = true, stage = "warmup", minutes = null)
         val stubRun = run("x", "2026-09-13T12:00:00Z", stub = true)
         val rows = historyWeeks(listOf(stubLift, stubWarm), listOf(stubRun), mapOf(1 to "Lower A")).single().rows
-        assertEquals(listOf("Lower A", "Lower A warm-up", "Run"), rows.map { it.title })
+        assertEquals(listOf("Lower [A]", "Lower [A] warm-up", "Run"), rows.map { it.title })
         assertEquals("Marked done · no sets logged", rows[0].detail)
         assertEquals("Marked done · nothing logged", rows[1].detail)
         assertEquals("Marked done · no distance logged", rows[2].detail)

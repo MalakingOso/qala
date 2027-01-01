@@ -297,7 +297,7 @@ fun ProgramEngine.liftPlan(
                 ?.let { weightIn(it, weightUnitOf(it, WeightUnit.Lb)) },
         )
     }
-    return LiftPlan(day, QalaCore.dayName(p.program, day) ?: "Day $day", programName.removeSuffix(".md"), exercises)
+    return LiftPlan(day, QalaCore.dayName(p.program, day)?.let(::dayTitle) ?: "Day $day", programName.removeSuffix(".md"), exercises)
 }
 
 /** The entry after the update script ran for the set at [setIndex]; [entry] already has that set completed. */

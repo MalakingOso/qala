@@ -36,6 +36,7 @@ import com.qala.app.today.unitMeters
 import com.qala.app.workout.Opened
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
+import com.qala.data.program.dayTitle
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.repo.NewRun
@@ -123,7 +124,7 @@ private fun WorkoutSheet(open: Boolean, date: String, isToday: Boolean, dayCount
     val days by produceState<List<Pair<Int, String>>>(emptyList(), evaluated, offered) {
         val program = evaluated?.program
         value = withContext(Dispatchers.Default) {
-            if (program == null) emptyList() else offered.map { day -> day to (QalaCore.dayName(program, day) ?: "Day $day") }
+            if (program == null) emptyList() else offered.map { day -> day to (QalaCore.dayName(program, day)?.let(::dayTitle) ?: "Day $day") }
         }
     }
     var message by remember(open) { mutableStateOf<String?>(null) }

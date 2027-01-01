@@ -3,6 +3,7 @@ package com.qala.data.plan
 import com.qala.data.IsoTime
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
+import com.qala.data.program.dayTitle
 import com.qala.data.core.injuredOn
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftSetEntity
@@ -269,7 +270,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
         }
         return PlanLift(
             programDay = programDay,
-            dayName = if (vacation) "Vacation · ${VacationProgram.dayName(programDay)}" else evaluated?.let { QalaCore.dayName(it.program, programDay) },
+            dayName = if (vacation) "Vacation · ${VacationProgram.dayName(programDay)}" else evaluated?.let { QalaCore.dayName(it.program, programDay)?.let(::dayTitle) },
             mainExerciseName = if (vacation) "Bodyweight" else names?.mainExerciseName,
             source = LiftSource.LOGGED,
             sessionId = session.session.id,

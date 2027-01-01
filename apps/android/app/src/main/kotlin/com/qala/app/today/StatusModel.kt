@@ -69,7 +69,7 @@ internal fun vacationActionFor(
             startLabel = null,
             startTo = Destination.Workout,
             showWarmup = false,
-            doneLine = "Done at ${formatClock(done.startedAtMs, done.offsetMin, use24h)}.",
+            doneLine = doneAt(done.startedAtMs, done.offsetMin, use24h),
         )
     }
     val dayName = VacationProgram.dayName(nextDay)

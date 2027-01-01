@@ -186,7 +186,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
             )
         }
         return DayOverview(
-            dayName = QalaCore.dayName(p.program, day) ?: "Day $day",
+            dayName = QalaCore.dayName(p.program, day)?.let(::dayTitle) ?: "Day $day",
             mainExerciseId = used[main].exerciseId,
             mainExerciseName = exercises[main].name,
             exercises = exercises,
@@ -218,7 +218,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
         val unit = unitOf(top)
         return LiftHero(
             programName = programName.removeSuffix(".md"),
-            dayName = QalaCore.dayName(p.program, day) ?: "Day $day",
+            dayName = QalaCore.dayName(p.program, day)?.let(::dayTitle) ?: "Day $day",
             exerciseId = used[main].exerciseId,
             exerciseName = exerciseTitle(used[main].label, views[main].getValue("exerciseType").jsonObject.getValue("name").jsonPrimitive.content, used[main].exerciseId, used[main].equipment),
             topSet = TopSet(

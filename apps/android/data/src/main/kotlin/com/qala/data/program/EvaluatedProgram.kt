@@ -68,8 +68,14 @@ class EvaluatedProgram(
     }
 }
 
-private val Half = Regex("\\b(AM|PM)\\b")
+private val Half = Regex("\\b(AM|PM|A\\.M\\.|P\\.M\\.)(?!\\w)")
 private val Spaces = Regex(" {2,}")
+
+/** The letter that ends a heading's name, before its half and any note in brackets: the B of "Legs B PM (deload)". */
+private val DayLetter = Regex("(?<= )[A-D](?=( (AM|PM))?( \\(|$))")
+
+/** A heading as a screen shows it: "Legs B AM" reads "Legs [B] A.M.". Stored plan text keeps its own names, which [afternoonDays] matches on. */
+fun dayTitle(heading: String): String = heading.replace(DayLetter, "[$0]").replace(Half) { if (it.value.startsWith("A")) "A.M." else "P.M." }
 
 /** The name both sessions of a two-a-day share: "Legs A PM (deload)" is "Legs A (deload)". */
 fun trainingDayName(session: String): String = session.replace(Half, "").replace(Spaces, " ").trim()

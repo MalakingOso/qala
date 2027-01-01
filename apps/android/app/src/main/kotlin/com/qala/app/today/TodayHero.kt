@@ -174,8 +174,8 @@ private fun kicker(stage: DayStage, label: String, isNow: Boolean): String {
             else -> "Preview"
         }
     }
-    // "AM" and "PM" keep their capitals mid-line.
-    val name = if (label.startsWith("AM") || label.startsWith("PM")) label else label.lowercase()
+    // "A.M." and "P.M." keep their capitals mid-line.
+    val name = if (label.startsWith("A.M.") || label.startsWith("P.M.")) label else label.lowercase()
     return when {
         stage.state == StageState.DONE -> "Done · $name"
         stage.state == StageState.SKIPPED -> "Skipped · $name"
@@ -185,7 +185,7 @@ private fun kicker(stage: DayStage, label: String, isNow: Boolean): String {
 }
 
 private fun doneLine(stage: DayStage, use24h: Boolean): String? =
-    if (stage.state == StageState.DONE) stage.doneAtMs?.let { "Done at ${formatClock(it, stage.doneOffsetMin ?: 0, use24h)}." } else null
+    if (stage.state == StageState.DONE) stage.doneAtMs?.let { doneAt(it, stage.doneOffsetMin ?: 0, use24h) } else null
 
 private fun skipped(id: StageId, kicker: String) =
     Hero(id, kicker, "${id.label} skipped", lines = listOf("Not logged today. The plan carries on."))

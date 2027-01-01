@@ -48,7 +48,7 @@ class TodayModelTest {
 
         val done = railStages(liftPlan(done = mapOf(StageId.CHECK_IN to 6, StageId.WARM_UP to 7)), false)
         assertEquals(listOf(StageDotState.Done, StageDotState.Done, StageDotState.Now, StageDotState.Later), done.map { it.state })
-        assertEquals("6:00 am" to null, done[0].doneTime to done[2].doneTime)
+        assertEquals("6:00 a.m." to null, done[0].doneTime to done[2].doneTime)
         assertEquals("06:00", railStages(liftPlan(done = mapOf(StageId.CHECK_IN to 6)), true)[0].doneTime)
 
         assertEquals(3, viewingIndex(done, 0, "run"))
@@ -178,9 +178,9 @@ class TodayModelTest {
     @Test
     fun todayFormattingHelpers() {
         val ms = at(today, 7, 12, offsetMin = -240)
-        assertEquals("7:12 am" to "07:12", formatClock(ms, -240, false) to formatClock(ms, -240, true))
-        assertEquals("4:42 pm", formatClock(ms, 330, false))
-        assertEquals("12:05 am" to "12:00 pm", formatClock(at(today, 0, 5), Offset, false) to formatClock(at(today, 12), Offset, false))
+        assertEquals("7:12 a.m." to "07:12", formatClock(ms, -240, false) to formatClock(ms, -240, true))
+        assertEquals("4:42 p.m.", formatClock(ms, 330, false))
+        assertEquals("12:05 a.m." to "12:00 p.m.", formatClock(at(today, 0, 5), Offset, false) to formatClock(at(today, 12), Offset, false))
         assertEquals(listOf("today", "tomorrow", "yesterday", "Sunday", "Oct 14"), listOf(today, "2026-10-08", "2026-10-06", "2026-10-11", "2026-10-14").map { dayWord(today, it) })
         assertEquals("176.4" to "80.0", weightIn(WeightUnit.Lb, 80.0) to weightIn(WeightUnit.Kg, 80.0))
         assertEquals(listOf(80.0, 80.0, null, null, null), listOf(parseBodyWeightKg("80", WeightUnit.Kg), parseBodyWeightKg(" 80,0 ", WeightUnit.Kg), parseBodyWeightKg("", WeightUnit.Kg), parseBodyWeightKg("abc", WeightUnit.Kg), parseBodyWeightKg("5", WeightUnit.Kg)))
