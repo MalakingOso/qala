@@ -81,7 +81,7 @@ fun ExerciseScreen(ref: ExerciseRef, scroll: ScrollState, onBack: () -> Unit) {
     }
     val title = exercise?.title(equipment)
     val uri = LocalUriHandler.current
-    KitPage(title ?: "Exercise", ref.from ?: equipmentName, scroll, onBack) {
+    KitPage(title ?: "Exercise", ref.from ?: equipmentName, scroll, onBack, titleLines = 3) {
         if (exercise != null && title != null) {
             About(exercise, exercise.describe(equipment), gearOf(equipment))
             SecondaryButton("Watch videos", { uri.openUri(videoSearchUrl(title)) }, icon = QalaIcons.Play)

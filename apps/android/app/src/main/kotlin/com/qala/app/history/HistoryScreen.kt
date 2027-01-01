@@ -109,10 +109,10 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Un
 
 /** A pushed page of this folder's screens and a lift's own: `.q-head` over `.q-full`, its cards 10 dp apart. */
 @Composable
-internal fun KitPage(title: String, small: String?, scroll: ScrollState, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun KitPage(title: String, small: String?, scroll: ScrollState, onBack: () -> Unit, titleLines: Int = 1, content: @Composable ColumnScope.() -> Unit) {
     val clear = LocalBarClearance.current
     Column(Modifier.fillMaxSize()) {
-        KitHeader(title, small, onBack = onBack)
+        KitHeader(title, small, onBack = onBack, titleLines = titleLines)
         Column(
             Modifier
                 .weight(1f)

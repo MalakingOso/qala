@@ -109,6 +109,8 @@ fun KitHeader(
     dot: Boolean = false,
     /** The dot when what it stands for is at rest: a paused run. */
     quietDot: Boolean = false,
+    /** How many lines the title may take; the bar grows to hold them. */
+    titleLines: Int = 1,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val c = Qala.colors
@@ -117,21 +119,21 @@ fun KitHeader(
         modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .height(60.dp)
+            .heightIn(min = 60.dp)
             .drawBehind { drawRect(rule, Offset(0f, size.height - 3.dp.toPx()), Size(size.width, 3.dp.toPx())) }
             .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) CircleButton(QalaIcons.ChevronLeft, "Back", onBack)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = if (titleLines > 1) 6.dp else 0.dp)) {
             if (small != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (dot || quietDot) Box(Modifier.padding(end = 6.dp).size(8.dp).background(if (quietDot) c.fgMuted else Kit.Red, CircleShape))
                     QalaText(small, style = KitType.mono(11f, line = 1.3f), color = c.fgMuted, maxLines = 1)
                 }
             }
-            CapsText(title, style = KitType.title(24).pressed(), color = c.fg, maxLines = 1, isHeading = true)
+            CapsText(title, style = KitType.title(24).pressed(), color = c.fg, maxLines = titleLines, isHeading = true)
         }
         actions()
     }
