@@ -3,7 +3,7 @@
 // A 1-degree tile is downloaded the first time it is needed and kept, so only the tile
 // name leaves the machine, never the route.
 
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { fromFile } from "geotiff";
 import { isCrossSite, requireUser } from "./auth.ts";
 import { readTextCapped } from "./upload.ts";
@@ -14,6 +14,9 @@ export const MAX_BODY_BYTES = 4 * 1024 * 1024;
 /** A run can cross a tile corner; more than that is not a run, and each tile is about 50 MB. */
 const MAX_TILES = 4;
 const DOWNLOAD_MS = 150_000;
+/** Kept tiles, about 2 GB; the oldest go first and are fetched again if needed. */
+export const MAX_DEM_TILES = 40;
+const TILE_FILE = /^(USGS_1_[ns]\d{2}[ew]\d{3}|Copernicus_DSM_COG_10_[NS]\d{2}_00_[EW]\d{3}_00_DEM)\.tif$/;
 
 export type Point = [lat: number, lon: number];
 export type FetchTile = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
@@ -58,6 +61,17 @@ async function download(url: string, path: string, fetchTile: FetchTile): Promis
     throw err;
   }
   return true;
+}
+
+/** Remove the oldest tiles past `MAX_DEM_TILES`. A reader that has one open keeps it until it closes. */
+async function pruneTiles(dir: string): Promise<void> {
+  const names = (await readdir(dir)).filter((n) => TILE_FILE.test(n));
+  if (names.length <= MAX_DEM_TILES) return;
+  const files = await Promise.all(
+    names.map(async (n) => ({ path: `${dir}/${n}`, at: (await stat(`${dir}/${n}`)).mtimeMs })),
+  );
+  files.sort((a, b) => b.at - a.at);
+  for (const { path } of files.slice(MAX_DEM_TILES)) await rm(path, { force: true });
 }
 
 /** Heights at `points`, which all lie on this tile, interpolated between cell centres. Null where it has no data. */
@@ -148,9 +162,13 @@ export function createElevationHandler(
       const now = await cached();
       if (now !== null) return now;
       await mkdir(dir, { recursive: true });
-      if (await download(usgsUrl(usgs), `${dir}/${usgs}`, fetchTile)) return `${dir}/${usgs}`;
-      if (await download(glo30Url(glo30), `${dir}/${glo30}`, fetchTile)) return `${dir}/${glo30}`;
-      return null;
+      const path = await download(usgsUrl(usgs), `${dir}/${usgs}`, fetchTile)
+        ? `${dir}/${usgs}`
+        : await download(glo30Url(glo30), `${dir}/${glo30}`, fetchTile)
+        ? `${dir}/${glo30}`
+        : null;
+      if (path !== null) await pruneTiles(dir).catch((err) => console.error("could not prune tiles:", err));
+      return path;
     });
     queue = job.catch(() => {});
     return await job;

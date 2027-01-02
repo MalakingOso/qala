@@ -68,11 +68,9 @@ class RunElevation(
     /** The run replayed over its stored fixes, their heights asked for first. Null when the server could not answer. */
     private suspend fun replay(runId: String, startedAtMs: Long): ProcessedRun? {
         val fixes = db.runFixDao().fixes(runId)
-        // The Summary may have stored them already.
-        if (fixes.none { it.ele != null }) {
-            val heights = heights(fixes) ?: return null
-            db.withTransaction { fixes.forEachIndexed { i, fix -> db.runFixDao().setEle(runId, fix.tMs, heights[i]) } }
-        }
+        // Asked even when the column is filled: a run recorded before S84 holds GPS altitude there.
+        val heights = heights(fixes) ?: return null
+        db.withTransaction { fixes.forEachIndexed { i, fix -> db.runFixDao().setEle(runId, fix.tMs, heights[i]) } }
         return replayProcessedRun(db.runFixDao(), runId, startedAtMs = startedAtMs)
     }
 
