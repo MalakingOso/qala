@@ -18,6 +18,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.data.core.ExerciseCatalog
@@ -31,13 +34,14 @@ import com.qala.design.QalaText
 import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
 import com.qala.design.Stepper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
  * Swap (S61): replace exercise [index] of today's lift with another. The list starts with the exercises that work the same muscles, the most
  * overlap first, then the rest A to Z; the search reaches all of them. "Today only" swaps at once and leaves the plan alone. "Rest of plan" asks
- * for a weight the lifter can do for 5 on the new lift (the plans write weights as a share of the 1RM, which the swap sets) and then renames the lift in every line of the program. An
- * exercise that is itself a swap or an addition has no plan line to rename, so it is not offered the second.
+ * for a weight the lifter can do for 5 on the new lift (the plans write weights as a share of the 1RM, which the swap sets) and then renames the lift in every line of the program. A
+ * lift swapped for today still has its planned line, so it is offered the second; an added exercise has none.
  */
 @Composable
 fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Unit, onSwapped: () -> Unit) {
@@ -69,8 +73,11 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
     }
     val picked = all.firstOrNull { it.id == pickedId }
     val chosen = picked?.let { equipment ?: it.defaultEquipment }
-    // The same lift cannot stand in for itself, nor for one already on today's list.
-    val taken = picked != null && state.exercises.any { it.exerciseId == picked.id && (it.equipment ?: all.firstOrNull { e -> e.id == it.exerciseId }?.defaultEquipment) == chosen }
+    // The plan's lift in this place: the one shown, or the one it stands in for today.
+    val planned = current?.let { it.swappedOut ?: it.takeIf { e -> !e.added } }
+    fun isPicked(e: ExerciseState?) = picked != null && e != null && e.exerciseId == picked.id && (e.equipment ?: picked.defaultEquipment) == chosen
+    // A lift cannot stand in for one already elsewhere on today's list.
+    val taken = picked != null && state.exercises.filterIndexed { i, _ -> i != index }.any { isPicked(it) }
     val ready = picked != null && !taken && current != null && current.doneCount == 0 && !busy
 
     fun reset() { query = ""; pickedId = null; equipment = null; step = 0; refusal = null }
@@ -78,7 +85,9 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
     fun swapInPlan(w: Double) {
         val ex = picked ?: return
         busy = true
-        scope.launch {
+        refusal = null
+        // Outlives the screen, as "Today only" does; the store is used from the main thread.
+        container.scope.launch(Dispatchers.Main) {
             val result = try {
                 store.swapInPlan(index, ex, chosen, w)
             } catch (e: Exception) {
@@ -99,6 +108,8 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
         hint = if (step == 0) "Same sets and reps, for today or for good." else "The plan's weights start from it.",
         footer = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Beside the buttons: under the whole exercise list it was never seen.
+                refusal?.let { QalaText(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, QalaType.hint, Qala.colors.fg) }
                 if (step == 0) {
                     PrimaryButton(
                         "Today only",
@@ -109,9 +120,9 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                             onSwapped()
                         },
                         large = true,
-                        enabled = ready,
+                        enabled = ready && !isPicked(current),
                     )
-                    if (current != null && !current.added && state.programId != VacationProgram.ID) {
+                    if (planned != null && state.programId != VacationProgram.ID) {
                         SecondaryButton(
                             "Rest of plan",
                             onClick = {
@@ -122,7 +133,7 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                                     step = 1
                                 }
                             },
-                            enabled = ready,
+                            enabled = ready && !isPicked(planned),
                         )
                     }
                 } else {
@@ -133,10 +144,9 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
         },
     ) {
         if (step == 0) {
-            ExercisePicker(catalog, matches, query, { query = it }, pickedId, equipment) { ex, on -> pickedId = ex.id; equipment = on; refusal = null }
+            ExercisePicker(catalog, matches, query, { query = it; refusal = null }, pickedId, equipment) { ex, on -> pickedId = ex.id; equipment = on; refusal = null }
             if (picked != null) EquipmentPicker(catalog, picked, equipment) { equipment = it; refusal = null }
             if (taken) QalaText("That lift is already in today's workout.", Modifier.padding(top = 8.dp), QalaType.hint, Qala.colors.fgMuted)
-            refusal?.let { QalaText(it, Modifier.padding(top = 8.dp), QalaType.hint, Qala.colors.fgMuted) }
         } else {
             val unit = current?.unit ?: WeightUnit.Lb
             Stepper(

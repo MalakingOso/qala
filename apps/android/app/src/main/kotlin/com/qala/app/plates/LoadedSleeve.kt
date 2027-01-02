@@ -118,6 +118,8 @@ fun LoadedSleeve(
             .semantics { if (description != null) contentDescription = description else hideFromAccessibility() },
     ) {
         val layout = remember(perSide, bar, maxWidth, inventory, height, labelled, silver) { plateLayout(perSide, bar, maxWidth.value, inventory, height.value, labelled, silver) }
+        // The plates on the bar when the drawing is first shown are there already; only what is loaded after that slides on.
+        val there = remember { layout.draws.map { it.z }.filter { it in PlateZ }.toSet() }
         val bitmaps by rememberSprites(layout.draws.map { it.sprite.file }.distinct())
         layout.floor?.let { floor ->
             Canvas(Modifier.fillMaxSize()) {
@@ -131,7 +133,7 @@ fun LoadedSleeve(
         for (draw in layout.draws.filter { it.z < SleeveEndZ }.sortedBy { it.z }) {
             val bitmap = bitmaps[draw.sprite.file] ?: continue
             if (animated && draw.z in PlateZ) {
-                key(draw.z) { PlateSpriteImage(bitmap, draw) }
+                key(draw.z) { PlateSpriteImage(bitmap, draw, there = draw.z in there) }
             } else {
                 StillSprite(bitmap, draw, fadeFrom = layout.fadeFrom.takeIf { draw.z == BackZ })
             }
@@ -208,13 +210,13 @@ private const val FadeDp = 56f
 
 /** One plate: it glides to its place when the layout moves it, and slides on from the end of the sleeve when it is new. Its place and its fade are read in layout and draw, so a frame of the slide recomposes nothing. */
 @Composable
-private fun PlateSpriteImage(bitmap: ImageBitmap, draw: SpriteDraw) {
+private fun PlateSpriteImage(bitmap: ImageBitmap, draw: SpriteDraw, there: Boolean) {
     val spec = spring<Float>(stiffness = Spring.StiffnessMediumLow)
     val left by animateFloatAsState(draw.left, spec, label = "plate-left")
     val top by animateFloatAsState(draw.top, spec, label = "plate-top")
     val width by animateFloatAsState(draw.width, spec, label = "plate-width")
     val height by animateFloatAsState(draw.height, spec, label = "plate-height")
-    var arrived by remember { mutableStateOf(false) }
+    var arrived by remember { mutableStateOf(there) }
     LaunchedEffect(Unit) { arrived = true }
     val slide by animateFloatAsState(if (arrived) 0f else SlideInDp, spec, label = "plate-slide")
     val shown by animateFloatAsState(if (arrived) 1f else 0f, spec, label = "plate-alpha")

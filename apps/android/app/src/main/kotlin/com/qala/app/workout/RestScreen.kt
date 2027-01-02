@@ -91,12 +91,16 @@ import com.qala.design.fadeEdges
 fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> Unit) {
     val container = LocalAppContainer.current
     val store = container.workout
-    val state = store.state.collectAsState().value
+    val live = store.state.collectAsState().value
+    // Ending the rest is what sends this screen away, and it is still seen on its way out: it goes showing the rest it had, not bare paper.
+    val kept = remember { arrayOfNulls<WorkoutState>(1) }
+    if (live?.rest != null) kept[0] = live
+    val state = kept[0]
     val rest = state?.rest
     // No rest to show (the workout was finished, or the rest ended): back to the workout. After a killed process the stored
     // draft has to be taken up first, or the empty state of a cold start would send a tapped notification straight back.
     val loaded by produceState(false, store) { store.awaitLoaded(); value = true }
-    LaunchedEffect(loaded, rest == null) { if (loaded && rest == null) onBack() }
+    LaunchedEffect(loaded, live?.rest == null) { if (loaded && live?.rest == null) onBack() }
     if (state == null || rest == null) return
 
     KeepScreenOn()

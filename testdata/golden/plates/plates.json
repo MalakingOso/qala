@@ -2648,7 +2648,7 @@
     "call": "shorthand",
     "perSide": [
      123456.789,
-     1e-7
+     1e-07
     ]
    },
    "expected": "per side 123456.79 · 0"
@@ -3260,6 +3260,63 @@
     "fallback": null
    },
    "expected": 5
+  },
+  {
+   "name": "nearest_loadable: 165 lb keeps the 45 (45+10+5, not 35+25)",
+   "input": {
+    "call": "nearest_loadable",
+    "requestedTotal": 165,
+    "barWeight": 45,
+    "collarWeight": 0,
+    "plates": [
+     {
+      "weight": 45,
+      "pairs": "enough",
+      "color": "blue"
+     },
+     {
+      "weight": 35,
+      "pairs": "enough",
+      "color": "yellow"
+     },
+     {
+      "weight": 25,
+      "pairs": "enough",
+      "color": "green"
+     },
+     {
+      "weight": 10,
+      "pairs": "enough",
+      "color": "white"
+     },
+     {
+      "weight": 5,
+      "pairs": "enough",
+      "color": "charcoal"
+     },
+     {
+      "weight": 2.5,
+      "pairs": "enough",
+      "color": "silver"
+     },
+     {
+      "weight": 1.25,
+      "pairs": 0,
+      "color": "silver"
+     }
+    ]
+   },
+   "expected": {
+    "perSide": [
+     45,
+     10,
+     5
+    ],
+    "perSideTotal": 60,
+    "total": 165,
+    "barWeight": 45,
+    "collarWeight": 0
+   }
   }
  ]
 }

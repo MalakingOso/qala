@@ -2,8 +2,9 @@
 //! `packages/core/rounding.ts`, which the web app still uses; the frozen vectors in `testdata/golden/plates` pin the port.
 //!
 //! The per-side picker is a bounded knapsack in 0.25 units minimising, in order:
-//! `|achieved - t|`, plate count, then heavier plates. Greedy is wrong once pair
-//! counts are limited. All rounding goes through `js::js_round`: JS `Math.round`
+//! `|achieved - t|`, then more of the heaviest plate owned (a loaded bar keeps its 45s:
+//! 165 is 45+10+5, never 35+25), plate count, then heavier plates. Greedy is wrong once
+//! pair counts are limited. All rounding goes through `js::js_round`: JS `Math.round`
 //! rounds halves toward +infinity, Rust's `f64::round` away from zero.
 
 use qala_lspp::js::js_number_to_string;
@@ -187,28 +188,30 @@ fn plate_types(plates: &[PlateEntry], max_units: f64) -> Vec<PlateType> {
 
 #[derive(Clone)]
 struct DpEntry {
-    count: usize,
     combo: Vec<f64>,
 }
 
-fn better_combo(count_a: usize, a: &[f64], count_b: usize, b: &[f64]) -> bool {
-    if count_a != count_b {
-        return count_a < count_b;
+/// How many of the `top` plate, the heaviest owned, a combo uses.
+fn tops(combo: &[f64], top: f64) -> usize {
+    combo.iter().filter(|w| **w == top).count()
+}
+
+fn better_combo(a: &[f64], b: &[f64], top: f64) -> bool {
+    let (top_a, top_b) = (tops(a, top), tops(b, top));
+    if top_a != top_b {
+        return top_a > top_b;
+    }
+    if a.len() != b.len() {
+        return a.len() < b.len();
     }
     compare_heavier(a, b) > 0.0
 }
 
-/// Best (fewest plates, then heavier) combo for every achievable sum.
+/// Best (most of the heaviest plate, then fewest plates, then heavier) combo for every achievable sum.
 fn build_dp(types: &[PlateType], cap_units: f64) -> std::collections::BTreeMap<i64, DpEntry> {
-    let mut dp: std::collections::BTreeMap<i64, DpEntry> = [(
-        0,
-        DpEntry {
-            count: 0,
-            combo: Vec::new(),
-        },
-    )]
-    .into_iter()
-    .collect();
+    let mut dp: std::collections::BTreeMap<i64, DpEntry> =
+        [(0, DpEntry { combo: Vec::new() })].into_iter().collect();
+    let top = types.first().map_or(0.0, |t| t.weight);
     for t in types {
         for _copy in 0..t.limit {
             let snapshot: Vec<(i64, DpEntry)> = dp.iter().map(|(s, e)| (*s, e.clone())).collect();
@@ -217,16 +220,15 @@ fn build_dp(types: &[PlateType], cap_units: f64) -> std::collections::BTreeMap<i
                 if ns as f64 > cap_units {
                     continue;
                 }
-                let nc = e.count + 1;
                 let mut raw = e.combo.clone();
                 raw.push(t.weight);
                 let combo = desc(&raw);
                 let replace = match dp.get(&ns) {
                     None => true,
-                    Some(prev) => better_combo(nc, &combo, prev.count, &prev.combo),
+                    Some(prev) => better_combo(&combo, &prev.combo, top),
                 };
                 if replace {
-                    dp.insert(ns, DpEntry { count: nc, combo });
+                    dp.insert(ns, DpEntry { combo });
                 }
             }
         }
@@ -270,8 +272,8 @@ fn rank_sums(
         let dk = key(*s as f64) - key(b as f64);
         let take = if dk != 0.0 {
             dk < 0.0
-        } else if e.count != prev.count {
-            e.count < prev.count
+        } else if e.combo.len() != prev.combo.len() {
+            e.combo.len() < prev.combo.len()
         } else {
             compare_heavier(&e.combo, &prev.combo) > 0.0
         };
@@ -437,8 +439,8 @@ pub fn describe_change(current_per_side: &[f64], next_per_side: &[f64]) -> Strin
     format!("{} each side", parts.join(", "))
 }
 
-/// Between-set chooser. Candidates are ranked by fewest plates, then longest
-/// shared run of inner plates, then fewest plates moved, then heavier plates.
+/// Between-set chooser. Candidates are ranked by most of the heaviest plate, then fewest
+/// plates, then longest shared run of inner plates, then fewest plates moved, then heavier plates.
 ///
 /// Fewest-plates outranks keep-inner because PLAN 6.8's own ramp demands it:
 /// 100 -> 125 goes 25+2.5 -> 35+5 (a full swap, 2 plates) rather than
@@ -456,6 +458,7 @@ pub fn choose_next_plates(
     let target_units = to_units(side_sum);
     let types = plate_types(plates, target_units as f64 + max_plate_units(plates));
     let combos = enumerate_combos(&types, target_units);
+    let top = types.first().map_or(0.0, |t| t.weight);
     let cur = desc(current_per_side);
     let mut best: Option<Vec<f64>> = None;
     for combo in &combos {
@@ -466,12 +469,16 @@ pub fn choose_next_plates(
                 let kept_b = shared_prefix_len(&cur, b);
                 let moved_c = (cur.len() - kept_c) + (combo.len() - kept_c);
                 let moved_b = (cur.len() - kept_b) + (b.len() - kept_b);
-                combo.len() < b.len()
-                    || (combo.len() == b.len()
-                        && (kept_c > kept_b
-                            || (kept_c == kept_b
-                                && (moved_c < moved_b
-                                    || (moved_c == moved_b && compare_heavier(combo, b) > 0.0)))))
+                let (top_c, top_b) = (tops(combo, top), tops(b, top));
+                top_c > top_b
+                    || (top_c == top_b
+                        && (combo.len() < b.len()
+                            || (combo.len() == b.len()
+                                && (kept_c > kept_b
+                                    || (kept_c == kept_b
+                                        && (moved_c < moved_b
+                                            || (moved_c == moved_b
+                                                && compare_heavier(combo, b) > 0.0)))))))
             }
         };
         if take {

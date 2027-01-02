@@ -8,7 +8,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.font.FontFamily
 
 internal val LocalPalette = staticCompositionLocalOf { Kit.PaperColors }
 private val LocalDark = staticCompositionLocalOf { false }
@@ -29,13 +28,12 @@ object Qala {
         @Composable @ReadOnlyComposable get() = colors.fg.luminance() > 0.5f
 }
 
-/** Light or dark (the shell resolves Settings' Light, Dark or System), and the face the titles are set in. */
+/** Light or dark: the shell resolves Settings' Light, Dark or System. */
 @Composable
-fun QalaTheme(dark: Boolean = isSystemInDarkTheme(), titleFamily: FontFamily = QalaTestFamily, content: @Composable () -> Unit) {
+fun QalaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalPalette provides if (dark) Kit.NightColors else Kit.PaperColors,
         LocalDark provides dark,
-        LocalTitleFamily provides titleFamily,
         content = content,
     )
 }

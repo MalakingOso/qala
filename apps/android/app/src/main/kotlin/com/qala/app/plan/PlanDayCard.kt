@@ -1,6 +1,13 @@
 package com.qala.app.plan
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import com.qala.app.exercise.gearOf
 import com.qala.design.GearSlot
 import com.qala.design.QalaGear
@@ -69,16 +76,23 @@ internal fun DayCardView(
     edge: Color = if (card.hero) Kit.Red else Kit.Cream,
 ) {
     val push = LocalPush.current
+    val done = card.done
+    var open by rememberSaveable(card.sessionId) { mutableStateOf(false) }
+    val folded = done != null && !open
+    val top = if (done != null) Kit.Done else edge
+    // The stamp sits over the corner, so what is beside it leaves it room.
+    val beside = if (done != null) Modifier.padding(end = 92.dp) else Modifier
     OnCard {
+        Box(modifier.fillMaxWidth()) {
         Column(
-            modifier
+            Modifier
                 .fillMaxWidth()
                 .kitCard()
                 .clip(RoundedCornerShape(Kit.CardRadius))
-                .drawBehind { drawRect(edge, size = Size(size.width, 6.dp.toPx())) }
+                .drawBehind { drawRect(top, size = Size(size.width, 6.dp.toPx())) }
                 .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 12.dp),
         ) {
-            QalaText(eyebrow.uppercase(), style = KitType.title(11, 1.3f), color = Kit.RedOnCard)
+            QalaText(eyebrow.uppercase(), beside, KitType.title(11, 1.3f), if (done != null) Kit.Done else Kit.RedOnCard)
             if (card.reason != null) {
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     QalaIcon(skipIcon(card.reason), null, size = 28.dp, tint = Kit.Cream)
@@ -88,10 +102,25 @@ internal fun DayCardView(
                     }
                 }
             } else {
-                QalaText(card.title.uppercase(), Modifier.semantics { heading(); contentDescription = card.title }, KitType.title(if (bare) 36 else 44, 0.98f), Kit.Cream)
+                QalaText(card.title.uppercase(), beside.semantics { heading(); contentDescription = card.title }, KitType.title(if (bare || done != null) 36 else 44, 0.98f), if (done != null) Kit.Sand else Kit.Cream)
                 card.subtitle?.let { QalaText(it, style = KitType.ui(13f, italic = true), color = Kit.Sand) }
             }
-            card.detail?.let { QalaText(it, Modifier.padding(top = 6.dp), KitType.mono(11.5f), Kit.Sand) }
+            if (done != null) {
+                Row(
+                    Modifier
+                        .padding(top = 10.dp)
+                        .fillMaxWidth()
+                        .clickable(onClickLabel = if (open) "Hide the exercises" else "Show the exercises") { open = !open }
+                        .drawBehind { drawRect(Kit.Cream.copy(alpha = 0.14f), size = Size(size.width, 2.dp.toPx())) }
+                        .defaultMinSize(minHeight = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QalaText(done.summary, Modifier.weight(1f), KitType.mono(11.5f), Kit.Sand)
+                    QalaIcon(QalaIcons.ChevronDown, null, Modifier.rotate(if (open) 180f else 0f), size = 18.dp, tint = Kit.Cream)
+                }
+            }
+            if (!folded) card.detail?.let { QalaText(it, Modifier.padding(top = 6.dp), KitType.mono(11.5f), Kit.Sand) }
             card.lines.forEach { QalaText(it, Modifier.padding(top = 8.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
             card.note?.let { QalaText("Note: $it", Modifier.padding(top = 6.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
             card.cta?.takeUnless { bare }?.let {
@@ -111,10 +140,10 @@ internal fun DayCardView(
                     }
                 })
             }
-            if (card.views.isNotEmpty() && !bare) {
+            if (card.views.isNotEmpty() && !bare && !folded) {
                 KitChips(card.views.map { it to it.label }, card.view, onPick, Modifier.padding(top = 10.dp))
             }
-            if (card.exercises.isNotEmpty()) ExerciseList(card, onExercise, bare)
+            if (card.exercises.isNotEmpty() && !folded) ExerciseList(card, onExercise, bare)
             card.run?.let { run ->
                 Row(
                     runModifier
@@ -134,6 +163,20 @@ internal fun DayCardView(
             }
             card.footnote?.takeUnless { bare }?.let { QalaText(it, Modifier.padding(top = 8.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
         }
+        done?.let { DoneStamp(it.time, Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 14.dp)) }
+        }
+    }
+}
+
+/** "DONE" and the time, stamped at a slant. The card's eyebrow already says it to a screen reader. */
+@Composable
+private fun DoneStamp(time: String?, modifier: Modifier) {
+    Column(
+        modifier.rotate(-9f).clearAndSetSemantics { }.border(3.dp, Kit.Done, RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        QalaText("DONE", style = KitType.title(18, 1.1f), color = Kit.Done)
+        time?.let { QalaText(it, style = KitType.mono(10f), color = Kit.Done) }
     }
 }
 

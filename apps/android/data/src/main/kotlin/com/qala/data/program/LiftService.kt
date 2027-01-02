@@ -7,6 +7,7 @@ import com.qala.data.core.QalaCore
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.ProgramEntity
+import com.qala.data.model.BarKind
 import com.qala.data.model.WeightUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -152,11 +153,22 @@ class PlanLift(val exercise: CatalogExercise, val equipment: String?, private va
     val written: String
         get() = if (equipment == null || equipment == exercise.defaultEquipment) exercise.name else "${exercise.name}, ${equipmentNames[equipment] ?: equipment}"
 
+    /** Loaded on a bar, so the weight is reached through warm-up sets. */
+    val onBar: Boolean get() = BarKind.of(equipment ?: exercise.defaultEquipment) != null
+
+    /** The names [text]'s lines give this lift, labels included. */
+    fun writtenIn(text: String): Set<String> =
+        text.lineSequence().map { it.substringBefore('/').trim() }.filter { it.substringAfter(':').trim() in forms }.toSet()
+
     /** Every way a plan can write this lift: the bare name only when the equipment is the usual one, and always the name with its equipment. */
     val forms: Set<String>
         get() = buildSet {
             if (equipment == null || equipment == exercise.defaultEquipment) add(exercise.name)
-            (equipment ?: exercise.defaultEquipment)?.let { add("${exercise.name}, ${equipmentNames[it] ?: it}") }
+            (equipment ?: exercise.defaultEquipment)?.let {
+                add("${exercise.name}, ${equipmentNames[it] ?: it}")
+                // After a finished day LS++ writes the gym's own name for the rack back into the text.
+                if (it == "dumbbell") add("${exercise.name}, Dumbbells")
+            }
         }
 }
 
@@ -322,10 +334,10 @@ class LiftService(
         if (from.key !in before) return@withContext PlanSwap.Refused("${from.title} is not in this plan.")
         if (to.key in before) return@withContext PlanSwap.Refused("${to.title} is already in this plan. Swapping would merge the two.")
         // A line may carry a label ("Supinated Row: Bent Over Row, Barbell"), which is part of what the rename matches, so each written name is renamed as it stands.
-        val written = l.program.text.lineSequence().map { it.substringBefore('/').trim() }
-            .filter { it.substringAfter(':').trim() in from.forms }.toSet()
+        val written = from.writtenIn(l.program.text)
         if (written.isEmpty()) return@withContext PlanSwap.Refused("${from.title} is not written in this plan's text.")
-        var text = l.program.text
+        // A dumbbell slot is often `warmup: none`, which a barbell lift taking its place must not inherit.
+        var text = if (to.onBar && !from.onBar) withWarmups(l.program.text, written) else l.program.text
         for (name in written) {
             val target = if (':' in name) name.substringBefore(':') + ": " + to.written else to.written
             text = QalaCore.changeExerciseName(text, name, target, l.evaluated.settings)
@@ -356,4 +368,10 @@ class LiftService(
     /** The sets of the last session with this lift, null when it was never lifted: where an added or swapped-in exercise starts. */
     suspend fun lastSets(exerciseId: String, equipment: String?): List<LastSet>? =
         withContext(env.work) { lastSetsIn(sessions.liftSessions.first(), liftKey(exerciseId, equipment)) }
+}
+
+/** [text] with `warmup: none` taken off every line that names one of [names]. */
+internal fun withWarmups(text: String, names: Set<String>): String = text.lines().joinToString("\n") { line ->
+    if (line.substringBefore('/').trim() !in names) line
+    else line.split('/').filterNot { it.trim() == "warmup: none" }.joinToString("/").trimEnd()
 }

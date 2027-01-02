@@ -16,4 +16,6 @@ class DayTabItem(
     val today: Boolean = false,
     val done: Boolean = false,
     val struck: Boolean = false,
+    /** Two lifts on the day and one of them done: two bars, the first filled, where the glyph was. */
+    val half: Boolean = false,
 )

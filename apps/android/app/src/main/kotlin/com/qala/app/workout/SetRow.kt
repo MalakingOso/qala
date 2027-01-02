@@ -1,5 +1,6 @@
 package com.qala.app.workout
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.PaddingValues
 import com.qala.app.run.Stamp
 import androidx.compose.ui.text.font.FontStyle
@@ -35,8 +36,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -97,16 +96,14 @@ internal fun SetRow(
     set: SetState,
     unit: WeightUnit,
     selected: Boolean,
-    last: Boolean,
     saved: Boolean,
     newBest: Boolean,
     onClick: () -> Unit,
     onRest: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     logger: @Composable () -> Unit,
 ) {
-    val bring = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) { if (selected) bring.bringIntoView() }
     // A set still to do shows the load it is at now (lowered after a grind, or changed by the lifter, whose change carries to the sets after it);
     // the program's own number stays in the saved record for the scripts, and shows as the target once the set is done.
     val shownWeight = if (set.adjusted || !set.done) set.weight else set.targetWeight
@@ -114,15 +111,14 @@ internal fun SetRow(
     val target = weightTimesReps(shownWeight, unit, targetReps)
     val lifted = weightTimesReps(set.weight, null, formatWeight(set.reps))
     val done = if (set.done) lifted + rpeSuffix(set.rpe) else null
-    // From nothing, so the open set also pops when its exercise comes on screen.
-    val pop = remember { Animatable(0f) }
+    // Pops as a set is opened, not for one already open when the screen comes back.
+    val pop = remember { Animatable(if (selected) 1f else 0f) }
     LaunchedEffect(selected) { pop.animateTo(if (selected) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow)) }
     val spent = set.done && !selected
     OnCard {
         Column(
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .bringIntoViewRequester(bring)
                 .graphicsLayer { if (selected) { scaleX = 1f - PopFrom * (1f - pop.value); scaleY = scaleX } }
                 .kitCard()
                 .clip(RoundedCornerShape(Kit.CardRadius))
@@ -145,7 +141,7 @@ internal fun SetRow(
                             contentDescription = "Set $number, " + (if (set.skipped) "dropped after a grind" else if (done != null) "done, $done" else target) + (if (set.amrap) ", as many reps as you can" else "") + if (newBest) ", new best" else ""
                             this.selected = selected
                         },
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // `.q-set .row i`: a square with the set's number, filled once it is done.
@@ -159,9 +155,9 @@ internal fun SetRow(
                     Column(Modifier.weight(1f)) {
                         QalaText(
                             if (set.skipped) "Set $number · dropped" else "Set $number · " + (done ?: target),
-                            style = KitType.mono(if (selected) 15f else 14f, if (selected) FontWeight.Medium else FontWeight.Normal),
+                            style = KitType.mono(if (selected) 13.5f else 14f, if (selected) FontWeight.Medium else FontWeight.Normal),
                             color = if (set.skipped) Qala.colors.fgMuted else Qala.colors.fg,
-                            maxLines = 1,
+                            maxLines = 2,
                         )
                         // The target is a second line only when what was done differs from it ("205 × 3" is the same as "205 lb × 3").
                         if (set.done && lifted != weightTimesReps(shownWeight, null, targetReps)) QalaText("target $target", style = KitType.ui(11f, italic = true), color = Qala.colors.fgMuted, maxLines = 1)
@@ -176,7 +172,19 @@ internal fun SetRow(
                 }
                 // `.q-stamp`, outside the faded part: a done row's best stays at full strength.
                 if (newBest) Stamp("New best", 13, Modifier.padding(end = 14.dp), pad = PaddingValues(horizontal = 6.dp, vertical = 2.dp))
-                if (selected) Box(Modifier.padding(end = 10.dp)) { trailing?.invoke() }
+                if (selected) Box(Modifier.padding(end = 4.dp)) { trailing?.invoke() }
+            }
+            // A card that is not the open one says its reps large: what was done, or what is planned and dimmed.
+            if (!selected && !set.skipped) {
+                QalaText(
+                    if (set.done) formatWeight(set.reps) else targetReps,
+                    Modifier.fillMaxWidth().padding(top = 6.dp).clearAndSetSemantics { },
+                    KitType.title(72, 1f), if (set.done) Kit.Cream else Kit.Cream.copy(alpha = 0.35f), textAlign = TextAlign.Center, maxLines = 1,
+                )
+                QalaText(
+                    "REPS", Modifier.fillMaxWidth().padding(bottom = 16.dp).clearAndSetSemantics { },
+                    KitType.title(12), Qala.colors.fgMuted, textAlign = TextAlign.Center,
+                )
             }
             if (onRest != null) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.End) {

@@ -137,6 +137,7 @@ private fun RailLabel(label: String, modifier: Modifier = Modifier, width: Dp = 
         Qala.colors.fgMuted,
         TextAlign.Center,
         maxLines = 3,
+        wholeWords = true,
     )
 }
 

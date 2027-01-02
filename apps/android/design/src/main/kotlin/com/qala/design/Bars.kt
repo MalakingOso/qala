@@ -1,5 +1,20 @@
 package com.qala.design
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -49,8 +64,29 @@ val TabBarHeight = 72.dp
  */
 val LocalBarClearance = androidx.compose.runtime.compositionLocalOf { 0.dp }
 
-private val GlassFill = Kit.Card
-private val GlassRule = Color(0x29FFFFFF)
+/** What the tab bar blurs, provided by whoever marks the content under it with `hazeSource`; null leaves the bar as plain tinted glass. */
+val LocalHaze = androidx.compose.runtime.staticCompositionLocalOf<HazeState?> { null }
+
+/** Acrylic (S82): the card colour let through by a quarter, a blur of what is behind, grain, and a thin white edge. */
+private val GlassFill = Kit.Card.copy(alpha = 0.75f)
+private val GlassEdge = Color.White.copy(alpha = 0.35f)
+private val GlassBlur = HazeBlurStyle {
+    blurRadius(22.dp)
+    noiseFactor(0.08f)
+}
+
+/** The island's shadow, cast around it only: under glass it would show through. */
+private fun Modifier.islandShadow(): Modifier = drawWithCache {
+    val r = size.height / 2
+    val pill = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Kit.Card.toArgb()
+        setShadowLayer(14.dp.toPx(), 0f, 6.dp.toPx(), android.graphics.Color.argb(82, 40, 26, 12))
+    }
+    onDrawBehind {
+        clipPath(pill, ClipOp.Difference) { drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) } }
+    }
+}
 private val GlassInactive = Kit.Sand
 private val GlassEmber = Kit.Red
 private val IslandShadow = QalaShadow(dx = 2.dp, dy = 4.dp, color = Color(0, 0, 0, 80), ringWidth = 0.dp, ringColor = Color.Transparent)
@@ -78,6 +114,7 @@ fun TabBar(
     modifier: Modifier = Modifier,
 ) {
     val animate = animationsEnabled(LocalContext.current)
+    val haze = LocalHaze.current
     Box(
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(TabBarHeight),
         contentAlignment = Alignment.Center,
@@ -88,7 +125,11 @@ fun TabBar(
                 .fillMaxWidth()
                 .padding(horizontal = IslandMargin)
                 .height(IslandHeight)
-                .kitSurface(Kit.Card, IslandHeight / 2)
+                .islandShadow()
+                .clip(CircleShape)
+                .then(if (haze != null) Modifier.hazeBlur(input = HazeInput.Sources(haze), style = GlassBlur) else Modifier)
+                .background(GlassFill)
+                .border(1.dp, GlassEdge, CircleShape)
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

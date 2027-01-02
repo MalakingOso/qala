@@ -126,10 +126,13 @@ data class WarmupSettings(
     val softTissue: Boolean = true,
     val preferPercussion: Boolean = true,
     val minutes: Int = 15,
+    /** The cardio picked on the warm-up, one of [Cardio]; null for the machine the gym has. */
+    val cardio: String? = null,
 ) {
     companion object {
         /** What the time can be set to. */
         val MinutesRange = 3..60
+        val Cardio = listOf("bike", "rower", "treadmill", "outside")
     }
 }
 
@@ -148,12 +151,10 @@ enum class RestAlert(val wire: String) {
 /** A sound the rest timer can play. [Default] is the phone's notification sound, or the soft tick for the warning. */
 enum class Chime(val wire: String, val label: String) {
     Default("default", "Default"),
-    Pips("pips", "Pips"),
-    Bell("bell", "Bell"),
-    Marimba("marimba", "Marimba"),
-    Rise("rise", "Rise"),
-    Bowl("bowl", "Bowl"),
-    Buzzer("buzzer", "Buzzer"),
+    Imperial("imperial", "Imperial alert"),
+    Nuclear("nuclear", "Nuclear alert"),
+    Horn("horn", "Air horn"),
+    RingBell("ringbell", "Ring bell"),
     ;
 
     companion object {
@@ -191,17 +192,6 @@ enum class ThemeMode(val wire: String) {
 
     companion object {
         fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: Light
-    }
-}
-
-/** The face titles are set in. */
-enum class TitleFont(val wire: String) {
-    QalaTest("qalaTest"),
-    Faustina("faustina"),
-    ;
-
-    companion object {
-        fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: QalaTest
     }
 }
 
@@ -255,7 +245,7 @@ data class RunningSettings(
     val skin: RunnerSkin = RunnerSkin.Stone,
 )
 
-data class AppearanceSettings(val theme: ThemeMode = ThemeMode.Light, val titleFont: TitleFont = TitleFont.QalaTest)
+data class AppearanceSettings(val theme: ThemeMode = ThemeMode.Light)
 
 /** Everything the lifting flow reads from Settings besides the weight unit. */
 data class GymSettings(
@@ -298,6 +288,7 @@ data class GymSettings(
                     softTissue = warmup.leaf("softTissue", Boolean.serializer(), build.softTissue),
                     preferPercussion = warmup.leaf("preferPercussion", Boolean.serializer(), build.preferPercussion),
                     minutes = warmup.leaf("minutes", Int.serializer(), build.minutes).coerceIn(WarmupSettings.MinutesRange),
+                    cardio = warmup.leaf("cardio", String.serializer(), "").takeIf { it in WarmupSettings.Cardio },
                 ),
                 rest = RestSettings(
                     auto = rest.leaf("auto", Boolean.serializer(), auto.auto),
@@ -317,7 +308,6 @@ data class GymSettings(
                 ),
                 appearance = AppearanceSettings(
                     theme = ThemeMode.of(look.leaf("theme", String.serializer(), ThemeMode.Light.wire)),
-                    titleFont = TitleFont.of(look.leaf("titleFont", String.serializer(), TitleFont.QalaTest.wire)),
                 ),
             )
         }

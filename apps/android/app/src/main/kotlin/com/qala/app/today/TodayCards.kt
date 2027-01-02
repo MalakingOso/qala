@@ -20,6 +20,8 @@ class InfoCard(
     val action: Cta? = null,
     /** True when the card is saying there is nothing to show yet. */
     val empty: Boolean = false,
+    /** True for a session already lifted: its tile is ringed in the done colour. */
+    val done: Boolean = false,
 )
 
 /** One weekday of the week card. [planned] and [done] are engine load units. */

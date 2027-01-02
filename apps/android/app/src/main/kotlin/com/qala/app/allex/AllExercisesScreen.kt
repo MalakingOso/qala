@@ -110,8 +110,7 @@ fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit, onW
                                 }
                             }
                         }
-                        Sub(if (state.live) "Tap any exercise to jump to it. The order is yours to choose." else "Tap an exercise to start the workout there.", Modifier.padding(top = 4.dp))
-                        if (state.live) SecondaryButton("Add exercise", { addOpen = true }, Modifier.semantics { contentDescription = "Add an exercise to today's lift" }, icon = QalaIcons.Plus)
+                        if (state.live) SecondaryButton("Add exercise", { addOpen = true }, Modifier.padding(top = 14.dp).semantics { contentDescription = "Add an exercise to today's lift" }, icon = QalaIcons.Plus)
                     }
                 }
             }
@@ -136,7 +135,7 @@ private fun WarmupBlock(softTissue: Boolean, onClick: () -> Unit) {
                 .kitCard()
                 .clip(RoundedCornerShape(Kit.CardRadius))
                 .clickable(role = Role.Button, onClickLabel = "Open the warm-up", onClick = onClick)
-                .padding(10.dp),
+                .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             QalaText("Warm-up".uppercase(), style = KitType.title(22, 0.95f), color = Kit.Cream)
@@ -156,7 +155,7 @@ private fun ExerciseCard(card: AllExCard, modifier: Modifier, onClick: () -> Uni
                 .then(if (card.current) Modifier.border(3.dp, Kit.Red, RoundedCornerShape(Kit.CardRadius)) else Modifier)
                 .clickable(role = Role.Button, onClickLabel = "Go to ${card.name}", onClick = onClick)
                 .semantics(mergeDescendants = true) { contentDescription = allExDescription(card) }
-                .padding(10.dp),
+                .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

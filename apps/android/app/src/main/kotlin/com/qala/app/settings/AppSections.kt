@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,12 +34,10 @@ import com.qala.data.model.RunnerOutfit
 import com.qala.data.model.RunnerSkin
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.ThemeMode
-import com.qala.data.model.TitleFont
 import com.qala.data.model.WeightUnit
 import com.qala.design.KitBox
 import com.qala.design.KitGrid
 import com.qala.design.KitRow
-import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaText
 
@@ -109,11 +106,6 @@ internal fun AppearanceSection(gym: GymSettings, edit: EditGym) {
             val mode = ThemeMode.entries[i]
             edit(gym.copy(appearance = look.copy(theme = mode))) { setTheme(mode) }
         }
-        SegRow("Title font", TitleFontLabels, TitleFont.entries.indexOf(look.titleFont), "Title font") { i ->
-            val font = TitleFont.entries[i]
-            edit(gym.copy(appearance = look.copy(titleFont = font))) { setTitleFont(font) }
-        }
-        QalaText(TitleSample, Modifier.padding(top = 12.dp, bottom = 2.dp), KitType.title(26, 1.35f).copy(fontWeight = FontWeight.Medium), Qala.colors.fg)
     }
 }
 

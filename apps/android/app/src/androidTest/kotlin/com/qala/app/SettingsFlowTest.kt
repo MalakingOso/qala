@@ -22,14 +22,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.qala.data.core.PlatePairs
 import com.qala.data.db.QalaDatabase
-import com.qala.data.model.AppearanceSettings
 import com.qala.data.model.CueEvery
 import com.qala.data.model.EquipmentItem
 import com.qala.data.model.RestAlert
 import com.qala.data.model.RestSettings
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.ThemeMode
-import com.qala.data.model.TitleFont
 import com.qala.data.repo.DeviceClock
 import com.qala.data.repo.RepoEnv
 import com.qala.data.repo.StubStage

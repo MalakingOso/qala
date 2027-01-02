@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /** The three places the sheet rests. */
 enum class DrawerStop { Closed, Half, Full }
@@ -78,6 +79,37 @@ class DrawerState(initial: DrawerStop) {
     internal var scope: CoroutineScope? = null
     internal var reducedMotion: () -> Boolean = { false }
     internal var rubberPx = 90f
+
+    // ---- the head's fold (S82) ----
+
+    /** How far, px, the head over the list has folded into its one bar, as the finger left it. Only a full sheet folds it. */
+    var fold by mutableFloatStateOf(0f)
+        internal set
+    var foldMax by mutableFloatStateOf(0f)
+        internal set
+
+    /** How far the list has scrolled, so that a list found scrolled (restored, or moved by TalkBack) has its head folded. */
+    internal var scrolled: () -> Int = { 0 }
+
+    private val folded: Float get() = min(max(fold, scrolled().toFloat()), foldMax)
+
+    /** The fold on show: none below half, all of it at full. */
+    val shut: Float get() = folded * q2
+    val shutShare: Float get() = if (foldMax > 0f) shut / foldMax else 0f
+
+    private var foldJob: Job? = null
+
+    private val atFull: Boolean get() = anchors?.let { t <= it.full + 0.5f } == true
+
+    fun foldTo(to: Float) {
+        foldJob?.cancel()
+        val from = folded
+        if (reducedMotion()) {
+            fold = to
+            return
+        }
+        foldJob = scope?.launch { animate(from, to, animationSpec = spring(dampingRatio = 1f, stiffness = 400f)) { value, _ -> fold = value } }
+    }
 
     private var job: Job? = null
     private var raw = 0f
@@ -179,21 +211,42 @@ class DrawerState(initial: DrawerStop) {
     // ---- the list's scroll hands over to the sheet ----
 
     /**
-     * An upward scroll moves the sheet to full first and the list after it; what the list cannot scroll down any further drags the
-     * sheet down; the fling that ends it settles the sheet when the sheet moved.
+     * An upward scroll moves the sheet to full, then folds the head, then scrolls the list. A downward one is the reverse: the list
+     * first, then the head unfolds, and what is left drags the sheet down. The fling that ends it settles what moved.
      */
     val nestedScroll = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            val a = anchors ?: return Offset.Zero
-            if (source != NestedScrollSource.UserInput || available.y >= 0f || t <= a.full + 0.5f) return Offset.Zero
-            dragBy(available.y)
-            return Offset(0f, available.y)
+            if (anchors == null || available.y >= 0f) return Offset.Zero
+            if (!atFull) {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                dragBy(available.y)
+                return Offset(0f, available.y)
+            }
+            val take = min(-available.y, foldMax - folded)
+            if (take <= 0f) return Offset.Zero
+            foldJob?.cancel()
+            fold = folded + take
+            return Offset(0f, -take)
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
-            dragBy(available.y)
+            if (available.y <= 0f) return Offset.Zero
+            var take = 0f
+            if (atFull && folded > 0f) {
+                take = min(available.y, folded)
+                foldJob?.cancel()
+                fold = folded - take
+            }
+            if (source != NestedScrollSource.UserInput) return Offset(0f, take)
+            if (available.y > take) dragBy(available.y - take)
             return Offset(0f, available.y)
+        }
+
+        // A head left half folded goes the rest of the way to whichever is nearer.
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            val at = folded
+            if (atFull && scrolled() == 0 && at > 0f && at < foldMax) foldTo(if (at > foldMax / 2f) foldMax else 0f)
+            return Velocity.Zero
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
@@ -237,7 +290,7 @@ internal fun smooth(x: Float): Float {
 
 @Composable
 fun rememberDrawerState(): DrawerState {
-    val state = rememberSaveable(saver = listSaver(save = { listOf(it.stop.ordinal) }, restore = { DrawerState(DrawerStop.entries[it[0]]) })) { DrawerState(DrawerStop.Closed) }
+    val state = rememberSaveable(saver = listSaver(save = { listOf(it.stop.ordinal.toFloat(), it.fold) }, restore = { saved -> DrawerState(DrawerStop.entries[saved[0].toInt()]).apply { fold = saved[1] } })) { DrawerState(DrawerStop.Closed) }
     val context = LocalContext.current
     state.scope = rememberCoroutineScope()
     state.rubberPx = 90f * LocalDensity.current.density

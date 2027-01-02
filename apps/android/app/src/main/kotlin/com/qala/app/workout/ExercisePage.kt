@@ -1,5 +1,26 @@
 package com.qala.app.workout
 
+import androidx.compose.ui.platform.LocalContext
+import com.qala.design.animationsEnabled
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.wrapContentWidth
 import com.qala.app.exercise.gearOf
 import com.qala.data.model.BarLoad
@@ -66,7 +87,6 @@ import com.qala.design.QalaText
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.Wash
-import com.qala.design.fadeEdges
 
 /** One exercise of the workout: the name and the open set's weight on the wash, over the card of its sets. */
 @Composable
@@ -93,7 +113,7 @@ internal fun ExercisePage(
         if (maxHeight >= 420.dp) {
             Column(Modifier.fillMaxSize().padding(start = 4.dp, end = 12.dp, top = 8.dp)) {
                 ExerciseHero(state, page, store, sleeve, short, onRest, onInfo, onSwap)
-                Column(Modifier.weight(1f).fillMaxWidth().fadeEdges(scroll).verticalScroll(scroll).padding(top = 6.dp, end = 4.dp, bottom = 12.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(top = 6.dp, end = 4.dp, bottom = 12.dp)) {
                     ExerciseSets(ex, page, isCurrent, store, plates, gym, saved, onRest)
                 }
             }
@@ -216,7 +236,21 @@ private fun SupersetNames(state: WorkoutState, page: Int, members: List<Int>, on
     )
 }
 
-/** The warm-up card, when the exercise has one, and the card of its work sets with the open one's editor in it. */
+/** How much of the card before and after shows beside the one on the belt, and the least a set's card stands, so that nothing jumps. */
+private val BeltPeek = 26.dp
+private val SetCardHeight = 192.dp
+
+/** A swipe on the belt only ever moves between sets: what it cannot use at either end stops here and never turns the page to another exercise. */
+private val KeepSwipe = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = Offset(available.x, 0f)
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = Velocity(available.x, 0f)
+}
+
+/**
+ * The sets on a belt (S82): the warm-up card first when the exercise has one, then one set to a card, the next and the last peeking in at the
+ * sides, and a dot for each under it. The card that settles in the middle is the set the logger is on, and the logger moving (a log, a skipped
+ * warm-up) moves the belt.
+ */
 @Composable
 private fun ExerciseSets(
     ex: ExerciseState,
@@ -230,26 +264,84 @@ private fun ExerciseSets(
 ) {
     val rampIdx = ex.rampOpen
     val bests = remember(ex) { ex.newBests() }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (ex.ramps.isNotEmpty()) {
-            RampCard(page, ex, rampIdx, store, isCurrent, gym.rest.showPlates, plates, gym.plates.plates)
+    val first = if (ex.ramps.isEmpty()) 0 else 1
+    val count = first + ex.sets.size
+    val target = if (rampIdx != null) 0 else first + ex.selected
+    val belt = rememberPagerState(target) { count }
+    // Only once the screen has arrived, so that coming back from Rest the belt is seen to slide from the logged set to the next.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val motion = animationsEnabled(LocalContext.current)
+    LaunchedEffect(target, lifecycle) {
+        // With animations off it is simply there, before the screen is seen.
+        if (!motion) belt.scrollToPage(target) else lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { if (belt.currentPage != target) belt.animateScrollToPage(target) }
+    }
+    val now by rememberUpdatedState(ex)
+    val mine by rememberUpdatedState(isCurrent)
+    val shown by rememberUpdatedState(target)
+    // The first value is where the belt was left, not a swipe.
+    LaunchedEffect(belt) {
+        snapshotFlow { belt.settledPage }.drop(1).collect { at ->
+            if (!mine || at == shown) return@collect
+            if (at >= first) {
+                if (now.sets.getOrNull(at - first)?.skipped == false) store.pickSet(at - first)
+            } else {
+                now.ramps.indexOfFirst { !it.done }.takeIf { it >= 0 }?.let(store::pickRamp)
+            }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            ex.sets.forEachIndexed { i, set ->
+    }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.nestedScroll(KeepSwipe), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HorizontalPager(
+            state = belt,
+            contentPadding = PaddingValues(horizontal = BeltPeek),
+            pageSpacing = 8.dp,
+            // All of them are measured, so the belt is as tall as its tallest card whichever one is in the middle.
+            beyondViewportPageCount = count,
+            verticalAlignment = Alignment.Top,
+        ) { at ->
+            if (at < first) {
+                RampCard(page, ex, rampIdx, store, isCurrent, gym.rest.showPlates, plates, gym.plates.plates)
+            } else {
+                val i = at - first
+                val set = ex.sets[i]
                 SetRow(
                     number = i + 1,
                     set = set,
                     unit = ex.unit,
                     selected = i == ex.selected && isCurrent && !set.skipped && rampIdx == null,
-                    last = i == ex.sets.lastIndex,
                     saved = saved == SetRef(page, i),
                     newBest = i in bests,
                     onClick = { if (!set.skipped && isCurrent) store.pickSet(i) },
                     // With Automatic rest off a done set offers the rest it would have started (D34).
                     onRest = if (!gym.rest.auto && set.done) ({ if (store.startRest(SetRef(page, i))) onRest() }) else null,
+                    modifier = Modifier.heightIn(min = SetCardHeight),
                     trailing = { PainToggle(set.jointPain, store::toggleJointPain) },
                 ) {
                     RepsAndRpe(set, store, ex.topReps)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            repeat(count) { at ->
+                val set = ex.sets.getOrNull(at - first)
+                val done = set?.done ?: ex.ramps.all { it.done }
+                val open = at == belt.currentPage
+                Box(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .size(30.dp)
+                        .clickable(role = Role.Button) { scope.launch { belt.animateScrollToPage(at) } }
+                        .semantics { contentDescription = if (set == null) "Show the warm-up" else "Show set ${at - first + 1}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val fill = if (open) Kit.Red else if (done) Kit.Card else Color.Transparent
+                    Box(Modifier.size(22.dp).background(fill, CircleShape).border(2.dp, if (open) Kit.Red else Kit.Card, CircleShape), contentAlignment = Alignment.Center) {
+                        QalaText(
+                            if (set == null) "W" else "${at - first + 1}",
+                            Modifier.clearAndSetSemantics { },
+                            KitType.mono(11f, FontWeight.Medium), if (open || done) Kit.Cream else Kit.Card, maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -263,7 +355,7 @@ private val LiftNameSizes = listOf(40 to 1, 32 to 2, 26 to 2, 22 to 3)
 @Composable
 private fun LiftName(name: String, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
-    val family = LocalTitleFamily.current          // Qala Test and Faustina are not the same width
+    val family = LocalTitleFamily.current          // measured in the face it is drawn in
     val caps = name.uppercase()
     val base = KitType.title(40, 1f).pressed()
     BoxWithConstraints(modifier) {

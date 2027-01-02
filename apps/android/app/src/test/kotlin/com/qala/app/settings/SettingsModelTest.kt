@@ -11,7 +11,6 @@ import com.qala.data.model.GymSettings
 import com.qala.data.model.RestSettings
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.ThemeMode
-import com.qala.data.model.TitleFont
 import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.today.DayStatus
@@ -121,7 +120,7 @@ class SettingsModelTest {
         assertEquals("By hand · Vibrate", restSummary(RestSettings(auto = false)))
         assertEquals("Every 0.5 mi · auto-pause on", sectionSummary(SettingsSection.Running, null, days, WeightUnit.Lb, gym))
         assertEquals("Cues off", runningSummary(RunningSettings(cues = false, autopause = false), WeightUnit.Lb))
-        assertEquals("Light · Qala Test", sectionSummary(SettingsSection.Appearance, null, days, WeightUnit.Lb, gym))
-        assertEquals("System · Faustina", appearanceSummary(AppearanceSettings(ThemeMode.System, TitleFont.Faustina)))
+        assertEquals("Light", sectionSummary(SettingsSection.Appearance, null, days, WeightUnit.Lb, gym))
+        assertEquals("System", appearanceSummary(AppearanceSettings(ThemeMode.System)))
     }
 }

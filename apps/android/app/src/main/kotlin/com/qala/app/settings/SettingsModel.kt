@@ -18,7 +18,6 @@ import com.qala.data.model.RestSettings
 import com.qala.data.model.RunningSettings
 import com.qala.data.model.SkipReason
 import com.qala.data.model.ThemeMode
-import com.qala.data.model.TitleFont
 import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.today.DayStatus
@@ -81,9 +80,8 @@ val UnitChoices = listOf(WeightUnit.Lb, WeightUnit.Kg)
 
 val UnitLabels = listOf("lb", "kg")
 
-/** The Appearance pickers, in [com.qala.data.model.ThemeMode] and [com.qala.data.model.TitleFont] order, and the line that shows the title face. */
+/** The Appearance picker, in [com.qala.data.model.ThemeMode] order. */
 val ThemeLabels = listOf("Light", "Dark", "System")
-val TitleFontLabels = listOf("Qala Test", "Faustina")
 val AlertLabels = listOf("Vibrate", "Sound", "Both")
 
 /** The rest warning: off, or this many seconds before the end (S45). Matches [com.qala.data.model.RestSettings.WarnChoices]. */
@@ -91,7 +89,6 @@ val WarnLabels = listOf("Off", "10 s", "15 s", "30 s")
 
 /** The cue choices in [com.qala.data.model.CueEvery] order, in the lifter's distance unit. */
 fun cueLabels(unit: WeightUnit): List<String> = if (unit == WeightUnit.Kg) listOf("0.5 km", "1 km", "5 min") else listOf("0.5 mi", "1 mi", "5 min")
-const val TitleSample = "Lower A · 245 × 4"
 
 /** The distance and pace units that go with the weight unit, as the rest of the app pairs them (miles with pounds). */
 fun distanceAndPace(unit: WeightUnit): String = if (unit == WeightUnit.Kg) "km · min/km" else "mi · min/mi"
@@ -277,7 +274,7 @@ fun runningSummary(running: RunningSettings, unit: WeightUnit): String =
     }
 
 fun appearanceSummary(appearance: AppearanceSettings): String =
-    "${ThemeLabels[ThemeMode.entries.indexOf(appearance.theme).coerceAtLeast(0)]} · ${TitleFontLabels[TitleFont.entries.indexOf(appearance.titleFont).coerceAtLeast(0)]}"
+    ThemeLabels[ThemeMode.entries.indexOf(appearance.theme).coerceAtLeast(0)]
 
 /** The hub row's one-line summary for [section], from the values the hub is showing (pending edits included). */
 fun sectionSummary(

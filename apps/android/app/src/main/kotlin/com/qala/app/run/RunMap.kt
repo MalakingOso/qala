@@ -99,8 +99,8 @@ fun RunMap(
         if (!styled) BackgroundLayer(id = "plain", color = const(Ground))
         if (geometry != null) {
             val route = rememberGeoJsonSource(GeoJsonData.Features(geometry.lines))
-            LineLayer(id = "route-casing", source = route, color = const(Kit.Card), width = const(14.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
-            LineLayer(id = "route", source = route, color = const(Kit.Red), width = const(8.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
+            LineLayer(id = "route-casing", source = route, color = const(Kit.Card), width = const(8.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
+            LineLayer(id = "route", source = route, color = const(Kit.Red), width = const(4.5.dp), cap = const(LineCap.Round), join = const(LineJoin.Round))
             val starts = rememberGeoJsonSource(GeoJsonData.Features(geometry.start))
             CircleLayer(id = "start", source = starts, color = const(Walking), radius = const(7.dp), strokeColor = const(MarkFill), strokeWidth = const(2.dp))
         }

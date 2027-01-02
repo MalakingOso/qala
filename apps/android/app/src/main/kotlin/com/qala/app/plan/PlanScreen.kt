@@ -120,9 +120,9 @@ private object LastWeek {
     }
 }
 
-/** Today's cards as Plan draws them, without their buttons: the day's list in Today's drawer. */
+/** Today's cards as Plan draws them, without their buttons: the day's list in Today's drawer. Each is emitted on its own, for the drawer's pile. */
 @Composable
-internal fun TodayDayCards(snapshot: EngineSnapshot, modifier: Modifier = Modifier) {
+internal fun TodayDayCards(snapshot: EngineSnapshot) {
     val input = snapshot.input ?: return
     val container = LocalAppContainer.current
     val push = LocalPush.current
@@ -135,12 +135,17 @@ internal fun TodayDayCards(snapshot: EngineSnapshot, modifier: Modifier = Modifi
     val use24h = DateFormat.is24HourFormat(LocalContext.current)
     val model = remember(data, bounds, use24h) { PlanModel(data, PlanNav(day = IsoTime.weekdayIndex(snapshot.date)), bounds, use24h) }
     val eyebrow = "${weekdayName(snapshot.date)} · today"
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // A skipped day has nothing to show here: the status card above already says why and until when.
-        listOfNotNull(model.card, model.secondCard).filter { it.reason == null }.forEachIndexed { i, card ->
-            // The session that leads the day is the red one.
-            DayCardView(card, onPick = {}, onGo = {}, onExercise = { push(Route.Exercise(it)) }, bare = true, eyebrow = eyebrow, edge = if (i == 0) Kit.Red else Kit.Cream)
+    // A skipped day has nothing to show here: the status card above already says why and until when.
+    val cards = listOfNotNull(model.card, model.secondCard).filter { it.reason == null }
+    val lead = cards.indexOfFirst { it.done == null }
+    cards.forEachIndexed { i, card ->
+        // The session that leads the day, the first still to lift, is the red one.
+        val said = when {
+            card.done == null -> eyebrow
+            model.secondCard == null -> "${weekdayName(snapshot.date)} · done"
+            else -> "${weekdayName(snapshot.date)} · ${if (card === model.secondCard) "P.M." else "A.M."} done"
         }
+        DayCardView(card, onPick = {}, onGo = {}, onExercise = { push(Route.Exercise(it)) }, modifier = Modifier.padding(bottom = 12.dp), bare = true, eyebrow = said, edge = if (i == lead) Kit.Red else Kit.Cream)
     }
 }
 

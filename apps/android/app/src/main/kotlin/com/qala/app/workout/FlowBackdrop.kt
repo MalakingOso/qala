@@ -1,13 +1,11 @@
 package com.qala.app.workout
 
+import kotlin.math.min
 import com.qala.design.eased
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.qala.design.Qala
 import com.qala.design.Kit
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -81,22 +79,31 @@ class HandOver {
 
     /**
      * Plays the hand-over: [swap] runs between the halves, with the veil whole, and decides for itself whether the shell is still where it started;
-     * the veil is lifted either way. Each half starts on a frame that has already come and gone: a tween takes its start time from its first frame,
-     * so a first frame that composes a screen (the veil, or the one the swap brings) would eat the fade as it began and the content would pop in.
+     * the veil is lifted either way. The fade moves on by the frames that are drawn and not by the clock: the screen the swap brings can take a
+     * long while to compose and to start its film, and a timed fade would be over before any of it was seen, so that it popped in.
      */
     suspend fun run(halfMs: Int = HalfMs, swap: () -> Unit) {
         running = true
         progress = 0f
         try {
-            withFrameNanos { }          // the veil composes here, at alpha 0
-            animate(0f, HandOverCurve.Swap, animationSpec = tween(halfMs, easing = LinearEasing)) { v, _ -> progress = v }
+            fade(0f, HandOverCurve.Swap, halfMs)
             swap()
             withFrameNanos { }          // the new screen composes and lays out here, and draws in the next, under the whole veil
-            withFrameNanos { }
-            animate(HandOverCurve.Swap, 1f, animationSpec = tween(halfMs, easing = LinearEasing)) { v, _ -> progress = v }
+            fade(HandOverCurve.Swap, 1f, halfMs)
         } finally {
             progress = 1f
             running = false
+        }
+    }
+
+    private suspend fun fade(from: Float, to: Float, ms: Int) {
+        var done = 0f
+        var last = withFrameNanos { it }
+        while (done < ms) {
+            val now = withFrameNanos { it }
+            done += min((now - last) / 1_000_000f, LongestFrameMs)
+            last = now
+            progress = from + (to - from) * min(done / ms, 1f)
         }
     }
 
@@ -105,6 +112,9 @@ class HandOver {
 
         /** Back to Today and a tab to or from it: the same hand-over, quicker, since these are not a way into a flow. */
         const val QuickHalfMs = 200
+
+        /** The most one frame moves the fade, however long it took. */
+        private const val LongestFrameMs = 34f
     }
 }
 

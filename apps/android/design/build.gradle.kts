@@ -35,6 +35,9 @@ dependencies {
     api("androidx.compose.ui:ui")
     api("androidx.compose.ui:ui-graphics")
     api("androidx.compose.ui:ui-unit")
+    // The tab bar's acrylic (S82). 2.3.0 wants compileSdk 37.1.
+    api("dev.chrisbanes.haze:haze:2.2.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.2.0")
 
     testImplementation("junit:junit:4.13.2")
 }

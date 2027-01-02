@@ -1,5 +1,8 @@
 package com.qala.app.today
 
+import androidx.compose.ui.layout.layoutId
+import com.qala.design.LocalHaze
+import dev.chrisbanes.haze.hazeSource
 import com.qala.design.KitLink
 import com.qala.app.workout.GrainOverlay
 import com.qala.data.engine.EngineSnapshot
@@ -31,6 +34,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.verticalScroll
@@ -90,7 +99,6 @@ import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
 import com.qala.design.SheetCard
 import com.qala.design.TabBarHeight
-import com.qala.design.fadeEdges
 import com.qala.design.nextStage
 import com.qala.design.sheetColor
 import com.qala.design.SheetRise
@@ -227,6 +235,8 @@ private fun TodayContent(
     val gym by container.settings.gym.collectAsState(initial = GymSettings())
     val saveError by container.workout.saveError.collectAsState()
     val bottomInset = TabBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // What the tab bar's glass blurs on Today: the sheet and what is on it. The film cannot be.
+    val frosted = LocalHaze.current?.let { Modifier.hazeSource(it) } ?: Modifier
 
     // Which timeline is the one on show: the vertical list while the sheet is mostly down, the row once it is mostly up. Read inside the two
     // timelines' own layers, so crossing over in the middle of a drag recomposes those and nothing else.
@@ -277,50 +287,91 @@ private fun TodayContent(
         }
     }
 
+    // Past half folded the bar is on show and the block under it is not, so only one of the two answers to Start.
+    val folded by remember(drawer) { derivedStateOf { drawer.shutShare > 0.5f } }
+
     // The action block: what the stage says and its buttons. White over the film, ink once it is over the cream sheet.
-    Layer(Slot.Action, Modifier.semantics { isTraversalGroup = true; traversalIndex = 0f }) {
+    Layer(Slot.Action, if (folded) Modifier.clearAndSetSemantics { } else Modifier.semantics { isTraversalGroup = true; traversalIndex = 0f }) {
         ActionBlock(hero, saveError, { drawer.q1 }, onGo)
     }
 
     // The sheet. Its peek is decoration (the list has the same cards for TalkBack), and the list is always in the semantics tree.
-    Layer(Slot.Sheet, Modifier.clearAndSetSemantics { }) {
+    Layer(Slot.Sheet, frosted.clearAndSetSemantics { }) {
         Box(Modifier.fillMaxSize().sheetSurface(sheetColor()) { 0.3f * drawer.q1 + 0.2f * drawer.q2 })
     }
-    Layer(Slot.Peek, Modifier.clearAndSetSemantics { }) {
+    Layer(Slot.Peek, frosted.clearAndSetSemantics { }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // A closed drawer's cards open it.
             val open = Modifier.clickable(interactionSource = null, indication = null) { drawer.settle(DrawerStop.Half) }
             // On a two-a-day the afternoon is what rides above the tab bar with the run; otherwise the run and readiness do.
-            val pm = model.pmLift
-            PeekTile(pm ?: model.nextRun, Modifier.weight(1f).then(open))
-            PeekTile(if (pm != null) model.nextRun else model.readiness, Modifier.weight(1f).then(open))
+            // Once the morning is lifted it takes that place, so that it is plain from the closed drawer.
+            val lifted = model.amDone ?: model.pmLift
+            PeekTile(lifted ?: model.nextRun, Modifier.weight(1f).then(open))
+            PeekTile(if (lifted != null) model.nextRun else model.readiness, Modifier.weight(1f).then(open))
         }
     }
-    Layer(Slot.List, Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }) {
+    Layer(Slot.List, frosted.semantics { isTraversalGroup = true; traversalIndex = 1f }) {
         Column(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(drawer.nestedScroll)
-                .fadeEdges(scroll)          // a card passing under the day's row fades out instead of being sliced
                 .verticalScroll(scroll)
                 .padding(bottom = bottomInset + 16.dp),
         ) {
-            model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
-            TodayDayCards(model.snapshot, Modifier.padding(bottom = 12.dp))
-            TodayMuscles(model.snapshot)
-            // The cards flow like a river of different sizes (Photos): each is as tall as its contents, and only the last card of the
-            // shorter column grows, so the two columns end together. SheetCard carries its own 12 dp of air below, which the readiness tile has to as well.
-            RiverColumns {
-                ReadinessTile(model.readiness, onGo, Modifier.padding(bottom = 12.dp).opens("Open Progress") { onGo(Destination.Progress) })
-                SheetCard(Modifier.opens("Open Body") { onGo(Destination.Body) }) { InfoContent(model.weight, onGo) }
-                SheetCard(Modifier.opens("Open the run") { onGo(model.nextRun.action?.to ?: Destination.Plan) }) { InfoContent(model.nextRun, onGo) }
-                SheetCard(Modifier.opens("Open Progress") { onGo(Destination.Progress) }) { WeekContent(model.week, onGo) }
+            PileColumn(scroll, bottomInset) {
+                model.status?.let { card -> SheetCard { StatusContent(card, model, ui, onGo) } }
+                TodayDayCards(model.snapshot)
+                TodayMuscles(model.snapshot)
+                // The river in rows of two (S82), so that a row piles like a single card. SheetCard carries its own 12 dp of air below, which the readiness tile has to as well.
+                PairRow(Modifier.layoutId(RiverRow)) {
+                    ReadinessTile(model.readiness, onGo, Modifier.padding(bottom = 12.dp).opens("Open Progress") { onGo(Destination.Progress) })
+                    SheetCard(Modifier.opens("Open Body") { onGo(Destination.Body) }) { InfoContent(model.weight, onGo) }
+                }
+                PairRow(Modifier.layoutId(RiverRow)) {
+                    SheetCard(Modifier.opens("Open the run") { onGo(model.nextRun.action?.to ?: Destination.Plan) }) { InfoContent(model.nextRun, onGo) }
+                    SheetCard(Modifier.opens("Open Progress") { onGo(Destination.Progress) }) { WeekContent(model.week, onGo) }
+                }
             }
         }
+    }
+    // The head folded into one bar (S82).
+    drawer.scrolled = { scroll.value }
+    val scope = rememberCoroutineScope()
+    Layer(Slot.Fold) {
+        if (folded) FoldBar(model, viewing, hero, onShow = { scope.launch { scroll.animateScrollTo(0); drawer.foldTo(0f) } }, onGo)
     }
     Layer(Slot.DayLabel) { OnCard { GroupLabel("The day") } }
     Layer(Slot.Handle) { Handle(drawer) }
     Layer(Slot.Grain) { GrainOverlay(rise = SheetRise + SheetSolid) }
+}
+
+/** The day, what is up and its button, once the head has folded. A tap on the bar brings the head back. */
+@Composable
+private fun FoldBar(model: TodayModel, viewing: Int, hero: Hero, onShow: () -> Unit, onGo: (Destination) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(Kit.Card, RoundedCornerShape(Kit.CardRadius))
+            .clip(RoundedCornerShape(Kit.CardRadius))
+            .clickable(onClickLabel = "Show the day", role = Role.Button, onClick = onShow)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            model.stages.indices.forEach { i ->
+                val color = when {
+                    i == viewing -> Qala.colors.accent
+                    i < model.nowIndex -> Kit.Done
+                    else -> Kit.Cream.copy(alpha = 0.28f)
+                }
+                Box(Modifier.size(10.dp).background(color, CircleShape))
+            }
+        }
+        QalaText(hero.title.uppercase(), Modifier.weight(1f), KitType.title(17, 1.2f), Kit.Cream, maxLines = 1)
+        // The button fills what it is given, so it is given its words' width.
+        hero.cta?.let { PrimaryButton(it.label, onClick = { onGo(it.to) }, modifier = Modifier.width(IntrinsicSize.Max), enabled = hero.ctaEnabled, compact = true) }
+    }
 }
 
 /** The day on a window too short for the drawer: the head, the row, the hero and its buttons, and the cards, in one column that scrolls. */

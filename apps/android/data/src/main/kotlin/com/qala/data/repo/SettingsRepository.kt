@@ -19,7 +19,6 @@ import com.qala.data.model.RunnerOutfit
 import com.qala.data.model.RunnerSkin
 import com.qala.data.model.SettingsRecord
 import com.qala.data.model.ThemeMode
-import com.qala.data.model.TitleFont
 import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.model.toRunPlanDay
@@ -70,7 +69,7 @@ object SettingsGroups {
     /** `cues` (speak cues), `cueEvery` (half, one or time) and `autopause`: what a run does. `outfit` and `skin`: its runner on the map. */
     const val RUNNING = "running"
 
-    /** `theme` (light, dark, system) and `titleFont` (qalaTest, faustina). */
+    /** `theme` (light, dark, system). */
     const val APPEARANCE = "appearance"
 
     /** `activeId` (the program in use) and `since` (when it was picked, in epoch ms). Not in [TRAINING], which decodes into the Rust `SettingsRecord`. */
@@ -236,6 +235,9 @@ class SettingsRepository(
 
     suspend fun setPreferPercussion(on: Boolean) = leaf(SettingsGroups.WARMUP, "preferPercussion", JsonPrimitive(on))
 
+    /** One of [WarmupSettings.Cardio]. */
+    suspend fun setWarmupCardio(cardio: String) = leaf(SettingsGroups.WARMUP, "cardio", JsonPrimitive(cardio))
+
     suspend fun setWarmupMinutes(minutes: Int) {
         require(minutes in WarmupSettings.MinutesRange) { "a warm-up takes ${WarmupSettings.MinutesRange} minutes" }
         leaf(SettingsGroups.WARMUP, "minutes", JsonPrimitive(minutes))
@@ -276,7 +278,6 @@ class SettingsRepository(
 
     suspend fun setTheme(theme: ThemeMode) = leaf(SettingsGroups.APPEARANCE, "theme", JsonPrimitive(theme.wire))
 
-    suspend fun setTitleFont(font: TitleFont) = leaf(SettingsGroups.APPEARANCE, "titleFont", JsonPrimitive(font.wire))
 
     /**
      * Writes one after another, in the order they reach this lock. A caller that launches its writes undispatched from the

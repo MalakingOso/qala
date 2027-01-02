@@ -491,7 +491,7 @@ class WorkoutStore(
         _state.value?.let { s ->
             s.exercise.rampOpen?.let { step ->
                 tickRamp(s.current, step)
-                return if (_state.value?.rest != null && _gym.value.rest.auto) AfterLog.Rest else AfterLog.Stay
+                return AfterLog.Stay          // the same as ticking its box: the rest runs in the pill, no Rest screen
             }
         }
         val autoRest = _gym.value.rest.auto && _state.value?.backdatedMs == null
@@ -652,7 +652,11 @@ class WorkoutStore(
             return
         }
         val start = startOf(exercise, equipment)
-        val ramps = if (old.superset != null || old.noWarmup) emptyList() else try {
+        // `warmup: none` belongs to the planned slot, and a bar lift standing in for one with no bar does not inherit it.
+        val planned = orig ?: old
+        val plannedBar = BarKind.of(planned.equipment ?: catalog().exercises.firstOrNull { it.id == planned.exerciseId }?.defaultEquipment)
+        val noWarmup = planned.noWarmup && !(plannedBar == null && BarKind.of(equipment ?: exercise.defaultEquipment) != null)
+        val ramps = if (old.superset != null || noWarmup) emptyList() else try {
             val first = old.sets.firstOrNull { !it.skipped }
             val plan = withContext(env.work) {
                 planWarmupFor(
@@ -667,7 +671,7 @@ class WorkoutStore(
             Log.w("WorkoutStore", "the warm-up ramp of the swapped lift could not be planned", e)
             emptyList()
         }
-        edit { it.swapExercise(index, exercise.id, exercise.title(equipment), equipment, start.cls, start.weight, start.lastTime, ramps) }
+        edit { it.swapExercise(index, exercise.id, exercise.title(equipment), equipment, start.cls, start.weight, start.lastTime, ramps, noWarmup) }
     }
 
     /**
@@ -689,10 +693,12 @@ class WorkoutStore(
      * Swaps exercise [index] for [exercise] on [equipment] across the plan (S61): every line that names it is renamed (see [LiftService.swapInPlan]),
      * then today's workout is read again from the changed program, so this exercise is the plan's own new one, with its scripts, and the others keep
      * their keys. [fiveRepWeight] is the weight the new lift starts from: every built-in plan writes its weights as a share of the 1RM, so the swap sets it.
+     * A lift already swapped for today is renamed from the planned one it stands in for, and stops saying what that was.
      */
     suspend fun swapInPlan(index: Int, exercise: CatalogExercise, equipment: String?, fiveRepWeight: Double?): PlanSwap {
         val s = _state.value ?: return PlanSwap.Refused("There is no workout open.")
-        val old = s.exercises.getOrNull(index)?.takeIf { it.doneCount == 0 && !it.added } ?: return PlanSwap.Refused("This exercise cannot be swapped now.")
+        val shown = s.exercises.getOrNull(index)?.takeIf { it.doneCount == 0 }
+        val old = shown?.swappedOut ?: shown?.takeIf { !it.added } ?: return PlanSwap.Refused("This exercise cannot be swapped now.")
         val cat = catalog()
         val from = cat.exercises.firstOrNull { it.id == old.exerciseId } ?: return PlanSwap.Refused("This exercise is not in the library.")
         val result = service.swapInPlan(PlanLift(from, old.equipment, cat.equipmentNames), PlanLift(exercise, equipment, cat.equipmentNames), fiveRepWeight)

@@ -1,5 +1,7 @@
 package com.qala.app.workout
 
+import com.qala.data.model.WarmupSettings
+import com.qala.design.KitChips
 import com.qala.design.SecondaryButton
 import com.qala.design.CircleButton
 import com.qala.design.KitHeader
@@ -86,7 +88,9 @@ private sealed interface WarmupLoad {
 fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () -> Unit, onAllExercises: () -> Unit, vacation: Boolean = false) {
     val container = LocalAppContainer.current
     var load by remember { mutableStateOf<WarmupLoad>(WarmupLoad.Loading) }
-    LaunchedEffect(day, vacation) {
+    val gym by container.workout.gym.collectAsState()
+    // Read again when the cardio is changed, so the row under the clock names what was picked.
+    LaunchedEffect(day, vacation, gym.warmup.cardio) {
         if (day != null) load = container.workout.warmup(day, vacation)?.let { WarmupLoad.Ready(it) } ?: WarmupLoad.Empty
     }
     val state by container.workout.state.collectAsState()
@@ -236,6 +240,7 @@ private fun CardioHero(block: WarmupBlock, count: Int, plannedSec: Int, cardio: 
     Column {
         QalaText("STEP 1 OF $count · EASY CARDIO", style = Wash.Kicker, color = Wash.Ember)
         CardioCountdown(plannedSec, cardio, onStart, onAdd)
+        CardioChoice()
         block.items.forEach { item ->
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -246,6 +251,20 @@ private fun CardioHero(block: WarmupBlock, count: Int, plannedSec: Int, cardio: 
             }
         }
     }
+}
+
+/** Which cardio to do, kept for the next warm-up. With nothing picked it is the machine Settings says is owned. */
+@Composable
+private fun CardioChoice() {
+    val container = LocalAppContainer.current
+    val gym by container.workout.gym.collectAsState()
+    val picked = gym.warmup.cardio ?: gym.equipment.toEquipment().cardio
+    KitChips(
+        WarmupSettings.Cardio.map { it to it.replaceFirstChar(Char::uppercase) },
+        picked,
+        { choice -> container.scope.launch { container.settings.setWarmupCardio(choice) } },
+        Modifier.padding(top = 10.dp),
+    )
 }
 
 /** A white card on the wash for a step with rows to tick: its title, the time it takes, then the rows. */

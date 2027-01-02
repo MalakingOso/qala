@@ -201,7 +201,14 @@ private fun DayTabs(items: List<DayTabItem>, onSelect: (Int) -> Unit, groupLabel
             ) {
                 QalaText(item.name.uppercase(), style = KitType.title(10, 1.2f).copy(textDecoration = strike), color = ink, maxLines = 1)
                 QalaText(item.date, style = KitType.title(24, 1f).copy(textDecoration = strike), color = if (item.struck) ink.copy(alpha = 0.6f) else ink, maxLines = 1)
-                QalaIcon(item.glyph, null, size = 15.dp, tint = ink)
+                if (item.half) {
+                    Row(Modifier.height(15.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(11.dp).height(7.dp).background(Kit.Done))
+                        Box(Modifier.width(11.dp).height(7.dp).border(1.5.dp, ink))
+                    }
+                } else {
+                    QalaIcon(item.glyph, null, size = 15.dp, tint = ink)
+                }
             }
         }
     }
@@ -271,4 +278,5 @@ private fun DayTab.item() = DayTabItem(
     today = today,
     done = state == TabState.Done,
     struck = state == TabState.Skipped || state == TabState.NotLogged,
+    half = half,
 )

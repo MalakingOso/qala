@@ -115,7 +115,7 @@ fun warmupInput(exercises: List<WarmupExercise>, unit: WeightUnit, soreness: Map
         unit = unit,
         soreness = soreness,
         recovery = recovery,
-        equipment = gym.equipment.toEquipment(),
+        equipment = gym.equipment.toEquipment().let { owned -> gym.warmup.cardio?.let { owned.copy(cardio = it) } ?: owned },
         preferPercussion = gym.warmup.preferPercussion,
         budgetMin = gym.warmup.minutes,
         plates = gym.plates,
@@ -239,5 +239,6 @@ private fun cardioWords(mode: String?): Triple<String, String, QalaGear?> = when
     "bike" -> Triple("Bike", "easy pace", QalaGear.Bike)
     "rower" -> Triple("Rower", "easy pace", QalaGear.Rower)
     "treadmill" -> Triple("Treadmill", "easy walk or jog", QalaGear.Treadmill)
+    "outside" -> Triple("Outside", "easy walk or jog", null)
     else -> Triple("Brisk walk", "then bodyweight squats", null)
 }

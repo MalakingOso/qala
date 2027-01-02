@@ -1,5 +1,11 @@
 package com.qala.app
 
+import androidx.compose.animation.EnterExitState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import com.qala.design.LocalHaze
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
@@ -55,9 +61,7 @@ import com.qala.app.workout.HandOverVeil
 import com.qala.app.workout.GrainOverlay
 import com.qala.data.model.AppearanceSettings
 import com.qala.data.model.ThemeMode
-import com.qala.data.model.TitleFont
 import com.qala.design.ContentMaxWidth
-import com.qala.design.FaustinaFamily
 import com.qala.design.LocalBarClearance
 import com.qala.design.LocalSheetCover
 import com.qala.design.NavShade
@@ -104,13 +108,16 @@ fun QalaApp(animate: Boolean? = null) {
         ThemeMode.Light -> false
         ThemeMode.System -> isSystemInDarkTheme()
     }
-    QalaTheme(dark, if (look.titleFont == TitleFont.Faustina) FaustinaFamily else QalaTestFamily) {
+    QalaTheme(dark) {
         // The back stack, with Today always at its root. NavDisplay keeps each entry's saved state (scroll, Plan's day) while it is under another.
         val backStack = rememberNavBackStack(Route.Today)
         val stack = backStack.routes
         val current = { backStack.routes }
         SystemBars(dark, overFilm = stack.top == Route.Today)
         val handOver = remember { HandOver() }
+        // The tab bar's glass blurs what is marked for it: every other screen whole, and on Today only the sheet, as the film under it is a SurfaceView.
+        val pageHaze = rememberHazeState()
+        val todayHaze = rememberHazeState()
         val scope = rememberCoroutineScope()
         // How many sheets are up inside a screen: the tab bar would draw over them, so it steps aside.
         var sheets by remember { mutableStateOf(0) }
@@ -183,38 +190,48 @@ fun QalaApp(animate: Boolean? = null) {
         // One entry's screen. Today is full window: the film runs under the status bar and the tab bar, and the tab bar is dark glass over it.
         // Every other screen sits in the capped column, with the hand-over's rise and its own bar clearance.
         val entryContent: @Composable (Route) -> Unit = { route ->
+            // With animations off a move is one clean cut: the screen being left stops drawing at once, so no frame shows two through each other.
+            // Drawing only, never a layer: Today's film is under it.
+            val moving = LocalNavAnimatedContentScope.current.transition
+            val gone = Modifier.drawWithContent { if (motion || moving.targetState == EnterExitState.Visible) drawContent() }
             if (route == Route.Today) {
                 val scroll = rememberScrollState()
-                Box(Modifier.fillMaxSize().semantics { if (ui.skip.open) hideFromAccessibility() }) {       // the skip sheet is modal: the screen behind it is not reachable
-                    screen(Route.Today, scroll)
-                    tabBar(Modifier.align(Alignment.BottomCenter))
+                Box(gone.fillMaxSize().semantics { if (ui.skip.open) hideFromAccessibility() }) {       // the skip sheet is modal: the screen behind it is not reachable
+                    CompositionLocalProvider(LocalHaze provides todayHaze) {
+                        screen(Route.Today, scroll)
+                        tabBar(Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             } else {
-                PageFrame(route, backStack, handOver, covered = { ui.skip.open }) { screen(route, it) }
+                Box(gone) { PageFrame(route, backStack, handOver, covered = { ui.skip.open }) { screen(route, it) } }
             }
         }
-        val risePx = with(LocalDensity.current) { HandOverRise.roundToPx() }
         // An outdoor run's map has the whole screen.
         val outdoorRun = rememberFromRun { (it as? RunState.Active)?.run?.indoor == false }
 
         CompositionLocalProvider(LocalSheetCover provides coverBar, LocalPush provides { navigate(current().push(it)) }) {
             Box(Modifier.fillMaxSize().background(Qala.colors.bg), contentAlignment = Alignment.TopCenter) {
-                FlowBackdrop(visible = { current().top.onWash })
-                NavDisplay(
-                    backStack = backStack,
-                    modifier = Modifier.fillMaxSize(),
-                    onBack = { if (!handOver.running) current().back()?.let(navigate) },
-                    entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
-                    transitionSpec = { routeTransition(initialState.route, targetState.route, pop = false, motion, risePx) },
-                    popTransitionSpec = { routeTransition(initialState.route, targetState.route, pop = true, motion, risePx) },
-                    predictivePopTransitionSpec = { routeTransition(initialState.route, targetState.route, pop = true, motion, risePx) },
-                    entryProvider = { key -> NavEntry(key, metadata = mapOf(RouteMeta to key)) { entryContent(it as Route) } },
-                )
+                // Not on Today: a source is drawn through a layer of its own, and Today's film needs to punch through to the window.
+                Box(Modifier.fillMaxSize().then(if (stack.top != Route.Today) Modifier.hazeSource(pageHaze).background(Qala.colors.bg) else Modifier), contentAlignment = Alignment.TopCenter) {
+                    FlowBackdrop(visible = { current().top.onWash })
+                    NavDisplay(
+                        backStack = backStack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = { if (!handOver.running) current().back()?.let(navigate) },
+                        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                        transitionSpec = { routeTransition(initialState.route, targetState.route, pop = false, motion) },
+                        popTransitionSpec = { routeTransition(initialState.route, targetState.route, pop = true, motion) },
+                        predictivePopTransitionSpec = { routeTransition(initialState.route, targetState.route, pop = true, motion) },
+                        entryProvider = { key -> NavEntry(key, metadata = mapOf(RouteMeta to key)) { entryContent(it as Route) } },
+                    )
+                }
                 // Back into Today is the veil's, not the display's: a gesture that slid the screen away would show Today's controls through the wash
                 // (the film is behind the window), so this handler, registered after the display's, takes the gesture and the screen stays put until it commits.
                 BackHandler(enabled = stack.size == 2) { if (!handOver.running) current().back()?.let(navigate) }
                 if (stack.top != Route.Today && !stack.hidesBar && !(stack.top == Route.Run && outdoorRun) && sheets == 0) {
-                    tabBar(Modifier.align(Alignment.BottomCenter).semantics { if (ui.skip.open) hideFromAccessibility() })
+                    CompositionLocalProvider(LocalHaze provides pageHaze) {
+                        tabBar(Modifier.align(Alignment.BottomCenter).semantics { if (ui.skip.open) hideFromAccessibility() })
+                    }
                 }
                 // Change on Settings' Training status opens the same sheet over Settings.
                 if (stack.top == Route.Today || stack.top == Route.Settings) SkipSheet(ui.skip, Modifier.zIndex(3f))
@@ -227,7 +244,7 @@ fun QalaApp(animate: Boolean? = null) {
     }
 }
 
-/** How far content rises as it arrives: in the hand-over's second half and in a push over the wash. */
+/** How far content rises as it arrives in the hand-over's second half. */
 private val HandOverRise = 20.dp
 
 /**

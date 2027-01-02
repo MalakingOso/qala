@@ -1,13 +1,15 @@
 package com.qala.design
 
-import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -18,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
@@ -28,22 +32,7 @@ val QalaTestFamily = FontFamily(
     Font(R.font.qalatest_bold, FontWeight.Bold),
 )
 
-/**
- * Faustina, one variable file (wght 300-800, OFL), the other face titles can be set in (D35). Like Recursive its default
- * instance is the lightest weight, so each face names its weight.
- */
-val FaustinaFamily = FontFamily(
-    faustina(FontWeight.Medium, 500),
-    faustina(FontWeight.Bold, 700),
-)
-
-private fun faustina(weight: FontWeight, wght: Int) = Font(
-    R.font.faustina_qala,
-    weight,
-    variationSettings = FontVariation.Settings(FontVariation.weight(wght)),
-)
-
-/** The face the title styles are drawn in: Qala Test unless Settings picks another. [QalaText] swaps it in, so a style never names it twice. */
+/** The face the title styles are drawn in. [QalaText] swaps it in, so a style never names it twice. */
 val LocalTitleFamily = staticCompositionLocalOf<FontFamily> { QalaTestFamily }
 
 /**
@@ -152,7 +141,8 @@ fun QalaText(
     color: Color = Color.Unspecified,
     textAlign: TextAlign = TextAlign.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
-) = QalaText(AnnotatedString(text), modifier, style, color, textAlign, maxLines)
+    wholeWords: Boolean = style.fontFamily === QalaTestFamily,
+) = QalaText(AnnotatedString(text), modifier, style, color, textAlign, maxLines, wholeWords)
 
 @Composable
 fun QalaText(
@@ -162,6 +152,7 @@ fun QalaText(
     color: Color = Color.Unspecified,
     textAlign: TextAlign = TextAlign.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
+    wholeWords: Boolean = style.fontFamily === QalaTestFamily,
 ) {
     val resolved = color.takeOrElse { LocalContentColor.current.takeOrElse { Qala.colors.fg } }
     val title = LocalTitleFamily.current
@@ -172,7 +163,28 @@ fun QalaText(
         style = style.copy(color = resolved, textAlign = textAlign, fontFamily = face),
         overflow = TextOverflow.Ellipsis,
         maxLines = maxLines,
+        autoSize = if (wholeWords) WholeWords(style.fontSize) else null,
     )
+}
+
+/**
+ * Compose splits a word that is wider than its box ("SKULLCRUSHE / R"). This sets the type at [size], or as much smaller as it takes for
+ * every line to end between words, down to half of it.
+ */
+private data class WholeWords(val size: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        var at = size
+        while (at.value > size.value / 2) {
+            val laid = performLayout(constraints, text, at)
+            val split = (0 until laid.lineCount - 1).any { line ->
+                val end = laid.getLineEnd(line)
+                end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()
+            }
+            if (!split) break
+            at *= 0.95f
+        }
+        return at
+    }
 }
 
 /**
@@ -211,6 +223,7 @@ fun QalaText(
         overflow = TextOverflow.Ellipsis,
         maxLines = maxLines,
         color = color,
+        autoSize = if (style.fontFamily === QalaTestFamily) WholeWords(style.fontSize) else null,
     )
 }
 

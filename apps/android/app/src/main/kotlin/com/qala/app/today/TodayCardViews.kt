@@ -1,5 +1,7 @@
 package com.qala.app.today
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import com.qala.design.KitLink
 import com.qala.design.KitType
 import com.qala.design.kitCard
@@ -50,7 +52,6 @@ import com.qala.design.QalaText
 import com.qala.design.QalaTokens
 import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -66,8 +67,9 @@ internal fun Modifier.opens(label: String, open: () -> Unit): Modifier =
 @Composable
 internal fun PeekTile(card: InfoCard, modifier: Modifier = Modifier) {
     OnCard {
-        Column(modifier.heightIn(min = 76.dp).kitCard().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
-            QalaText(card.kicker, style = KitType.ui(11f), color = Qala.colors.fgMuted, maxLines = 1)
+        val ring = if (card.done) Modifier.border(2.dp, Kit.Done, RoundedCornerShape(Kit.CardRadius)) else Modifier
+        Column(modifier.heightIn(min = 76.dp).kitCard().then(ring).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
+            QalaText(card.kicker, style = KitType.ui(11f), color = if (card.done) Kit.Done else Qala.colors.fgMuted, maxLines = 1)
             QalaText(unbroken(card.title).uppercase(), Modifier.padding(vertical = 2.dp), KitType.title(15, 1.3f), Qala.colors.fg, maxLines = 1)
             card.lines.firstOrNull()?.let { QalaText(it, style = KitType.ui(11f), color = Qala.colors.fgMuted, maxLines = 1) }
         }
@@ -276,37 +278,17 @@ private fun WeekDay(cell: WeekCell, scale: Double, modifier: Modifier) {
     }
 }
 
-/**
- * Two columns, 1.15 to 1, that fill from the first card (the tile, always the left column's first) down: every other card goes in the
- * column that leaves the two ending closest, the card last in the shorter one takes the difference, and the tile is never that card, so
- * it stays as tall as its contents. Heights come from the intrinsic measure at each column's width, so every card is measured once.
- */
+/** Two cards side by side, 1.15 to 1, both as tall as the taller one. */
 @Composable
-internal fun RiverColumns(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun PairRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { cards, constraints ->
         val gap = 8.dp.roundToPx()
         val left = ((constraints.maxWidth - gap) * 1.15f / 2.15f).roundToInt()
         val widths = intArrayOf(left, constraints.maxWidth - gap - left)
-        val heights = cards.map { card -> IntArray(2) { card.minIntrinsicHeight(widths[it]) } }
-        // A guess is a bit mask: bit i - 1 puts card i in the right column. The tile (card 0) is always on the left.
-        fun columnsOf(mask: Int) = IntArray(cards.size) { if (it == 0) 0 else (mask shr (it - 1)) and 1 }
-        fun endsOf(columns: IntArray) = IntArray(2).also { ends -> columns.forEachIndexed { i, c -> ends[c] += heights[i][c] } }
-        fun shorter(ends: IntArray) = if (ends[0] < ends[1]) 0 else 1
-        fun lastIn(columns: IntArray, column: Int) = columns.indices.lastOrNull { columns[it] == column } ?: -1          // -1: nothing in that column
-        val guesses = (0 until (1 shl (cards.size - 1).coerceAtLeast(0))).map(::columnsOf)
-        val fine = guesses.filter { c -> endsOf(c).let { e -> e[0] == e[1] || lastIn(c, shorter(e)) > 0 } }
-        val columns = (fine.ifEmpty { guesses }).minBy { c -> endsOf(c).let { e -> abs(e[0] - e[1]) } }
-        val ends = endsOf(columns)
-        val total = maxOf(ends[0], ends[1])
-        val grown = heights.mapIndexed { i, h -> h[columns[i]] }.toIntArray()
-        lastIn(columns, shorter(ends)).takeIf { it >= 0 && ends[0] != ends[1] }?.let { grown[it] += total - minOf(ends[0], ends[1]) }
-        val placeables = cards.mapIndexed { i, card -> card.measure(Constraints.fixed(widths[columns[i]], grown[i])) }
-        layout(constraints.maxWidth, total) {
-            val y = IntArray(2)
-            placeables.forEachIndexed { i, p ->
-                p.placeRelative(if (columns[i] == 0) 0 else left + gap, y[columns[i]])
-                y[columns[i]] += p.height
-            }
+        val height = cards.indices.maxOf { cards[it].minIntrinsicHeight(widths[it]) }
+        val placeables = cards.mapIndexed { i, card -> card.measure(Constraints.fixed(widths[i], height)) }
+        layout(constraints.maxWidth, height) {
+            placeables.forEachIndexed { i, p -> p.placeRelative(if (i == 0) 0 else left + gap, 0) }
         }
     }
 }

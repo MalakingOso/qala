@@ -100,6 +100,8 @@ class DayTab(
     val today: Boolean,
     /** What a screen reader says for the tab: "Monday 12, Day 1, done". */
     val description: String,
+    /** Today's two-a-day with the morning lifted and the afternoon to come. */
+    val half: Boolean = false,
 )
 
 /**
@@ -146,6 +148,9 @@ class ExerciseRow(
 /** The run on a day, as a row beside the exercises. */
 class RunRow(val title: String, val line: String, /** The logged run, which the row opens. */ val id: String? = null)
 
+/** A session lifted today: the time on its stamp, and the line its folded exercise list shows. */
+class DoneMark(val time: String?, val summary: String)
+
 /** The selected day: what it is, what is on it and what can be done with it. */
 class DayCard(
     /** "Wednesday, Oct 14 · today". */
@@ -178,6 +183,8 @@ class DayCard(
     /** The logged lift or run "Review" opens. */
     val sessionId: String? = null,
     val runId: String? = null,
+    /** Set once today's lift is logged: the card is stamped and folds its exercises. */
+    val done: DoneMark? = null,
 )
 
 /** The block's weeks as a bar over the switcher: [current] is the shown week, from 0. */
@@ -284,7 +291,9 @@ class PlanModel(
             d.day.kind == DayKind.RUN -> "run day"
             else -> "rest day"
         }
+        val half = d.date == today && d.lift?.source == LiftSource.LOGGED && d.secondLift?.source == LiftSource.PLANNED
         val status = when {
+            half -> "A.M. done"
             state == TabState.Done -> "done"
             state == TabState.NotLogged -> "not logged"
             d.date == today -> "today"
@@ -299,6 +308,7 @@ class PlanModel(
             selected = selected,
             today = d.date == today,
             description = listOfNotNull("${weekdayName(d.date)} ${d.date.takeLast(2).trimStart('0')}", kind, status).joinToString(", "),
+            half = half,
         )
     }
 
@@ -393,7 +403,12 @@ class PlanModel(
             isToday -> TabState.Today
             else -> TabState.Later
         }
+        val mark = if (!done || !isToday) null else DoneMark(
+            time = lift.doneAtMs?.let { formatClock(it, lift.doneOffsetMin ?: 0, use24h) },
+            summary = listOfNotNull(if (lift.stub) "no sets logged" else "${plural(rows.size, "exercise")} · ${plural(sets, "set")}", minutes).joinToString(" · "),
+        )
         return DayCard(
+            done = mark,
             eyebrow = eyebrow(d, state),
             title = lift.dayName ?: "Lift day",
             subtitle = lift.mainExerciseName?.let { "$it day" },

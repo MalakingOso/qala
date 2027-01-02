@@ -78,7 +78,11 @@ fun WorkoutScreen(day: Int?, onBack: () -> Unit, onRest: () -> Unit, onAllExerci
             if (opened == Opened.Ready && store.state.value?.backdatedMs == null) askForNotifications()
         }
     }
-    val state = all?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+    val live = all?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+    // A finished or dropped workout is gone before its screen is: it leaves showing what it had.
+    val kept = remember { arrayOfNulls<WorkoutState>(1) }
+    if (live != null) kept[0] = live
+    val state = live ?: kept[0]
 
     KeepScreenOn()
     Column(Modifier.fillMaxSize()) {

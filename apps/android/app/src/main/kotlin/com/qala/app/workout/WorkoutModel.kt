@@ -578,7 +578,7 @@ data class WorkoutState(
      * session but never seen by the program's scripts, so the lift it replaces does not move on today. Only an exercise with nothing logged can be
      * swapped; one that has a done set is finished or left, and Add exercise covers the rest.
      */
-    fun swapExercise(index: Int, exerciseId: String, name: String, equipment: String?, cls: ExerciseClass, weight: Double?, lastTime: String?, ramps: List<RampSetState>): WorkoutState {
+    fun swapExercise(index: Int, exerciseId: String, name: String, equipment: String?, cls: ExerciseClass, weight: Double?, lastTime: String?, ramps: List<RampSetState>, noWarmup: Boolean): WorkoutState {
         val old = exercises.getOrNull(index)?.takeIf { it.doneCount == 0 } ?: return this
         val swapped = ExerciseState(
             key = addedKey(exerciseId),
@@ -593,7 +593,7 @@ data class WorkoutState(
             ramps = ramps,
             rampMode = ramps.isNotEmpty(),
             superset = old.superset,
-            noWarmup = old.noWarmup,
+            noWarmup = noWarmup,
             added = true,
             swappedOut = old.swappedOut ?: old,
         )

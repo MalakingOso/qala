@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -38,7 +39,7 @@ import kotlin.math.min
 /** The layers of Today. Each is composed by the screen and placed here; the order they are placed in is the order they are drawn in. */
 internal enum class Slot {
     Head, Icons, Sheet, Peek, List, Handle, Cards, DayLabel, Action, TimelineV, TimelineRow,
-    Kicker, Title, Meta, Number, Unit, Plates, Caption, Grain,
+    Kicker, Title, Meta, Number, Unit, Plates, Caption, Fold, Grain,
 }
 
 /** A slot's content in a box the layout can find by id. */
@@ -50,6 +51,19 @@ internal fun Layer(slot: Slot, modifier: Modifier = Modifier, content: @Composab
 /** A shape with no area: a layer clipped to it draws nothing and is not hit. */
 private object NoTouch : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rectangle(Rect.Zero)
+}
+
+/** The folded head: one bar this tall, this far under the sheet's top, with this much air to the list. */
+internal val FoldBarHeight = 64.dp
+private val FoldTop = 16.dp
+private val FoldGap = 10.dp
+
+/** What is left of the head over the list as it folds: it fades and rises, and once it cannot be seen it cannot be touched. */
+private fun GraphicsLayerScope.leaving(drawer: DrawerState): Float {
+    alpha = 1f - smooth(drawer.shutShare * 1.8f)
+    clip = alpha <= 0.02f
+    shape = if (clip) NoTouch else RectangleShape
+    return -0.5f * drawer.shut
 }
 
 /** The hero's three sizes, as the prototype scales them: closed is full size, half is smaller, and docked in the now card smaller still. */
@@ -254,7 +268,11 @@ internal fun TodayLayout(
         // The list takes what is left under the action block when the sheet is full, and keeps that size as the sheet moves.
         val actionBottomFull = full + dp(132f) + nowHeightFull + dp(12f) + actionH
         val listH = max(dp(120f), h - (actionBottomFull + dp(14f))).toInt()
-        val list = byId[Slot.List]?.measure(Constraints.fixed(w - 2 * side, listH))
+        // Folded, the list starts under the one bar instead, and is that much taller.
+        val foldMax = max(0f, actionBottomFull + dp(14f) - (full + (FoldTop + FoldBarHeight + FoldGap).toPx())).toInt()
+        drawer.foldMax = foldMax.toFloat()
+        val list = byId[Slot.List]?.measure(Constraints.fixed(w - 2 * side, listH + foldMax))
+        val foldBar = byId[Slot.Fold]?.measure(Constraints.fixed(w - 2 * side, FoldBarHeight.roundToPx()))
         val sheet = byId[Slot.Sheet]?.measure(Constraints.fixed(w, (h - full + 90f * d).toInt().coerceAtLeast(1)))
         val cardsLayer = byId[Slot.Cards]?.measure(Constraints.fixed(w, h))
 
@@ -275,7 +293,7 @@ internal fun TodayLayout(
                 val t = drawer.t
                 val q1 = drawer.q1
                 val q2 = drawer.q2
-                translationY = actionTop(t, q1, q2, drawer.docked) + actionH + dp(14f)
+                translationY = actionTop(t, q1, q2, drawer.docked) + actionH + dp(14f) - drawer.shut
                 val shown = smooth((q1 - 0.35f) / 0.4f)
                 alpha = shown
                 // Invisible is not gone: while it is, clip it to nothing, which also takes it out of hit testing, so a touch on the peek
@@ -284,21 +302,21 @@ internal fun TodayLayout(
                 shape = if (clip) NoTouch else RectangleShape
             }
             handle.placeWithLayer(0, 0) { translationY = drawer.t }
-            cardsLayer?.place(0, 0)
+            cardsLayer?.placeWithLayer(0, 0) { translationY = leaving(drawer) }
             dayLabel?.placeWithLayer(0, 0) {
                 translationX = dp(30f)
-                translationY = lerp(rowTopHalf - dp(10f), drawer.t + dp(16f), drawer.docked) + dp(12f)       // the day card's own top
-                alpha = smooth((drawer.q2 - 0.55f) / 0.35f)         // once the row has mostly docked into the card, not while it passes the label
+                translationY = leaving(drawer) + lerp(rowTopHalf - dp(10f), drawer.t + dp(16f), drawer.docked) + dp(12f)       // the day card's own top
+                alpha *= smooth((drawer.q2 - 0.55f) / 0.35f)        // once the row has mostly docked into the card, not while it passes the label
             }
             action.placeWithLayer(side, 0) {
-                translationY = actionTop(drawer.t, drawer.q1, drawer.q2, drawer.docked)
+                translationY = leaving(drawer) + actionTop(drawer.t, drawer.q1, drawer.q2, drawer.docked)
             }
             // Never seen: the row draws the column, and these are its targets.
             vertical?.placeWithLayer(margin, 0) {
                 translationY = vertTop
                 alpha = 0f
             }
-            row?.placeWithLayer(0, 0) { translationY = lerp(rowTopHalf, drawer.t + dp(54f), drawer.docked) }
+            row?.placeWithLayer(0, 0) { translationY = leaving(drawer) + lerp(rowTopHalf, drawer.t + dp(54f), drawer.docked) }
             // The hero. It is white, so it reads on the film and on the dark now card alike.
             fun heroPart(p: Placeable?, y: (t: Float, q1: Float, a: Float) -> Float, scale: (q1: Float, a: Float) -> Float, x: (a: Float, s: Float) -> Float) {
                 p?.placeWithLayer(0, 0) {
@@ -309,7 +327,7 @@ internal fun TodayLayout(
                     scaleX = s
                     scaleY = s
                     translationX = x(a, s)
-                    translationY = y(drawer.t, q1, a)
+                    translationY = leaving(drawer) + y(drawer.t, q1, a)
                 }
             }
             val left = { a: Float, _: Float -> lerp(dp(20f), dp(30f), a) }
@@ -328,6 +346,12 @@ internal fun TodayLayout(
             }
             heroPart(plates, { t, q1, a -> geo.platesY(yNum(t, q1, a), sn(q1, a), sp(q1, a)) }, sp) { a, s -> rightEdge(a) - geo.platesW * s }
             heroPart(caption, { t, q1, a -> geo.captionY(geo.platesY(yNum(t, q1, a), sn(q1, a), sp(q1, a)), sp(q1, a)) }, one) { a, _ -> rightEdge(a) - geo.captionW }
+            foldBar?.placeWithLayer(side, 0) {
+                translationY = drawer.t + FoldTop.toPx()
+                alpha = smooth(drawer.shutShare * 2f - 1f)
+                clip = alpha <= 0.02f
+                shape = if (clip) NoTouch else RectangleShape
+            }
             icons?.place(w - icons.width - dp(8f).toInt(), statusTop + dp(2f).toInt())
             // The other screens' grain, over the sheet and everything on it, and not over the film.
             grain?.placeWithLayer(0, 0) { translationY = drawer.t - SheetRise.toPx() }

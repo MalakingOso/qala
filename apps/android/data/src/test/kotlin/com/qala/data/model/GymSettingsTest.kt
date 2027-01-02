@@ -25,7 +25,7 @@ class GymSettingsTest {
         val empty = read()
         assertEquals(GymSettings(), empty)
         assertFalse(empty.plates.uses55)
-        assertEquals(AppearanceSettings(ThemeMode.Light, TitleFont.QalaTest), empty.appearance)
+        assertEquals(AppearanceSettings(ThemeMode.Light), empty.appearance)
 
         val inv = listOf(PlateEntry(55.0, PlatePairs.Count(1.0), "red"), PlateEntry(45.0, PlatePairs.Enough, "blue"))
         val g = read(
@@ -34,16 +34,16 @@ class GymSettingsTest {
                 put("plates", QalaJson.encodeToJsonElement(ListSerializer(PlateEntry.serializer()), inv))
             },
             SettingsGroups.EQUIPMENT to buildJsonObject { put("foamRoller", false); put("rower", true) },
-            SettingsGroups.WARMUP to buildJsonObject { put("enabled", false); put("minutes", 10) },
+            SettingsGroups.WARMUP to buildJsonObject { put("enabled", false); put("minutes", 10); put("cardio", "outside") },
             SettingsGroups.REST to buildJsonObject { put("auto", false); put("alert", "both") },
-            SettingsGroups.APPEARANCE to buildJsonObject { put("theme", "system"); put("titleFont", "faustina") },
+            SettingsGroups.APPEARANCE to buildJsonObject { put("theme", "system") },
         )
         assertEquals(listOf(35.0, 18.0, 58.0), BarKind.entries.map(g.plates::weightOf))
         assertTrue(g.plates.uses55 && g.plates.plates == inv)
         assertTrue(!g.equipment.foamRoller && g.equipment.rower && g.equipment.bike)
-        assertEquals(WarmupSettings(enabled = false, minutes = 10), g.warmup)
+        assertEquals(WarmupSettings(enabled = false, minutes = 10, cardio = "outside"), g.warmup)
         assertEquals(RestSettings(auto = false, showPlates = true, alert = RestAlert.Both), g.rest)
-        assertEquals(AppearanceSettings(ThemeMode.System, TitleFont.Faustina), g.appearance)
+        assertEquals(AppearanceSettings(ThemeMode.System), g.appearance)
     }
 
     @Test

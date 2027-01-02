@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qala scroll flip</title>
+<meta name="claude:search" content="Five motion concepts for a workout app (wallet, deck, fan, beads, belt), each animating a Today screen and a workout from warm-up through reopening an old set, plus four alert sounds.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Scroll, round three</h1>
+  <p>Five motions, each on Today and in a workout. The first three are Stack with the river fixed three ways. The last two drop the pile. Each plays by itself; tap and drag to take over.</p>
+</header>
+<main>
+  <section>
+    <div class="chips" role="group" aria-label="Concept" id="picks"></div>
+    <p class="blurb" id="blurb"></p>
+    <div class="phones">
+      <figure><div class="fit"><div class="phone" id="work"></div></div>
+        <figcaption id="caption" aria-live="polite">Warm-up, last set.</figcaption>
+        <div class="controls chips">
+          <button data-play="warm">Warm-up → set 1</button>
+          <button data-play="next">Set → next set</button>
+          <button data-play="reopen">Reopen an old set</button>
+          <button data-play="all">Play all</button>
+        </div>
+      </figure>
+      <figure><div class="fit"><div class="phone" id="today"></div></div><figcaption>Today, drawer open. Drag it.</figcaption></figure>
+    </div>
+    <div class="controls chips"><button id="slow" aria-pressed="false">Slow motion</button></div>
+  </section>
+
+  <section>
+    <h2>In the app now</h2>
+    <p class="blurb">Emulator screenshots. Not committed, no release build.</p>
+    <div class="shots">
+      <figure><img src="app/today.jpg" width="420" height="845" alt="A.M. done, on Today" loading="lazy"><figcaption>A.M. done, on Today</figcaption></figure>
+      <figure><img src="app/drawer.jpg" width="420" height="845" alt="Done card, then P.M." loading="lazy"><figcaption>Done card, then P.M.</figcaption></figure>
+      <figure><img src="app/plan.jpg" width="420" height="845" alt="Plan: half-done Friday" loading="lazy"><figcaption>Plan: half-done Friday</figcaption></figure>
+      <figure><img src="app/all-exercises.jpg" width="420" height="845" alt="All exercises, more room" loading="lazy"><figcaption>All exercises, more room</figcaption></figure>
+      <figure><img src="app/cardio.jpg" width="420" height="845" alt="Warm-up cardio choice" loading="lazy"><figcaption>Warm-up cardio choice</figcaption></figure>
+      <figure><img src="app/sounds.jpg" width="420" height="845" alt="Alert sounds in Settings" loading="lazy"><figcaption>Alert sounds in Settings</figcaption></figure>
+      <figure><img src="app/run-review.jpg" width="420" height="845" alt="Thinner route line" loading="lazy"><figcaption>Thinner route line</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Alert sounds</h2>
+    <p class="blurb">Second set, built with Muse. Imperial is synthesized. The siren, air horn and boxing bell are public-domain (CC0) recordings. These are now the app's sounds.</p>
+    <div class="chips sounds">
+      <button data-snd="imperial">Play Imperial alert</button>
+      <button data-snd="nuclear">Play Nuclear alert</button>
+      <button data-snd="horn">Play Air horn</button>
+      <button data-snd="ringbell">Play Ring bell</button>
+    </div>
+  </section>
+</main>
+<script src="lab.js"></script>
+</body>
+</html>

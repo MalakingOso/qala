@@ -1,5 +1,6 @@
 package com.qala.app.plates
 
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -58,11 +59,19 @@ fun rememberPerSide(loads: List<BarLoad>, setup: PlateSettings, enabled: Boolean
  */
 @Composable
 fun rememberPlateHint(load: BarLoad?, setup: PlateSettings, enabled: Boolean): PlateHint? {
-    val hint by produceState<PlateHint?>(null, load, setup, enabled) {
-        value = if (!enabled || load == null) null else withContext(Dispatchers.Default) { PlateMath.hint(load.weight, setup, load.bar) }
+    // What was worked out before is there on the first frame, so a screen coming back arrives with its plates on.
+    val key = load?.let { it to setup }
+    val hint by produceState(if (enabled) key?.let(Hints::get) else null, load, setup, enabled) {
+        value = if (!enabled || load == null) {
+            null
+        } else {
+            Hints.get(load to setup) ?: withContext(Dispatchers.Default) { PlateMath.hint(load.weight, setup, load.bar) }?.also { Hints.put(load to setup, it) }
+        }
     }
     return hint
 }
+
+private val Hints = LruCache<Pair<BarLoad, PlateSettings>, PlateHint>(64)
 
 /** One plate face at inventory-row size, whatever its weight, in the colour [inventory] gives it. */
 @Composable

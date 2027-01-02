@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Today scroll room: three options</title>
+<meta name="claude:search" content="Animated phone mockups comparing layouts of a workout app's Today drawer, giving the scrolling card pile more height. Play, pause or scrub all phones together.">
+<style>
+@font-face{font-family:Slab;src:url(slab.ttf)}
+@import url(https://fonts.googleapis.com/css2?family=Recursive:wght@400;600&display=swap);
+body{margin:0;padding:20px;background:#1d1916;color:#eee3d0;font:15px/1.4 Recursive,system-ui,sans-serif}
+h1{font:22px Slab,serif;margin:0 0 10px}
+.bar{position:sticky;top:0;z-index:99;background:#1d1916;padding:8px 0;display:flex;gap:12px;align-items:center}
+button{font:inherit;background:#b9342a;color:#fff;border:0;border-radius:20px;padding:6px 18px}
+input{flex:1;max-width:520px}
+.phones{display:flex;flex-wrap:wrap;gap:18px}
+figure{margin:0;width:var(--w)}figcaption{padding-top:8px;font-size:13px}figcaption b{display:block;font:17px Slab,serif}
+:root{--w:290px}
+.phone{width:var(--w);height:calc(var(--w)*2080/1024);overflow:hidden;border-radius:26px;position:relative}
+.stage{width:1024px;height:2080px;position:absolute;transform-origin:0 0;transform:scale(.2832);background:url(paper.webp) #cbbda4}
+.stage *{position:absolute;box-sizing:border-box}
+.stage img{display:block}
+.view{left:0;right:0;bottom:0;overflow:hidden}
+.card{left:30px;width:964px;transform-origin:50% 0}
+.mini{left:42px;width:940px;border-radius:58px;background:#2b2420;color:#eee3d0}
+.dot{width:46px;height:46px;border-radius:50%;background:#5b4e45;border:6px solid #cfc2b4}
+.dot.on{background:#b9342a;border-color:#fff}
+.line{height:8px;background:#6d625a}
+.pill{background:#b9342a;color:#fff;font:40px Slab,serif;display:flex;align-items:center;justify-content:center;border-radius:99px;white-space:nowrap}
+.mini span{white-space:nowrap}
+.now{color:#f0913f;font-size:30px;font-weight:600;letter-spacing:2px}
+.big{font:60px Slab,serif}
+</style></head><body>
+<h1>More room for the cards with the drawer full</h1>
+<div class="bar"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scroll position"></div>
+<div class="phones" id="phones"></div>
+<script>
+const H=2080, TABS=1905;
+const OPTS=[
+ {k:'now',name:'Today, as built',note:'The head stays, and the cards get a little over a third of the screen.'},
+ {k:'a',name:'A. Head folds',note:'Your first swipe folds the head into one bar with Start still on it. About 1.8 times the card room. Scroll back to the top to unfold.'},
+ {k:'b',name:'B. Head scrolls away',note:'The day and Now are just the first things in the list. Start floats above the tabs. About 1.8 times the room, but the progress line leaves the screen.'},
+ {k:'c',name:'C. One card',note:'The day, Now and Start merge into one card that never moves. About 1.5 times the room, and the simplest to build.'},
+];
+const el=(p,cls,css,html)=>{const d=document.createElement('div');d.className=cls||'';d.style.cssText=css||'';if(html)d.innerHTML=html;p.appendChild(d);return d};
+const img=(p,n,x,y,w,cls)=>{const i=new Image();i.src=n+'.webp';i.alt='';i.className=cls||'';i.style.cssText=`left:${x}px;top:${y}px;width:${w}px`;p.appendChild(i);return i};
+const dots=(p,x,y,w)=>{el(p,'line',`left:${x+20}px;top:${y+19}px;width:${w-40}px`);[0,.5,1].forEach((f,i)=>el(p,'dot'+(i?'':' on'),`left:${x+f*(w-46)}px;top:${y}px`))};
+const phones=OPTS.map(o=>{
+ const fig=el(document.getElementById('phones'),'');const f=document.createElement('figure');fig.replaceWith(f);
+ const ph=el(f,'phone'),st=el(ph,'stage');
+ const cap=document.createElement('figcaption');cap.innerHTML=`<b>${o.name}</b>${o.note}`;f.appendChild(cap);
+ const view=el(st,'view'), list=[];
+ const add=(n,h,group,gap=34)=>{const prev=list[list.length-1];const y=prev?prev.y+prev.h+prev.gap:0;list.push({e:img(view,n,30,0,964,'card'),h,y,gap,group})};
+ if(o.k==='b'){add('theday',295,null,12);add('now',240,null,0);add('foot-text',80,null,20);list.pop().e.remove();
+   const t=list[list.length-1];t.gap=10;const y=t.y+t.h+10;const e=el(view,'card','height:70px;left:42px;font-size:36px;color:#4a3f36','Check in to set today\'s loads.');list.push({e,h:70,y,gap:24,group:null})}
+ add('day',1133,'full');add('muscle',570,'full');add('ready',708,'row');add('week',666,'row');
+ const head=el(st,'');
+ let folded;
+ img(st,'top',0,0,1024);
+ el(st,'','left:452px;top:318px;width:94px;height:10px;border-radius:5px;background:#a2937d');
+ st.insertBefore(head,null);
+ if(o.k==='now'||o.k==='a'){img(head,'theday',30,345,964);img(head,'now',30,650,964);img(head,'foot',30,890,964)}
+ if(o.k==='a'){folded=el(st,'mini','top:352px;height:160px;opacity:0');dots(folded,50,57,230);
+   el(folded,'','left:340px;top:44px','<span class="big" style="position:static">Check-in</span>');el(folded,'pill','right:26px;top:26px;width:260px;height:108px','Start')}
+ if(o.k==='b'){el(st,'','left:0;top:1640px;width:1024px;height:440px;background:linear-gradient(transparent,#cbbda4 95px)');el(st,'pill','left:42px;top:1738px;width:672px;height:130px','START');el(st,'mini','left:734px;width:248px;top:1738px;height:130px;font:40px Slab;display:flex;align-items:center;justify-content:center;white-space:nowrap','Skip today')}
+ if(o.k==='c'){const m=el(st,'mini','top:352px;height:430px');
+   el(m,'now','left:44px;top:34px','NOW');el(m,'big','left:44px;top:74px','Check-in');
+   dots(m,470,62,420);['Check-in','Warm-up','Lift'].forEach((t,i)=>el(m,'',`left:${[430,620,846][i]}px;top:122px;font-size:28px;white-space:nowrap`,t));
+   el(m,'','left:44px;top:182px;font-size:34px;white-space:nowrap;color:#cdbfae','Check in to set today\'s loads.');
+   el(m,'pill','left:32px;top:272px;width:620px;height:128px','START');el(m,'pill','left:672px;top:272px;width:236px;height:128px;background:#3d342e','Skip today')}
+ img(st,'tabs',30,TABS,964);
+ return {o,view,list,head,folded,ph,st};
+});
+// one phone at scroll s: returns nothing, just places everything
+function place(p,s){
+ let top={now:1150,a:1150,b:345,c:805}[p.o.k];
+ const bottom=p.o.k==='b'?1720:TABS;
+ if(p.folded){const fold=Math.min(s,620),c=fold/620;s-=fold;top-=fold;
+   p.head.style.transform=`translateY(${-fold*.5}px)`;p.head.style.opacity=1-Math.min(1,c*1.8);p.folded.style.opacity=Math.max(0,c*2-1)}
+ const V=bottom-top, L=p.list, last=L[L.length-1];
+ s=Math.min(s,Math.max(0,last.y+last.h-V+20));
+ p.view.style.top=(top-48)+'px';
+ const cap=L.find(c=>c.group==='row').y;
+ for(const c of L){
+   const at=c.group?c.y+Math.max(0,c.h-V):1e9;
+   const held=c.group==='full'?Math.min(s,cap):s;
+   c.t=c.y-s+Math.max(0,held-at);
+ }
+ L.forEach((c,i)=>{
+   const later=c.group?L.slice(i+1).filter(n=>n.group===c.group):[];
+   let d=0;for(const n of later)d+=Math.max(0,Math.min(1,(c.t+c.h-n.t)/Math.min(c.h,n.h)));
+   const lift=24*Math.min(d,2),y=c.t-lift+48;
+   c.e.style.top=y+'px';
+   c.e.style.transform=`scale(${1-.035*Math.min(d,2)})`;
+   c.e.style.filter=d?`brightness(${1+.12*Math.min(d,2)})`:'';
+   c.e.style.opacity=d>=2.9?0:1;
+   const next=later[0];
+   const cut=next?Math.max(0,y+c.h-next.t-92):0;
+   c.e.style.clipPath=cut?`inset(0 0 ${cut}px 0)`:'';
+ });
+}
+const MAX=3500, scrub=document.getElementById('scrub'), play=document.getElementById('play');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let on=!still, t=0, last;
+const draw=s=>phones.forEach(p=>place(p,s));
+function fit(){const w=Math.min(290,document.body.clientWidth);document.documentElement.style.setProperty('--w',w+'px');phones.forEach(p=>p.st.style.transform=`scale(${w/1024})`)}
+const ease=x=>x<.5?2*x*x:1-2*(1-x)*(1-x);
+function tick(now){const dt=last?Math.min(now-last,100):0;last=now;
+ if(on){t=(t+dt)%18000;
+   const s=t<1200?0:t<12200?(t-1200)/11000*MAX:t<14500?MAX:MAX*(1-ease((t-14500)/3500));
+   scrub.value=s/MAX*1000;draw(s)}
+ requestAnimationFrame(tick)}
+const label=()=>play.textContent=on?'Pause':'Play';
+play.onclick=()=>{if(!on)t=1200+scrub.value/1000*11000;on=!on;label()};
+scrub.oninput=()=>{on=false;label();draw(scrub.value/1000*MAX)};
+addEventListener('resize',fit);fit();draw(0);label();requestAnimationFrame(tick);
+</script></body></html>

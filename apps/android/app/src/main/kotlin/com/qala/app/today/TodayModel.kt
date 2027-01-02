@@ -13,6 +13,8 @@ import com.qala.data.today.TodayPlan
 import com.qala.design.RailStage
 import com.qala.design.StageDotState
 import com.qala.design.nowIndex
+import java.util.Locale
+import kotlin.math.roundToLong
 
 /*
  * What Today shows, as plain data; its hero is in TodayHero and its cards in TodayCards. Everything here is a pure
@@ -63,6 +65,22 @@ class TodayModel(
         val top = pm.topSet.weight?.let { " ${trimNumber(it)}" }.orEmpty()
         InfoCard("P.M. lift", pm.exerciseName + top, lines = listOf("${plural(pm.exerciseCount, "exercise")} · ${plural(pm.setCount, "set")}"))
     }
+
+    /** A two-a-day's morning once it is lifted and the afternoon is still to do, for the closed drawer; null otherwise. */
+    val amDone: InfoCard? = plan.stages.firstOrNull { it.id == StageId.LIFT && it.state == StageState.DONE }
+        ?.takeIf { plan.stages.any { s -> s.id == StageId.SECOND_LIFT && s.state != StageState.DONE && s.state != StageState.SKIPPED } }
+        ?.let { stage ->
+            val time = stage.doneAtMs?.let { " · ${formatClock(it, stage.doneOffsetMin ?: 0, use24h)}" }.orEmpty()
+            val sets = snapshot.input?.liftSessions?.firstOrNull { it.session.startedAtMs == stage.doneAtMs }
+                ?.entries?.flatMap { it.sets }?.filter { it.completed && !it.warmup }.orEmpty()
+            val moved = sets.sumOf { it.weight * it.reps }.roundToLong()
+            InfoCard(
+                "✓ A.M. done$time",
+                if (sets.isEmpty()) "Done" else plural(sets.size, "set"),
+                lines = if (moved > 0) listOf("%,d %s moved".format(Locale.US, moved, sets.first().unit)) else emptyList(),
+                done = true,
+            )
+        }
 
     val week: WeekCard = weekCard(snapshot)
     val weight: InfoCard = weightCard(snapshot)
