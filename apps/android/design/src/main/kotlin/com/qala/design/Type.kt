@@ -118,10 +118,7 @@ object QalaType {
     val body = ui(14.5f, 1.5f)
     val bodyStrong = ui(14.5f, 1.5f, FontWeight.SemiBold)
 
-    /** A stat in a column: tabular by default, so rows align without a feature flag. */
-    val stat = ui(15f, 1.4f, FontWeight.SemiBold)
     val button = ui(14f, 1.5f, FontWeight.SemiBold)
-    val buttonLarge = ui(15f, 1.5f, FontWeight.SemiBold)
 
     /** The small uppercase label. Set the text uppercase at the call site; Compose has no text-transform. */
     val groupLabel = ui(11f, 1.5f, FontWeight.SemiBold).copy(letterSpacing = 0.09.em)

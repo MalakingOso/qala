@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** Content is never wider than this, however wide the screen (the web's `.page` max-width). */
 val ContentMaxWidth = 560.dp
@@ -88,10 +87,6 @@ private fun Modifier.islandShadow(): Modifier = drawWithCache {
     }
 }
 private val GlassInactive = Kit.Sand
-private val GlassEmber = Kit.Red
-private val IslandShadow = QalaShadow(dx = 2.dp, dy = 4.dp, color = Color(0, 0, 0, 80), ringWidth = 0.dp, ringColor = Color.Transparent)
-
-private val TabLabel = QalaType.button.copy(fontSize = 13.sp, lineHeight = 16.sp)
 
 /** The island's own height: the rest of [TabBarHeight] is the 8 dp of air above and below it. */
 private val IslandHeight = 50.dp

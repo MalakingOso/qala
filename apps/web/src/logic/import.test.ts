@@ -111,7 +111,7 @@ test("programImport: sendImportPdf wire shape and importFailure status branches"
   expect(importFailure(413, { error: "text is longer than 12000 characters" }, "text"))
     .toContain("12,000");
   expect(importFailure(422, { error: "Scan msg.", scan: true }, "pdf")).toBe("Scan msg.");
-  expect(importFailure(504, "not json", "text")).toContain("504");
+  expect(importFailure(504, {}, "text")).toContain("504");
   const badJson = await sendImportText("Squat", { units: "lb" }, fakeFetch(200, { hello: 1 }));
   expect(!badJson.ok).toBe(true);
   const netErr = await sendImportText(

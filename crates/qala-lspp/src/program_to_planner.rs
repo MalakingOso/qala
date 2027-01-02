@@ -10,19 +10,15 @@
 
 use indexmap::{IndexMap, IndexSet};
 
-use crate::exercise::{
-    exercise_build_name, exercise_full_name, exercise_get, exercise_to_key, ExerciseSettings,
-    ExerciseType,
-};
+use crate::exercise::{exercise_build_name, exercise_full_name, exercise_get};
 use crate::js::{is_js_whitespace, js_number_to_string, js_trim};
 use crate::planner_exercise_eval::planner_key_from_full_name;
-use crate::planner_program::{self as pp_text, RenameTarget};
+use crate::planner_program as pp_text;
 use crate::util::generator::UidSource;
 use crate::pp;
 use crate::planner_program_exercise as ppe;
-use crate::types::exercise_view::ExerciseSettingsView;
 use crate::types::{
-    IDayDataRequired, IEvaluatedProgram, IPlannerProgram, IPlannerProgramDay,
+    IEvaluatedProgram, IPlannerProgram, IPlannerProgramDay,
     IPlannerProgramExercise, IPlannerProgramExerciseEvaluatedSet,
     IPlannerProgramExerciseEvaluatedSetVariation,
     IPlannerProgramExerciseWarmupSet, IPlannerProgramWeek, IPlannerTopLineItem,
@@ -33,30 +29,6 @@ use crate::util::math::n2;
 use crate::weight;
 
 type GroupedTopLines = Vec<Vec<Vec<Vec<IPlannerTopLineItem>>>>;
-
-/// `IPlannerToProgramConvertOpts.reorder` entry.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ReorderEntry {
-    pub day_data: IDayDataRequired,
-    pub from_index: i64,
-    pub to_index: i64,
-}
-
-/// `IPlannerToProgramConvertOpts.add` entry.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AddEntry {
-    pub day_data: IDayDataRequired,
-    pub index: i64,
-    pub full_name: String,
-}
-
-/// `IPlannerToProgramConvertOpts`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ConvertOpts {
-    pub rename_mapping: Option<IndexMap<String, RenameTarget>>,
-    pub reorder: Option<Vec<ReorderEntry>>,
-    pub add: Option<Vec<AddEntry>>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dereuse {
@@ -105,7 +77,6 @@ type Targets<'a> = IndexMap<(Shareable, String), Target<'a>>;
 pub struct ProgramToPlanner<'a> {
     program: &'a IEvaluatedProgram,
     settings: &'a ISettings,
-    view: ExerciseSettingsView<'a>,
 }
 
 // ---------------------------------------------------------------------------
@@ -125,14 +96,6 @@ fn js_str_opt_f64(x: Option<f64>) -> String {
 
 fn js_str_opt_bool(x: Option<bool>) -> String {
     x.map_or_else(|| "undefined".to_string(), |b| b.to_string())
-}
-
-fn splice_start(index: i64, len: usize) -> usize {
-    if index < 0 {
-        (len as i64 + index).max(0) as usize
-    } else {
-        (index as usize).min(len)
-    }
 }
 
 /// `^\/\/\s*!?\s*` replaced with `// ! `.
@@ -214,13 +177,13 @@ fn planner_key_from_exercise(e: &IPlannerProgramExercise, settings: &ISettings) 
             .exercise_variations
             .iter()
             .map(|v| match &v.exercise_type {
-                Some(t) => exercise_to_key(&ExerciseType::from(t)),
+                Some(t) => t.to_key(),
                 None => v.name.clone(),
             })
             .collect();
         lower_label(parts.join("_"))
     } else if let Some(t) = &e.exercise_type {
-        lower_label(exercise_to_key(&ExerciseType::from(t)))
+        lower_label(t.to_key())
     } else {
         planner_key_from_full_name(&e.full_name, &settings.exercises)
     }
@@ -228,7 +191,7 @@ fn planner_key_from_exercise(e: &IPlannerProgramExercise, settings: &ISettings) 
 
 impl<'a> ProgramToPlanner<'a> {
     pub fn new(program: &'a IEvaluatedProgram, settings: &'a ISettings) -> Self {
-        ProgramToPlanner { program, settings, view: settings.exercise_view() }
+        ProgramToPlanner { program, settings }
     }
 
     fn get_current_description_exercise(
@@ -361,87 +324,6 @@ impl<'a> ProgramToPlanner<'a> {
         out
     }
 
-    fn reorder_grouped_top_line(grouped: &mut GroupedTopLines, reorders: &[ReorderEntry]) {
-        for reorder in reorders {
-            let w = reorder.day_data.week - 1;
-            let d = reorder.day_data.day_in_week - 1;
-            if w < 0 || d < 0 {
-                continue;
-            }
-            let Some(grouped_day) = grouped.get_mut(w as usize).and_then(|wk| wk.get_mut(d as usize)) else {
-                continue;
-            };
-            let mut index_map: IndexMap<i64, usize> = IndexMap::new();
-            let mut i: i64 = 0;
-            for (index, group) in grouped_day.iter().enumerate() {
-                let exercise = group.iter().find(|item| item.kind == IPlannerTopLineType::Exercise);
-                if let Some(ex) = exercise {
-                    if ex.notused != Some(true) {
-                        index_map.insert(i, index);
-                        i += 1;
-                    }
-                }
-            }
-            if let Some(&from_at) = index_map.get(&reorder.from_index) {
-                let from = grouped_day.remove(from_at);
-                // `splice(undefined, 0, x)` inserts at 0.
-                let to_at = index_map.get(&reorder.to_index).copied().unwrap_or(0);
-                let at = to_at.min(grouped_day.len());
-                grouped_day.insert(at, from);
-            }
-        }
-    }
-
-    fn add_grouped_top_line(&self, grouped: &mut GroupedTopLines, adds: &[AddEntry]) {
-        for add in adds {
-            let w = add.day_data.week - 1;
-            let d = add.day_data.day_in_week - 1;
-            if w < 0 || d < 0 {
-                continue;
-            }
-            let Some(grouped_day) = grouped.get_mut(w as usize).and_then(|wk| wk.get_mut(d as usize)) else {
-                continue;
-            };
-            let at = splice_start(add.index, grouped_day.len());
-            grouped_day.insert(
-                at,
-                vec![IPlannerTopLineItem {
-                    kind: IPlannerTopLineType::Exercise,
-                    value: planner_key_from_full_name(&add.full_name, &self.settings.exercises),
-                    exercise_index: None,
-                    notused: None,
-                    order: None,
-                    full_name: None,
-                    repeat: None,
-                    repeat_ranges: None,
-                    is_repeat: None,
-                    descriptions: None,
-                    sections: None,
-                    sections_to_reuse: None,
-                    used: None,
-                }],
-            );
-        }
-    }
-
-    fn get_renamed_value(
-        opts: &ConvertOpts,
-        line: &IPlannerTopLineItem,
-        week_index: usize,
-        day_in_week_index: usize,
-    ) -> String {
-        if let Some(renamed) = opts.rename_mapping.as_ref().and_then(|m| m.get(&line.value)) {
-            let day_ok = match &renamed.day_data {
-                None => true,
-                Some(dd) => dd.week == week_index as i64 + 1 && dd.day_in_week == day_in_week_index as i64 + 1,
-            };
-            if day_ok {
-                return renamed.to.clone();
-            }
-        }
-        line.value.clone()
-    }
-
     fn add_exercise_descriptions(
         &self,
         exercise: Option<&IPlannerProgramExercise>,
@@ -495,10 +377,10 @@ impl<'a> ProgramToPlanner<'a> {
         }
     }
 
-    fn get_property_targets(&self, grouped: &GroupedTopLines, opts: &ConvertOpts) -> Targets<'a> {
+    fn get_property_targets(&self, grouped: &GroupedTopLines) -> Targets<'a> {
         let mut candidates: IndexMap<(Shareable, String), Vec<Candidate<'a>>> = IndexMap::new();
         pp::iterate_top_line_exercises(grouped, |line, week_index, day_in_week_index, day_index| {
-            let value = Self::get_renamed_value(opts, line, week_index, day_in_week_index);
+            let value = line.value.clone();
             let Some(exercise) = self.program_exercise(day_index + 1, &value) else {
                 return false;
             };
@@ -581,21 +463,15 @@ impl<'a> ProgramToPlanner<'a> {
     }
 
     /// `convertToPlanner`. `Err` carries `program.errors[0].error`.
-    pub fn convert_to_planner(&self, opts: &ConvertOpts, uid: &mut dyn UidSource) -> Result<IPlannerProgram, PlannerSyntaxError> {
+    pub fn convert_to_planner(&self, uid: &mut dyn UidSource) -> Result<IPlannerProgram, PlannerSyntaxError> {
         if let Some(error) = self.program.errors.first() {
             return Err(error.error.clone());
         }
         let mut planner_weeks: Vec<IPlannerProgramWeek> = Vec::new();
         let planner_program = &self.program.planner;
         let top_line_map = pp_text::top_line_items(planner_program, self.settings)?;
-        let mut grouped = pp_text::grouped_top_lines(top_line_map);
-        if let Some(reorder) = &opts.reorder {
-            Self::reorder_grouped_top_line(&mut grouped, reorder);
-        }
-        if let Some(add) = &opts.add {
-            self.add_grouped_top_line(&mut grouped, add);
-        }
-        let targets = self.get_property_targets(&grouped, opts);
+        let grouped = pp_text::grouped_top_lines(top_line_map);
+        let targets = self.get_property_targets(&grouped);
         let mut day_index: usize = 0;
         let mut added_progress: IndexSet<String> = IndexSet::new();
         let mut added_update: IndexSet<String> = IndexSet::new();
@@ -632,7 +508,7 @@ impl<'a> ProgramToPlanner<'a> {
                                 let key = group[line_index..]
                                     .iter()
                                     .find(|l| l.kind == IPlannerTopLineType::Exercise)
-                                    .map(|l| Self::get_renamed_value(opts, l, week_index, day_in_week_index));
+                                    .map(|l| l.value.clone());
                                 if description_index.is_none() {
                                     description_index = Some(0);
                                 }
@@ -679,7 +555,7 @@ impl<'a> ProgramToPlanner<'a> {
                             }
                             IPlannerTopLineType::Exercise => {
                                 description_index = None;
-                                let value = Self::get_renamed_value(opts, line, week_index, day_in_week_index);
+                                let value = line.value.clone();
                                 let Some(eval_exercise) = self.program_exercise(day_index + 1, &value) else {
                                     continue 'group_loop;
                                 };
@@ -923,66 +799,13 @@ impl<'a> ProgramToPlanner<'a> {
             result,
             self.settings,
             Some(&repeating),
-            opts.rename_mapping.as_ref(),
             uid,
         )
     }
 
-    /// `materializeExercise`: the exercise as the evaluator sees it, printed
-    /// back as Liftoscript.
-    pub fn materialize_exercise(&self, exercise: &IPlannerProgramExercise) -> String {
-        let mut parts: Vec<String> = vec![self.get_exercise_name(exercise)];
-        if exercise.notused == Some(true) {
-            parts.push("used: none".to_string());
-        }
-        let variations = &exercise.evaluated_set_variations;
-        let globals = self.get_globals(exercise);
-        for (i, v) in variations.iter().enumerate() {
-            if !v.sets.is_empty() {
-                parts.push(self.variation_to_string(v, &globals, i, exercise));
-            }
-        }
-        let mut globals_str: Vec<String> = Vec::new();
-        let plus = if globals.ask_weight == Some(true) { "+" } else { "" };
-        if globals.weight.is_some() {
-            globals_str.push(format!("{}{}", weight_expr_to_str(globals.weight), plus));
-        } else if globals.ask_weight == Some(true) {
-            globals_str.push("?+".to_string());
-        }
-        if let Some(rpe) = globals.rpe {
-            globals_str.push(format!("@{}{}", n2(rpe), if globals.log_rpe == Some(true) { "+" } else { "" }));
-        }
-        if globals.set_timer.is_some() {
-            globals_str.push(Self::set_timer_global_to_str(&globals));
-        } else if let Some(t) = globals.timer {
-            globals_str.push(format!("{}s", n2(t)));
-        }
-        if !globals_str.is_empty() {
-            parts.push(globals_str.join(" "));
-        }
-        if let Some(w) = Self::warmup_sets_to_str(ppe::warmups(exercise).map(Vec::as_slice)) {
-            parts.push(format!("warmup: {}", w));
-        }
-        if !exercise.tags.is_empty() {
-            parts.push(Self::id_to_str(exercise));
-        }
-        if let Some(name) = exercise.superset.as_ref().map(|s| s.name.as_str()).filter(|n| !n.is_empty()) {
-            parts.push(format!("superset: {}", name));
-        }
-        let update = self.get_update(exercise, false, true);
-        if !update.is_empty() {
-            parts.push(update);
-        }
-        let progress = self.get_progress(exercise, false, true);
-        if !progress.is_empty() {
-            parts.push(progress);
-        }
-        parts.join(" / ")
-    }
-
     fn exercise_name_for(&self, t: &crate::types::IExerciseType, label: Option<&str>) -> String {
-        let exercise = exercise_get(&ExerciseType::from(t), self.view.custom_exercises());
-        exercise_full_name(&exercise, &self.view as &dyn ExerciseSettings, label)
+        let exercise = exercise_get(t, &self.settings.exercises);
+        exercise_full_name(&exercise, self.settings, label)
     }
 
     fn get_exercise_name(&self, e: &IPlannerProgramExercise) -> String {
@@ -997,7 +820,7 @@ impl<'a> ProgramToPlanner<'a> {
                     let label = if i == 0 { e.label.as_deref() } else { None };
                     let segment = match &variation.exercise_type {
                         Some(t) => self.exercise_name_for(t, label),
-                        None => exercise_build_name(&variation.name, &self.view as &dyn ExerciseSettings, label, None),
+                        None => exercise_build_name(&variation.name, self.settings, label, None),
                     };
                     format!("{}{}", if i == active && i > 0 { "! " } else { "" }, segment)
                 })
@@ -1038,12 +861,11 @@ impl<'a> ProgramToPlanner<'a> {
 
     /// `ProgramToPlanner.getUpdate`.
     pub fn get_update(&self, e: &IPlannerProgramExercise, hide_script: bool, resolve_reuse: bool) -> String {
-        Self::update_str(self.settings, &self.view, e, hide_script, resolve_reuse)
+        Self::update_str(self.settings, e, hide_script, resolve_reuse)
     }
 
     fn update_str(
         settings: &ISettings,
-        view: &ExerciseSettingsView<'_>,
         e: &IPlannerProgramExercise,
         hide_script: bool,
         resolve_reuse: bool,
@@ -1066,8 +888,8 @@ impl<'a> ProgramToPlanner<'a> {
         if let Some(reuse) = &update.reuse {
             let name = match reuse.exercise.as_deref().and_then(|x| x.exercise_type.as_ref().map(|t| (x, t))) {
                 Some((x, t)) => {
-                    let ex = exercise_get(&ExerciseType::from(t), view.custom_exercises());
-                    exercise_full_name(&ex, view as &dyn ExerciseSettings, x.label.as_deref())
+                    let ex = exercise_get(t, &settings.exercises);
+                    exercise_full_name(&ex, settings, x.label.as_deref())
                 }
                 None => reuse
                     .exercise
@@ -1447,7 +1269,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_helpers_and_splice_start() {
+    fn text_helpers() {
         assert_eq!(mark_current_description("// note"), "// ! note");
         assert_eq!(mark_current_description("//  ! note"), "// ! note");
         assert_eq!(mark_current_description("//!note"), "// ! note");
@@ -1456,6 +1278,5 @@ mod tests {
         assert_eq!(unmark_description("//   !   note"), "//   note");
         assert_eq!(unmark_description("// note"), "// note");
         assert_eq!(unmark_description("//!x"), "//x");
-        assert_eq!((splice_start(0, 3), splice_start(5, 3), splice_start(-1, 3), splice_start(-9, 3)), (0, 3, 2, 0));
     }
 }

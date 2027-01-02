@@ -1,7 +1,7 @@
 package com.qala.app.coach
 
 import com.qala.app.today.muscleName
-import com.qala.app.today.trimNumber
+import com.qala.app.trimNumber
 import com.qala.data.IsoTime
 import com.qala.data.db.CheckInEntity
 import com.qala.data.engine.EngineSnapshot
@@ -11,7 +11,6 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /*

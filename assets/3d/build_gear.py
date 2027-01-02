@@ -7,7 +7,7 @@ Run headless:
 Each object is built from scratch in code (1 Blender unit = 1 inch), from product
 photos the owner picked, and rendered once from a three-quarter view into a
 transparent PNG with its own camera fitted to its bounding box.
-`pack_gear.py` trims and shrinks them into `apps/web/public/gear/`.
+`pack_gear.py` trims and shrinks them into `assets/sprites/gear/`.
 
 These are looks-like models: the shape, proportions, colours and the features
 that make each one read as itself (the roller's pillowed ribs and lime tube, the

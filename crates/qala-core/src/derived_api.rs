@@ -47,32 +47,11 @@
 //! previous window has no weights.
 
 use crate::adapter::{self, AdapterError};
-use crate::api::{ok, ApiError, ApiResult, VERSION};
+use crate::api::{parse_request, respond, ApiError, ApiResult};
 use crate::derived::{self, DerivedError, PlannedDay};
 use crate::records::{BodyWeightRecord, CheckInRecord, SessionRecord, SettingsRecord};
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
-
-/// Parses a request, checking `"v"` first so a version mismatch reads clearly.
-fn parse_request<T: DeserializeOwned>(request: &str) -> Result<T, ApiError> {
-    let value: Value = serde_json::from_str(request)
-        .map_err(|e| ApiError::InvalidInput(format!("request is not valid JSON: {e}")))?;
-    match value.get("v").and_then(Value::as_u64) {
-        Some(v) if v == u64::from(VERSION) => {}
-        Some(v) => {
-            return Err(ApiError::InvalidInput(format!(
-                "unsupported request version {v}, expected {VERSION}"
-            )))
-        }
-        None => {
-            return Err(ApiError::InvalidInput(
-                "request needs a numeric \"v\" field".to_string(),
-            ))
-        }
-    }
-    serde_json::from_value(value).map_err(|e| ApiError::InvalidInput(format!("bad request: {e}")))
-}
 
 fn adapter_err(e: AdapterError) -> ApiError {
     ApiError::Evaluation(e.to_string())
@@ -130,7 +109,7 @@ pub fn build_engine_state(request: &str) -> ApiResult {
         .map_err(adapter_err)?;
     let state = to_value(&out.state)?;
     reject_nulls(&state, "state")?;
-    ok(json!({ "state": state, "warnings": out.warnings }))
+    respond(&json!({ "state": state, "warnings": out.warnings }))
 }
 
 #[derive(Deserialize)]
@@ -174,7 +153,7 @@ pub fn readiness_summary(request: &str) -> ApiResult {
     if let Some(a) = summary.average_28d {
         require_finite(a, "average28d")?;
     }
-    ok(to_value(&summary)?)
+    respond(&summary)
 }
 
 #[derive(Deserialize)]
@@ -204,7 +183,7 @@ pub fn week_load(request: &str) -> ApiResult {
             warnings.push(w);
         }
     }
-    ok(json!({ "planned": planned.load, "done": done.load, "warnings": warnings }))
+    respond(&json!({ "planned": planned.load, "done": done.load, "warnings": warnings }))
 }
 
 #[derive(Deserialize)]
@@ -218,7 +197,7 @@ struct WeightTrendRequest {
 pub fn weight_trend(request: &str) -> ApiResult {
     let req: WeightTrendRequest = parse_request(request)?;
     match derived::weight_trend(&req.weights, &req.today).map_err(derived_err)? {
-        None => ok(Value::Null),
+        None => respond(&Value::Null),
         Some(t) => {
             require_finite(t.latest_kg, "latestKg")?;
             require_finite(t.avg7_kg, "avg7Kg")?;
@@ -228,7 +207,7 @@ pub fn weight_trend(request: &str) -> ApiResult {
             if let Some(d) = t.delta_per_week_kg {
                 require_finite(d, "deltaPerWeekKg")?;
             }
-            ok(to_value(&t)?)
+            respond(&t)
         }
     }
 }

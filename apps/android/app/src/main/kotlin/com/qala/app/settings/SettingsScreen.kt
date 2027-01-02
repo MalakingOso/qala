@@ -22,6 +22,7 @@ import com.qala.data.model.SettingsRecord
 import com.qala.data.model.WeightUnit
 import com.qala.data.repo.SettingsRepository
 import com.qala.design.KitBox
+import com.qala.design.KitPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -51,7 +52,6 @@ fun SettingsScreen(
     today: TodayLoad,
     ui: TodayUiState,
     onBack: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onPlates: () -> Unit,
     onRunPlan: () -> Unit = {},
     page: SettingsSection? = null,
 ) {
@@ -104,7 +104,7 @@ fun SettingsScreen(
     var calculator by rememberSaveable { mutableStateOf(false) }
 
     if (section == null) {
-        KitPage(scroll, "Settings", small = null, onBack = onBack) {
+        KitPage("Settings", null, scroll, onBack) {
             SettingsHub.forEach { (category, sections) ->
                 KitBox(category.title) {
                     sections.forEachIndexed { i, item ->
@@ -118,7 +118,7 @@ fun SettingsScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        KitPage(detailScroll, section.title, small = "Settings", onBack = { if (page == null) open(null) else onBack() }) {
+        KitPage(section.title, "Settings", detailScroll, onBack = { if (page == null) open(null) else onBack() }) {
             when (section) {
                 SettingsSection.Status -> StatusSection(model, status, onChange = { ui.skip.show(it.skip) })
                 SettingsSection.Days -> DaysSection(days, onDays = { next ->

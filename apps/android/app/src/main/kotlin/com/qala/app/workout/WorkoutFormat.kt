@@ -1,14 +1,10 @@
 package com.qala.app.workout
 
+import com.qala.app.formatWeight
+import com.qala.app.unitName
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.LastSet
 import com.qala.data.program.PlannedSet
-
-/** "150", "152.5": a weight without a trailing ".0". */
-fun formatWeight(weight: Double): String =
-    if (weight == Math.rint(weight)) weight.toLong().toString() else "%.1f".format(java.util.Locale.US, weight).trimEnd('0').trimEnd('.')
-
-fun unitLabel(unit: WeightUnit): String = if (unit == WeightUnit.Kg) "kg" else "lb"
 
 private fun formatReps(reps: Double): String = formatWeight(reps)
 
@@ -25,7 +21,7 @@ fun repsTarget(set: PlannedSet): String = repsTarget(set.reps, set.minReps, set.
 internal fun weightTimesReps(weight: Double?, unit: WeightUnit?, reps: String): String = when {
     weight == null -> reps
     unit == null -> "${formatWeight(weight)} × $reps"
-    else -> "${formatWeight(weight)} ${unitLabel(unit)} × $reps"
+    else -> "${formatWeight(weight)} ${unitName(unit)} × $reps"
 }
 
 /** " @ 8.5" after what was done, nothing when no RPE was picked. */
@@ -46,7 +42,7 @@ fun formatSigned(seconds: Int): String = (if (seconds < 0) "−" else "+") + for
  */
 fun lastTimeLine(sets: List<LastSet>): String? {
     if (sets.isEmpty()) return null
-    val unit = unitLabel(sets.first().unit)
+    val unit = unitName(sets.first().unit)
     val runs = ArrayList<Pair<Double, MutableList<Double>>>()
     for (s in sets) {
         val run = runs.lastOrNull()

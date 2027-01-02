@@ -9,8 +9,9 @@ import com.qala.data.program.ExerciseClass
 import com.qala.data.program.LiftExercise
 import com.qala.data.program.LiftedExercise
 import com.qala.data.program.LiftedSession
-import com.qala.data.program.PlannedDay
 import com.qala.data.program.PlannedSet
+import com.qala.data.program.VacationProgram
+import com.qala.data.program.WorkoutDay
 import com.qala.data.program.plannedSets
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -83,6 +84,9 @@ fun Logged.settle(nowMs: Long, autoRest: Boolean, contexts: Map<String, RestCont
 /** The seconds rested between ramp sets, over all exercises: warm-up time in the split, not lifting time. */
 fun WorkoutState.rampRestSeconds(): Int = exercises.sumOf { it.rampRestSec }
 
+/** This draft if it is of program day [day], of the vacation routine or not as [vacation] says; else null. */
+fun WorkoutState?.forDay(day: Int?, vacation: Boolean): WorkoutState? = this?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+
 @Serializable
 data class WorkoutState(
     /** Minted when the workout opens, so saving it twice writes one session. */
@@ -119,12 +123,6 @@ data class WorkoutState(
     val loggedSets: Int get() = exercises.sumOf { it.doneCount }
     val totalSets: Int get() = exercises.sumOf { it.setCount }
     val allDone: Boolean get() = totalSets > 0 && loggedSets == totalSets
-
-    /** The name of the exercise before the current one, null at the first: the Prev button's label. */
-    val prevName: String? get() = exercises.getOrNull(current - 1)?.name
-
-    /** The name of the exercise after the current one, null at the last: the Next button's label. */
-    val nextName: String? get() = exercises.getOrNull(current + 1)?.name
 
     /** The cardio countdown as a clock, null until it was started. */
     val cardio: RestTimer? get() = cardioStartedAtMs?.let { RestTimer(it, cardioSec ?: 0) }
@@ -687,7 +685,7 @@ data class WorkoutState(
          * exercise's sets when they are not the program's own numbers (rounded to the plates the lifter has).
          */
         fun open(
-            day: PlannedDay,
+            day: WorkoutDay,
             sessionId: String,
             startedAtMs: Long,
             prescribed: (LiftExercise) -> List<PlannedSet> = { it.sets },

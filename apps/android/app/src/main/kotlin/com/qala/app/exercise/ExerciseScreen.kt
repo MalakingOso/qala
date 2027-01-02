@@ -27,14 +27,13 @@ import com.qala.app.charts.GraphLine
 import com.qala.app.charts.GraphReadOut
 import com.qala.app.charts.KitGraph
 import com.qala.app.charts.LedgerRows
-import com.qala.app.history.KitPage
+import com.qala.app.formatWeight
 import com.qala.app.stats.GraphDays
 import com.qala.app.stats.Note
 import com.qala.app.stats.StrengthCard
 import com.qala.app.stats.dayLabel
 import com.qala.app.stats.liftDays
-import com.qala.app.workout.formatWeight
-import com.qala.app.workout.unitLabel
+import com.qala.app.unitName
 import com.qala.data.core.CatalogExercise
 import com.qala.data.core.ExerciseCatalog
 import com.qala.data.db.LiftSessionWithEntries
@@ -45,6 +44,7 @@ import com.qala.design.GearImage
 import com.qala.design.Kit
 import com.qala.design.KitBox
 import com.qala.design.KitFigure
+import com.qala.design.KitPage
 import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaGear
@@ -132,7 +132,7 @@ private fun Done(name: String, rackLift: String?, sessions: List<ExerciseSession
         Note("Not lifted yet. Its history shows up here once you log it.")
         return
     }
-    val word = unitLabel(unit)
+    val word = unitName(unit)
     val loaded = sessions.any { it.heaviest != null }
     val days = if (loaded) liftDays(sessions, observed) else emptyList()
     if (loaded) {

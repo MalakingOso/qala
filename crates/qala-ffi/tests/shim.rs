@@ -12,7 +12,6 @@ fn result_of(out: &str) -> Value {
 #[test]
 fn uniffi_smoke_and_error_mapping() {
     assert_eq!(w::api_version(), 1);
-    assert_eq!(result_of(&w::diagnose_planner("# Week 1\n## Day 1\nSquat / 3x5\n".into()).unwrap()), json!([]));
     assert!(!result_of(&w::exercise_catalog(r#"{"v":1}"#.into()).unwrap())["exercises"].as_array().unwrap().is_empty());
     assert_eq!(result_of(&w::calibrate(r#"{"v":1,"history":[]}"#.into()).unwrap())["fatigueSystemic"], 0);
 

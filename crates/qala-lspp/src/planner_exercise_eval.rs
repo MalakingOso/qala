@@ -20,24 +20,18 @@ use std::collections::BTreeSet;
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 
-use crate::exercise::{
-    equipment_name, exercise_build_name, exercise_find_by_name_and_equipment,
-    exercise_find_by_name_equipment, exercise_to_key, CustomExercises, Exercise, ExerciseSettings,
-    ExerciseType,
-};
+use crate::exercise::{equipment_name, exercise_build_name, exercise_find_by_name_and_equipment, exercise_find_by_name_equipment, Exercise};
 use crate::js::{js_parse_float, js_parse_int, js_str_len, js_trim, js_truthy_num};
 use crate::planner_parse::{Node, NodeKind};
 use crate::planner_state_vars;
 use crate::progress::{create_empty_script_bindings, create_script_functions};
 use crate::script_runner::ScriptRunner;
-use crate::types::exercise_view::ExerciseSettingsView;
-use crate::types::{
+use crate::types::{IAllCustomExercises, 
     IDayData, IDayDataRequired, IEither, IErrorDetails, IErrorKind, IExerciseType,
     IPlannerProgramExercise, IPlannerProgramExerciseGlobals, IPlannerProgramExercisePoints,
     IPlannerProgramExerciseRepRange, IPlannerProgramExerciseSet,
     IPlannerProgramExerciseSetVariation, IPlannerProgramExerciseSuperset,
-    IPlannerProgramExerciseVariation, IPlannerProgramExerciseWarmupSet, IPlannerProgramProperty,
-    IPlannerProgramReuse, IPlannerProgramReuseSource, IPlannerReuseSection, IPlannerSyntaxPointer,
+    IPlannerProgramExerciseVariation, IPlannerProgramExerciseWarmupSet,     IPlannerProgramReuse, IPlannerProgramReuseSource, IPlannerReuseSection, IPlannerSyntaxPointer,
     IPlannerTopLineItem, IPlannerTopLineType, IProgramExerciseDescriptions,
     IProgramExerciseProgress, IProgramExerciseProgressType, IProgramExerciseUpdate,
     IProgramExerciseUpdateType, IProgramMode, IProgramState, IPropertyMeta, IScriptFnContext,
@@ -50,25 +44,6 @@ use crate::weight;
 
 // ---------------------------------------------------------------------------
 // public types
-
-/// `IPlannerExerciseEvaluatorMode`
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlannerExerciseEvaluatorMode {
-    PerDay,
-    Full,
-    OnSet,
-}
-
-impl PlannerExerciseEvaluatorMode {
-    pub fn from_name(s: &str) -> Option<Self> {
-        match s {
-            "perday" => Some(Self::PerDay),
-            "full" => Some(Self::Full),
-            "onset" => Some(Self::OnSet),
-            _ => None,
-        }
-    }
-}
 
 /// One day of `IPlannerExerciseEvaluatorWeek.days`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -121,7 +96,7 @@ pub struct NameParts {
 /// `defaultWarmup, types, startingWeightKg, startingWeightLb`, then `equipment`.
 pub fn exercise_to_i_exercise(
     e: &Exercise,
-    exercises: &crate::types::IAllCustomExercises,
+    exercises: &IAllCustomExercises,
 ) -> IExerciseType {
     let mut extra: IndexMap<String, serde_json::Value> = IndexMap::new();
     let w = |value: f64, unit: IUnit| {
@@ -168,7 +143,7 @@ pub fn exercise_to_i_exercise(
 }
 
 /// `PlannerExerciseEvaluator.extractNameParts` (the TS memoizes it; here it is recomputed).
-pub fn extract_name_parts_with(s: &str, custom: &CustomExercises) -> NameParts {
+pub fn extract_name_parts_with(s: &str, custom: &IAllCustomExercises) -> NameParts {
     let mut pieces = s.split(':');
     let first = pieces.next().unwrap_or("");
     let rest: Vec<&str> = pieces.collect();
@@ -195,36 +170,13 @@ pub fn extract_name_parts_with(s: &str, custom: &CustomExercises) -> NameParts {
     }
 }
 
-/// `extractNameParts(str, exercises)` over the settings' custom exercises.
-pub fn extract_name_parts(s: &str, exercises: &crate::types::IAllCustomExercises) -> NameParts {
-    let view = custom_view(exercises);
-    extract_name_parts_with(s, &view)
-}
-
-fn custom_view(exercises: &crate::types::IAllCustomExercises) -> CustomExercises {
-    exercises
-        .iter()
-        .map(|(k, v)| {
-            (
-                k.clone(),
-                crate::types::exercise_view::custom_exercise_to_view(v),
-            )
-        })
-        .collect()
-}
-
 /// `PlannerProgramExercise_shortNameFromFullName`
-pub fn short_name_from_full_name_with(full_name: &str, custom: &CustomExercises) -> String {
+pub fn short_name_from_full_name_with(full_name: &str, custom: &IAllCustomExercises) -> String {
     let parts = extract_name_parts_with(full_name, custom);
     match parts.equipment.as_deref().filter(|e| !e.is_empty()) {
         Some(eq) => format!("{}, {}", parts.name, equipment_name(Some(eq))),
         None => parts.name,
     }
-}
-
-/// `PlannerProgramExercise_shortNameFromFullName(fullName, settings)`
-pub fn short_name_from_full_name(full_name: &str, settings: &ISettings) -> String {
-    short_name_from_full_name_with(full_name, &custom_view(&settings.exercises))
 }
 
 fn lower_key(label: Option<&str>, key: &str) -> String {
@@ -243,7 +195,7 @@ pub fn planner_key_from_exercise_variations(
     let key_part = variations
         .iter()
         .map(|v| match &v.exercise_type {
-            Some(t) => exercise_to_key(&ExerciseType::from(t)),
+            Some(t) => t.to_key(),
             None => v.name.clone(),
         })
         .collect::<Vec<_>>()
@@ -256,20 +208,17 @@ pub fn planner_key_from_label_name_and_equipment_with(
     label: Option<&str>,
     name: &str,
     equipment: Option<&str>,
-    custom: &CustomExercises,
+    custom: &IAllCustomExercises,
 ) -> String {
     let key = match exercise_find_by_name_equipment(custom, name, equipment) {
-        Some(e) => exercise_to_key(&ExerciseType {
-            id: e.id,
-            equipment: e.equipment,
-        }),
+        Some(e) => IExerciseType::new(&e.id, e.equipment.as_deref()).to_key(),
         None => name.to_string(),
     };
     lower_key(label, &key)
 }
 
 /// `PlannerKey_fromFullName`
-pub fn planner_key_from_full_name_with(full_name: &str, custom: &CustomExercises) -> String {
+pub fn planner_key_from_full_name_with(full_name: &str, custom: &IAllCustomExercises) -> String {
     let segments: Vec<&str> = full_name.split('|').collect();
     if segments.len() == 1 {
         let parts = extract_name_parts_with(full_name, custom);
@@ -291,10 +240,7 @@ pub fn planner_key_from_full_name_with(full_name: &str, custom: &CustomExercises
                 label = parts.label.clone();
             }
             match exercise_find_by_name_equipment(custom, &parts.name, parts.equipment.as_deref()) {
-                Some(e) => exercise_to_key(&ExerciseType {
-                    id: e.id,
-                    equipment: e.equipment,
-                }),
+                Some(e) => IExerciseType::new(&e.id, e.equipment.as_deref()).to_key(),
                 None => parts.name,
             }
         })
@@ -305,9 +251,9 @@ pub fn planner_key_from_full_name_with(full_name: &str, custom: &CustomExercises
 /// `PlannerKey_fromFullName(fullName, exercises)`
 pub fn planner_key_from_full_name(
     full_name: &str,
-    exercises: &crate::types::IAllCustomExercises,
+    exercises: &IAllCustomExercises,
 ) -> String {
-    planner_key_from_full_name_with(full_name, &custom_view(exercises))
+    planner_key_from_full_name_with(full_name, &exercises)
 }
 
 /// `.replace(/^!\s*/, "")`
@@ -580,11 +526,6 @@ fn line_and_offset(units: &[u16], from: usize) -> (i64, i64) {
     (line, line_len as i64)
 }
 
-/// Static `getLineAndOffset(script, node)`.
-pub fn get_line_and_offset(script: &str, node: &Node) -> (i64, i64) {
-    get_line_and_offset_at(script, node.from)
-}
-
 fn children_of(node: &Node) -> &[Node] {
     node.children()
 }
@@ -634,33 +575,28 @@ fn is_nan_int(s: &str) -> bool {
 
 pub struct PlannerExerciseEvaluator<'a> {
     units: Vec<u16>,
-    mode: PlannerExerciseEvaluatorMode,
     day_data: IDayDataRequired,
     settings: &'a ISettings,
-    view: ExerciseSettingsView<'a>,
     weeks: Vec<IPlannerExerciseEvaluatorWeek>,
     exercise_index: i64,
     latest_descriptions: Vec<Vec<String>>,
 }
 
 impl<'a> PlannerExerciseEvaluator<'a> {
-    /// `new PlannerExerciseEvaluator(script, settings, mode, dayData?)`
+    /// `new PlannerExerciseEvaluator(script, settings, "perday", dayData?)`
     pub fn new(
         script: &'a str,
         settings: &'a ISettings,
-        mode: PlannerExerciseEvaluatorMode,
         day_data: Option<IDayDataRequired>,
     ) -> Self {
         PlannerExerciseEvaluator {
             units: script.encode_utf16().collect(),
-            mode,
             day_data: day_data.unwrap_or(IDayDataRequired {
                 day: 1,
                 week: 1,
                 day_in_week: 1,
             }),
             settings,
-            view: settings.exercise_view(),
             weeks: Vec::new(),
             exercise_index: 0,
             latest_descriptions: Vec::new(),
@@ -710,31 +646,6 @@ impl<'a> PlannerExerciseEvaluator<'a> {
         details: IErrorDetails,
     ) -> PlannerSyntaxError {
         PlannerSyntaxError::from_point(None, message, self.point(node), details)
-    }
-
-    /// `PlannerExerciseEvaluator.applyChangesToScript`
-    pub fn apply_changes_to_script(script: &str, ranges: &[(usize, usize, String)]) -> String {
-        let mut units: Vec<u16> = script.encode_utf16().collect();
-        let mut offset: i64 = 0;
-        for (from, to, replacement) in ranges {
-            let rep: Vec<u16> = replacement.encode_utf16().collect();
-            let a = ((*from as i64 + offset).max(0) as usize).min(units.len());
-            let b = ((*to as i64 + offset).max(0) as usize).min(units.len());
-            let tail: Vec<u16> = units[b.max(a)..].to_vec();
-            units.truncate(a);
-            units.extend_from_slice(&rep);
-            units.extend(tail);
-            offset += rep.len() as i64 - (*to as i64 - *from as i64);
-        }
-        String::from_utf16_lossy(&units)
-    }
-
-    /// `PlannerExerciseEvaluator.isEqualProperty`
-    pub fn is_equal_property(a: &IPlannerProgramProperty, b: &IPlannerProgramProperty) -> bool {
-        a.fn_name == b.fn_name
-            && a.fn_args.join(",") == b.fn_args.join(",")
-            && a.script == b.script
-            && a.body == b.body
     }
 
     /// `PlannerExerciseEvaluator.isEqualProgress`
@@ -1672,61 +1583,16 @@ impl<'a> PlannerExerciseEvaluator<'a> {
                 }
                 Ok(())
             }
-            NodeKind::Week => {
-                if self.mode == PlannerExerciseEvaluatorMode::PerDay {
-                    return Err(self.error(
-                        "You cannot specify weeks in the per-day exercise lists. Switch to the full program mode for that.",
-                        expr,
-                        IErrorKind::WeeksNotAllowedInDayMode,
-                    ));
-                }
-                let week_name = js_trim(self.value_trim(expr).trim_start_matches('#')).to_string();
-                let (line, _) = self.line_and_offset(expr);
-                self.weeks.push(IPlannerExerciseEvaluatorWeek {
-                    name: week_name,
-                    line,
-                    days: Vec::new(),
-                });
-                // The TS reads week = weeks.length + 1 after the push, so it is one ahead of the week being read.
-                self.day_data = IDayDataRequired {
-                    day: self.day_data.day,
-                    week: self.weeks.len() as i64 + 1,
-                    day_in_week: 0,
-                };
-                Ok(())
-            }
-            NodeKind::Day => {
-                if self.mode == PlannerExerciseEvaluatorMode::PerDay {
-                    return Err(self.error(
-                        "You cannot specify days in the per-day exercise lists. Switch to the full program mode for that.",
-                        expr,
-                        IErrorKind::DaysNotAllowedInDayMode,
-                    ));
-                }
-                if self.weeks.is_empty() {
-                    return Err(self.error(
-                        "You need to specify a week before a day",
-                        expr,
-                        IErrorKind::DayWithoutWeek,
-                    ));
-                }
-                let day_name = js_trim(self.value_trim(expr).trim_start_matches('#')).to_string();
-                let (line, _) = self.line_and_offset(expr);
-                if let Some(w) = self.weeks.last_mut() {
-                    w.days.push(IPlannerExerciseEvaluatorDay {
-                        name: day_name,
-                        line,
-                        exercises: Vec::new(),
-                    });
-                }
-                self.day_data = IDayDataRequired {
-                    day: self.day_data.day + 1,
-                    week: self.day_data.week,
-                    day_in_week: self.day_data.day_in_week + 1,
-                };
-                self.exercise_index = 0;
-                Ok(())
-            }
+            NodeKind::Week => Err(self.error(
+                "You cannot specify weeks in the per-day exercise lists. Switch to the full program mode for that.",
+                expr,
+                IErrorKind::WeeksNotAllowedInDayMode,
+            )),
+            NodeKind::Day => Err(self.error(
+                "You cannot specify days in the per-day exercise lists. Switch to the full program mode for that.",
+                expr,
+                IErrorKind::DaysNotAllowedInDayMode,
+            )),
             NodeKind::LineComment => {
                 let value = js_trim(&self.value_trim(expr)).to_string();
                 self.add_description(&value);
@@ -1744,14 +1610,7 @@ impl<'a> PlannerExerciseEvaluator<'a> {
     }
 
     fn evaluate_exercise_expression(&mut self, expr: &Node, uid: &mut dyn UidSource) -> Res<()> {
-        let last_week_has_no_days = self.weeks.last().is_none_or(|w| w.days.is_empty());
-        if self.mode == PlannerExerciseEvaluatorMode::Full && last_week_has_no_days {
-            return Err(self.error(
-                "You should first define a week and a day before listing exercises.",
-                expr,
-                IErrorKind::ExerciseWithoutDay,
-            ));
-        } else if self.weeks.is_empty() {
+        if self.weeks.is_empty() {
             self.weeks.push(IPlannerExerciseEvaluatorWeek {
                 name: "Week 1".to_string(),
                 line: 1,
@@ -1781,7 +1640,7 @@ impl<'a> PlannerExerciseEvaluator<'a> {
                 .get_child(NodeKind::ExerciseName)
                 .ok_or_else(|| assert_node("ExerciseName"))?;
             let variation_full_name = self.value(variation_name_node);
-            let custom = self.view.custom_exercises();
+            let custom = &self.settings.exercises;
             let parts = extract_name_parts_with(&variation_full_name, custom);
             if i == 0 {
                 label = parts.label.clone();
@@ -1801,7 +1660,7 @@ impl<'a> PlannerExerciseEvaluator<'a> {
         let exercise: Option<IExerciseType> = active.and_then(|v| v.exercise_type.clone());
         let equipment: Option<String> = exercise.as_ref().and_then(|e| e.equipment.clone());
         let key = planner_key_from_exercise_variations(&exercise_variations, label.as_deref());
-        let short_name = exercise_build_name(&name, &self.view, None, equipment.as_deref());
+        let short_name = exercise_build_name(&name, self.settings, None, equipment.as_deref());
         let mut notused = self.get_is_not_used(expr)?;
         let section_nodes = expr.get_children(NodeKind::ExerciseSection);
         let mut set_variations: Vec<IPlannerProgramExerciseSetVariation> = Vec::new();
@@ -1996,92 +1855,6 @@ impl<'a> PlannerExerciseEvaluator<'a> {
         result.into()
     }
 
-    /// `hasWeightInUnit(programNode, unit)`
-    pub fn has_weight_in_unit(&self, program_node: &Node, unit: IUnit) -> bool {
-        fn walk(this: &PlannerExerciseEvaluator<'_>, n: &Node, unit: IUnit) -> bool {
-            if this.get_weight(Some(n)).is_some_and(|w| w.unit == unit) {
-                return true;
-            }
-            n.children().iter().any(|c| walk(this, c, unit))
-        }
-        walk(self, program_node, unit)
-    }
-
-    /// `switchWeightsToUnit(programNode, settings)`. A script error from the
-    /// embedded Liftoscript propagates, as the TS exception does.
-    pub fn switch_weights_to_unit(
-        &self,
-        program_node: &Node,
-        settings: &ISettings,
-    ) -> Result<String, LiftoscriptSyntaxError> {
-        let mut nodes: Vec<&Node> = Vec::new();
-        fn collect<'n>(n: &'n Node, out: &mut Vec<&'n Node>) {
-            out.push(n);
-            for c in n.children() {
-                collect(c, out);
-            }
-        }
-        collect(program_node, &mut nodes);
-        let mut script: Vec<u16> = self.units.clone();
-        let mut shift: i64 = 0;
-        let splice = |script: &mut Vec<u16>, from: usize, to: usize, new: &str, shift: &mut i64| {
-            let new16: Vec<u16> = new.encode_utf16().collect();
-            let a = ((from as i64 + *shift).max(0) as usize).min(script.len());
-            let b = ((to as i64 + *shift).max(0) as usize)
-                .min(script.len())
-                .max(a);
-            let tail: Vec<u16> = script[b..].to_vec();
-            script.truncate(a);
-            script.extend_from_slice(&new16);
-            script.extend(tail);
-        };
-        for node in nodes {
-            if node.kind == NodeKind::Weight {
-                if let Some(w) = self.get_weight(Some(node)) {
-                    if w.unit != settings.units {
-                        let old_str = weight::print(w);
-                        let new_str = weight::print(weight::smart_convert(w, settings.units));
-                        splice(&mut script, node.from, node.to, &new_str, &mut shift);
-                        shift += new_str.encode_utf16().count() as i64
-                            - old_str.encode_utf16().count() as i64;
-                    }
-                }
-            } else if node.kind == NodeKind::Liftoscript {
-                let old = self.value_trim(node);
-                let mut state = IProgramState::new();
-                let new = {
-                    let day = IDayData {
-                        day: 1,
-                        week: Some(1),
-                        day_in_week: Some(1),
-                    };
-                    let mut other_states = IndexMap::new();
-                    let mut bindings = create_empty_script_bindings(&day, settings, None);
-                    let fns = create_script_functions(settings);
-                    let mut context = IScriptFnContext {
-                        prints: Vec::new(),
-                        unit: settings.units,
-                        exercise_type: None,
-                    };
-                    let mut runner = ScriptRunner::new(
-                        &old,
-                        &mut state,
-                        &mut other_states,
-                        &mut bindings,
-                        &fns,
-                        settings.units,
-                        &mut context,
-                        IProgramMode::Planner,
-                    );
-                    runner.switch_weights_to_unit(settings.units)?
-                };
-                splice(&mut script, node.from, node.to, &new, &mut shift);
-                shift += new.encode_utf16().count() as i64 - old.encode_utf16().count() as i64;
-            }
-        }
-        Ok(String::from_utf16_lossy(&script))
-    }
-
     /// `changeExerciseName(node, from, to)`
     pub fn change_exercise_name(&self, node: &Node, from: &str, to: &str) -> String {
         let mut script: Vec<u16> = self.units.clone();
@@ -2109,41 +1882,6 @@ impl<'a> PlannerExerciseEvaluator<'a> {
                     script.extend(tail);
                     shift += to.encode_utf16().count() as i64 - name.encode_utf16().count() as i64;
                 }
-            }
-        }
-        String::from_utf16_lossy(&script)
-    }
-
-    /// `changeWeightsToCompletedWeights(oldScript)`
-    pub fn change_weights_to_completed_weights(old_script: &str) -> String {
-        let tree = crate::planner_parse::parse(old_script);
-        let mut nodes: Vec<&Node> = Vec::new();
-        fn walk<'n>(n: &'n Node, out: &mut Vec<&'n Node>) {
-            out.push(n);
-            for c in n.children() {
-                walk(c, out);
-            }
-        }
-        walk(&tree, &mut nodes);
-        let mut script: Vec<u16> = old_script.encode_utf16().collect();
-        let mut shift: i64 = 0;
-        for n in nodes {
-            if n.kind == NodeKind::Liftoscript {
-                let value = crate::planner_parse::slice16(old_script, n.from, n.to);
-                let new_value =
-                    crate::script_eval::LiftoscriptEvaluator::change_weights_to_complete_weights(
-                        &value,
-                    );
-                let new16: Vec<u16> = new_value.encode_utf16().collect();
-                let a = ((n.from as i64 + shift).max(0) as usize).min(script.len());
-                let b = ((n.to as i64 + shift).max(0) as usize)
-                    .min(script.len())
-                    .max(a);
-                let tail: Vec<u16> = script[b..].to_vec();
-                script.truncate(a);
-                script.extend_from_slice(&new16);
-                script.extend(tail);
-                shift += new16.len() as i64 - value.encode_utf16().count() as i64;
             }
         }
         String::from_utf16_lossy(&script)
@@ -2191,7 +1929,7 @@ impl<'a> PlannerExerciseEvaluator<'a> {
                         .ok_or_else(|| assert_node("ExerciseVariations"))?;
                     let full_name = self.value(name_node);
                     let key =
-                        planner_key_from_full_name_with(&full_name, self.view.custom_exercises());
+                        planner_key_from_full_name_with(&full_name, &self.settings.exercises);
                     let repeat = self.get_repeat(child)?;
                     let repeat_ranges = Self::get_repeat_ranges(&repeat);
                     let order = self.get_order(child)?;

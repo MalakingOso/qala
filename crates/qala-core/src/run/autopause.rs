@@ -9,11 +9,13 @@
 //! Also here, new in R1: the causal moving clock ([`causal_moving_sec`], [`CausalClock`]) the
 //! guided machine runs on, so a live recorder and the batch pipeline see the same numbers.
 
+use serde::Deserialize;
 use super::{FilteredPoint, PauseInterval};
 use crate::js::{js_max, js_min};
 
 /// Optional overrides; `None` keeps the default.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct AutoPauseOptions {
     /// Speed under which the low timer runs (m/s). Default 0.6.
     pub low_mps: Option<f64>,

@@ -33,34 +33,17 @@ import androidx.compose.ui.unit.sp
  * for controls and a near-opaque card for anything that has to be read at length.
  */
 object Wash {
-    val Ground = Kit.Paper
     val Ember = Kit.Red
-    val EmberInk = Color(0xFFFFF6EA)
     val Teal = Kit.Walk
-    val TealInk = Color(0xFF0B1B19)
 
     /** Text and lines follow where they are drawn: ink on the paper, cream on a card. */
     val Text: Color @Composable @ReadOnlyComposable get() = Qala.colors.fg
     val Text2: Color @Composable @ReadOnlyComposable get() = Qala.colors.fgMuted
-    val Line: Color @Composable @ReadOnlyComposable get() = Qala.colors.border
-    val Cream: Color @Composable @ReadOnlyComposable get() = Qala.colors.fg
-    val Sand: Color @Composable @ReadOnlyComposable get() = Qala.colors.fgMuted
-    val TealQuiet: Color @Composable @ReadOnlyComposable get() = Qala.colors.progress
-    val GlassFill: Color @Composable @ReadOnlyComposable get() = Color.Transparent
-    val GlassBorder: Color @Composable @ReadOnlyComposable get() = Qala.colors.borderStrong
-    val CardShadow = Kit.CardShadow
 
     /** No text shadow on paper; the name stays so the styles below read as before. */
     val TextShadow = Shadow(Color.Transparent, Offset.Zero, 0f)
     val Kicker = QalaType.groupLabel
-    val Title = QalaType.stageTitle.copy(fontSize = 30.sp, lineHeight = 34.sp)
     val Body = QalaType.log.copy(fontSize = 12.5.sp, lineHeight = 18.sp)
-    val Small = QalaType.log.copy(fontSize = 12.sp, lineHeight = 16.sp)
-
-    /** The chart language's fixed colours: red for now, the card under every chart, and its small mono labels. */
-    val Night = Kit.Card
-    val ChartEmber = Color(0xFFD8483D)
-    val ChartLabel = QalaType.log.copy(fontSize = 10.sp, lineHeight = 12.sp, color = Kit.Sand)
 }
 
 /**

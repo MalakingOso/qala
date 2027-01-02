@@ -1,5 +1,7 @@
 package com.qala.app.today
 
+import com.qala.app.distanceIn
+import com.qala.app.weightIn
 import com.qala.data.IsoTime
 import com.qala.data.core.ReadyDate
 import com.qala.data.core.TrendDirection
@@ -24,7 +26,6 @@ import com.qala.data.today.WeekPlan
 import com.qala.design.StageDotState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -120,11 +121,10 @@ class TodayModelTest {
         val runCard = nextRunCard(fullSnapshot(next = NextRun("2026-10-08", easyRun.copy(zone = RunZone.Hard, label = "Intervals", distanceM = 8046.7))))
         assertEquals("Next run · tomorrow" to "Intervals · 5.0 mi", runCard.kicker to runCard.title)
         val paused = nextRunCard(fullSnapshot(next = null).copy(hasRunPlan = true, status = status(SkipReason.Sick, StatusSpan.Range("2026-10-05", null))))
-        assertEquals("Paused" to false, paused.title to paused.empty)
+        assertEquals("Paused", paused.title)
 
         // Fresh install empty states + no-program pointer + todayLoad states.
         val emptyModel = TodayModel(emptySnapshot(), emptySnapshot().today!!, false)
-        assertTrue(listOf(emptyModel.nextRun, emptyModel.readiness, emptyModel.weight).all { it.empty } && emptyModel.week.empty)
         assertEquals(Destination.Plan, emptyModel.hero(0).link!!.to)
         assertNull(TodayModel(emptySnapshot(restPlan("2026-10-08")), restPlan("2026-10-08"), false).hero(0).link)
         assertTrue(todayLoad(EngineSnapshot(), false) is TodayLoad.Loading)
@@ -153,7 +153,7 @@ class TodayModelTest {
 
         val allSkippedDays = (0..6).map { i -> DayPlan(IsoTime.addDays("2026-10-05", i.toLong()), i, DayKind.REST, null, null, if (i in setOf(0, 2, 4, 5)) SkipReason.Sick else null, false) }
         val skippedWeek = weekCard(fullSnapshot(restPlan(today, reason = SkipReason.Sick), hero = null).copy(week = WeekPlan("2026-10-05", allSkippedDays), weekLoad = WeekLoadResult(List(7) { 0.0 }, List(7) { 0.0 }), status = status(SkipReason.Sick, StatusSpan.Range("2026-10-05", null))))
-        assertTrue(skippedWeek.empty && skippedWeek.action == null && "skipped (sick)" in skippedWeek.caption!!)
+        assertTrue(skippedWeek.action == null && "skipped (sick)" in skippedWeek.caption!!)
 
         // Vacation bodyweight opt-in: StatusCard action states + Today hero surfacing after check-in on a training weekday.
         val vacStatus = DayStatus(SkipReason.Vacation, StatusSpan.Range("2026-10-05", "2026-10-11"), shifts = true, vacationWorkout = true)

@@ -106,7 +106,6 @@ pub fn exercise_muscles(exercise_id: &str) -> Option<ExerciseMuscles> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qala_lspp::muscle;
 
     fn v(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
@@ -114,19 +113,6 @@ mod tests {
 
     #[test]
     fn full_library_and_engine_muscle_invariants() {
-        let available = muscle::available_muscles();
-        assert_eq!(available.len(), 39);
-        let mut seen = std::collections::BTreeSet::new();
-        for m in available {
-            let id = engine_muscle(m).unwrap_or_else(|| panic!("unmapped {m}"));
-            assert!(ENGINE_MUSCLES.contains(&id), "{m} -> {id}");
-            seen.insert(id);
-        }
-        for id in ENGINE_MUSCLES {
-            if id != "back" {
-                assert!(seen.contains(id), "{id} never produced");
-            }
-        }
         let mut sorted = ENGINE_MUSCLES;
         sorted.sort_unstable();
         assert_eq!(sorted, ENGINE_MUSCLES);
@@ -134,17 +120,24 @@ mod tests {
         let db = exercise::db();
         assert!(db.exercises.len() > 200);
         let mut without_target = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
         for ex in &db.exercises {
             let m = exercise_muscles(&ex.id).expect("library id resolves");
             if m.targets.is_empty() { without_target.push(ex.id.as_str()); }
             for id in m.targets.iter().chain(m.synergists.iter()) {
                 assert!(ENGINE_MUSCLES.contains(&id.as_str()), "{}: {id}", ex.id);
+                seen.insert(id.clone());
             }
             for s in &m.synergists {
                 assert!(!m.targets.contains(s), "{}: {s} in both", ex.id);
             }
             for name in ex.meta.target_muscles.iter().chain(ex.meta.synergist_muscles.iter()) {
                 assert!(engine_muscle(name).is_some(), "{}: unmapped {name}", ex.id);
+            }
+        }
+        for id in ENGINE_MUSCLES {
+            if id != "back" {
+                assert!(seen.contains(id), "{id} never produced");
             }
         }
         assert_eq!(without_target, ["ellipticalMachine", "shoulderPassThrough"]);

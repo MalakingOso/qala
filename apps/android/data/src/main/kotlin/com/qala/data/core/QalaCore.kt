@@ -21,7 +21,7 @@ import uniffi.qala_ffi.hlcTick
  * A failure from Rust surfaces as [QalaException] (`InvalidInput`, `Evaluation`, `Internal`).
  */
 object QalaCore {
-    /** The request version this client speaks; checked against the library once at startup. */
+    /** The request version this client speaks. */
     const val API_VERSION = 1
 
     @Serializable
@@ -47,9 +47,6 @@ object QalaCore {
         req: Req,
         export: (String) -> String,
     ): Res = QalaJson.decodeFromJsonElement(resultSerializer, unwrap(export(request(requestSerializer, req))))
-
-    /** True when the library speaks the envelope version this client expects. */
-    fun libraryMatches(): Boolean = uniffi.qala_ffi.apiVersion() == API_VERSION.toUInt()
 
     // ---- hybrid logical clock (qala-core hlc.rs) ----
 

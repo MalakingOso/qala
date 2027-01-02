@@ -141,10 +141,6 @@ impl NodeKind {
             .unwrap_or("⚠")
     }
 
-    /// Inverse of `name`.
-    pub fn from_name(name: &str) -> Option<NodeKind> {
-        KIND_NAMES.iter().find(|(_, n)| *n == name).map(|(k, _)| *k)
-    }
 }
 
 /// A node of the generic syntax tree. Offsets are UTF-16 code units.
@@ -169,14 +165,6 @@ impl Node {
         &self.children
     }
 
-    pub fn first_child(&self) -> Option<&Node> {
-        self.children.first()
-    }
-
-    pub fn last_child(&self) -> Option<&Node> {
-        self.children.last()
-    }
-
     /// First child of the given kind (Lezer `getChild`).
     pub fn get_child(&self, kind: NodeKind) -> Option<&Node> {
         self.children.iter().find(|c| c.kind == kind)
@@ -185,19 +173,6 @@ impl Node {
     /// All children of the given kind (Lezer `getChildren`).
     pub fn get_children(&self, kind: NodeKind) -> Vec<&Node> {
         self.children.iter().filter(|c| c.kind == kind).collect()
-    }
-
-    /// The sibling after `self` inside `parent` (Lezer `nextSibling`). Matching is by
-    /// identity, so `self` must be a node borrowed from `parent`.
-    pub fn next_sibling<'a>(&self, parent: &'a Node) -> Option<&'a Node> {
-        let idx = parent.children.iter().position(|c| std::ptr::eq(c, self))?;
-        parent.children.get(idx + 1)
-    }
-
-    /// The sibling before `self` inside `parent`.
-    pub fn prev_sibling<'a>(&self, parent: &'a Node) -> Option<&'a Node> {
-        let idx = parent.children.iter().position(|c| std::ptr::eq(c, self))?;
-        idx.checked_sub(1).and_then(|i| parent.children.get(i))
     }
 
     /// The source text covered by this node.
@@ -210,32 +185,6 @@ impl Node {
         self.is_error() || self.children.iter().any(|c| c.has_error())
     }
 
-    /// Lezer-dump JSON shape: {name, from, to, children}.
-    pub fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "name": self.name(),
-            "from": self.from,
-            "to": self.to,
-            "children": self.children.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
-        })
-    }
-
-    /// Parses the Lezer-dump JSON shape back into a node. Unknown names yield `None`.
-    pub fn from_json(v: &serde_json::Value) -> Option<Node> {
-        let kind = NodeKind::from_name(v.get("name")?.as_str()?)?;
-        let from = v.get("from")?.as_u64()? as usize;
-        let to = v.get("to")?.as_u64()? as usize;
-        let mut children = Vec::new();
-        for c in v.get("children")?.as_array()? {
-            children.push(Node::from_json(c)?);
-        }
-        Some(Node {
-            kind,
-            from,
-            to,
-            children,
-        })
-    }
 }
 
 /// Slice `text` by UTF-16 code unit offsets, as JS `text.slice(from, to)` would.
@@ -249,11 +198,6 @@ pub fn slice16(text: &str, from: usize, to: usize) -> String {
     let to = to.min(units.len());
     let from = from.min(to);
     String::from_utf16_lossy(&units[from..to])
-}
-
-/// The text of a node (Lezer `getValue`).
-pub fn get_value(text: &str, node: &Node) -> String {
-    slice16(text, node.from, node.to)
 }
 
 /// Parse a whole planner program (or a single line). Never fails.
@@ -1349,23 +1293,24 @@ mod tests {
     fn utf16_offsets_and_values() {
         let text = "Ångström 日本 😀 / 3x5\n";
         let tree = parse(text);
-        let expr = tree.first_child().expect("expression");
+        let expr = tree.children().first().expect("expression");
         assert_eq!(expr.kind, NodeKind::ExerciseExpression);
         let sep = expr
             .get_child(NodeKind::SectionSeparator)
             .expect("separator");
-        assert_eq!(get_value(text, sep), "/");
+        assert_eq!(sep.value(text), "/");
         // The emoji is two UTF-16 units, so offsets differ from char offsets.
         assert_eq!(
             sep.from,
             text.encode_utf16().position(|c| c == b'/' as u16).unwrap()
         );
         let names = expr
-            .first_child()
-            .and_then(|v| v.first_child())
+            .children()
+            .first()
+            .and_then(|v| v.children().first())
             .and_then(|v| v.get_child(NodeKind::ExerciseName))
             .expect("name");
-        assert_eq!(get_value(text, names), "Ångström 日本 😀");
+        assert_eq!(names.value(text), "Ångström 日本 😀");
         assert_eq!(slice16(text, 0, 2), "Ån");
     }
 

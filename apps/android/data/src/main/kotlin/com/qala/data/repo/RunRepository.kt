@@ -40,19 +40,6 @@ class RunRepository(
     suspend fun exists(id: String): Boolean = withContext(env.work) { db.runSessionDao().row(id) != null }
 
     suspend fun saveRun(new: NewRun): String = withContext(env.work) {
-        write(new, stub = false)
-    }
-
-    /** The placeholder the Mark done button of the Run stub screen leaves: no distance, no times. */
-    suspend fun markDone(atMs: Long = env.clock.nowMs()): String = withContext(env.work) {
-        write(NewRun(startedAtMs = atMs), stub = true)
-    }
-
-    suspend fun delete(id: String) = writer.delete(RecordType.RUN_SESSION, id)
-
-    suspend fun restore(id: String) = writer.restore(RecordType.RUN_SESSION, id)
-
-    private suspend fun write(new: NewRun, stub: Boolean): String {
         val id = new.id ?: env.ids.next()
         val row = RunSessionEntity(
             id = id,
@@ -61,7 +48,7 @@ class RunRepository(
             distanceM = new.distanceM,
             movingSec = new.movingSec,
             elapsedSec = new.elapsedSec,
-            stub = stub,
+            stub = false,
             srpe = new.srpe,
             minutes = new.minutes,
             hrTrimp = new.hrTrimp,
@@ -71,6 +58,13 @@ class RunRepository(
             deleted = false,
         )
         writer.put(RecordType.RUN_SESSION, id, RunSessionCodec.toFields(row))
-        return id
+        id
+    }
+
+    /** The grades worked out from terrain heights, on a saved run. */
+    suspend fun setElevation(id: String, gradeProfile: List<GradeSegment>, descentM: Double) = withContext(env.work) {
+        val row = db.runSessionDao().row(id) ?: return@withContext
+        val filled = row.copy(gradeProfileJson = QalaJson.encodeToString(ListSerializer(GradeSegment.serializer()), gradeProfile), descentM = descentM)
+        writer.put(RecordType.RUN_SESSION, id, RunSessionCodec.toFields(filled))
     }
 }

@@ -21,10 +21,10 @@ import com.qala.app.charts.GraphReadOut
 import com.qala.app.charts.KitGraph
 import com.qala.app.charts.LedgerRows
 import com.qala.app.exercise.ExerciseSession
+import com.qala.app.formatWeight
 import com.qala.app.plates.LoadedSleeve
-import com.qala.app.workout.PlateMath
-import com.qala.app.workout.formatWeight
-import com.qala.app.workout.unitLabel
+import com.qala.app.unitName
+import com.qala.app.plates.PlateMath
 import com.qala.data.model.GymSettings
 import com.qala.data.model.WeightUnit
 import com.qala.design.CapsText
@@ -100,7 +100,7 @@ internal fun StrengthCard(
     action: @Composable () -> Unit = {},
     head: @Composable () -> Unit = {},
 ) {
-    val word = unitLabel(unit)
+    val word = unitName(unit)
     val now = days.last().e1rm.roundToInt()
     KitBox("Estimated 1RM", trailing = { action(); KitFigure("$now $word") }) {
         head()

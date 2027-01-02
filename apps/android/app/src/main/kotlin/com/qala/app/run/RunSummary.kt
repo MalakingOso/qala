@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,7 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceUnit
+import com.qala.app.unitMeters
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunPlanOutcome
 import com.qala.data.model.WeightUnit
@@ -65,7 +67,11 @@ internal fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () -
         )
     }
     val hr = remember(run) { run.points.mapNotNull { it.hr }.takeIf { it.isNotEmpty() }?.average() }
-    val fastest = run.splits.filter { it.distM >= unitM(unit) * 0.99 }.minByOrNull { it.sec }
+    // The heights arrive a moment after the finish; without the server the chart has no elevation panel.
+    val charted by produceState(run, run) {
+        if (!state.run.indoor) value = container.elevation?.withHeights(state.run.id, state.run.startedAtMs) ?: run
+    }
+    val fastest = run.splits.filter { it.distM >= unitMeters(unit) * 0.99 }.minByOrNull { it.sec }
     val pace = paceText(run.avgSpeedMps.takeIf { it > 0 }?.let { 1.0 / it }, unit)
     val past = rememberPastRuns(unit)
     val today = container.engine.snapshot.collectAsState().value.date
@@ -75,7 +81,7 @@ internal fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () -
         ghost ?: return@remember null
         if (run.points.size < 2) return@remember null
         val over = minOf(run.distanceM, ghost.distanceM)
-        if (over < unitM(unit)) return@remember null
+        if (over < unitMeters(unit)) return@remember null
         val then = ghost.secAt(over) ?: return@remember null
         val now = Ghost("", run).secAt(over) ?: return@remember null
         then - now
@@ -111,9 +117,9 @@ internal fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () -
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (run.points.size >= 2) {
                 RunChartCard(
-                    run,
+                    charted,
                     unit,
-                    "Pace, heart rate and elevation along the run. Average pace $pace per ${distanceUnit(unit)}" + (hr?.let { ", average heart rate ${it.toInt()}" } ?: "") + ".",
+                    "Average pace $pace per ${distanceUnit(unit)}" + (hr?.let { ", average heart rate ${it.toInt()}" } ?: "") + ".",
                 )
             }
             SplitsCard(run.splits, unit, ghost)
@@ -125,7 +131,7 @@ internal fun RunSummary(state: RunState.Finished, unit: WeightUnit, onBack: () -
                     "Save run",
                     {
                         busy = true
-                        val manualM = if (state.run.indoor) treadmillText.toDoubleOrNull()?.takeIf { it > 0 }?.times(unitM(unit)) else null
+                        val manualM = if (state.run.indoor) treadmillText.toDoubleOrNull()?.takeIf { it > 0 }?.times(unitMeters(unit)) else null
                         // The container's scope: saving swaps this screen out, which would cancel a coroutine of the screen's own before it went back.
                         container.scope.launch {
                             container.runRecording.save(effort?.toDouble(), overrideDistanceM = manualM, outcome = if (state.run.isPlanRun) outcome else null)

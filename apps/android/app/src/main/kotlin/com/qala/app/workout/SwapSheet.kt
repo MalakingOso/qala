@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
+import com.qala.app.formatWeight
+import com.qala.app.unitName
 import com.qala.data.core.ExerciseCatalog
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.PlanSwap
@@ -47,7 +49,6 @@ import kotlinx.coroutines.launch
 fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Unit, onSwapped: () -> Unit) {
     val container = LocalAppContainer.current
     val store = container.workout
-    val c = Qala.colors
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<ExerciseCatalog?>(null) }
     LaunchedEffect(open) { if (open && catalog == null) catalog = store.catalog() }
@@ -119,7 +120,6 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                             reset()
                             onSwapped()
                         },
-                        large = true,
                         enabled = ready && !isPicked(current),
                     )
                     if (planned != null && state.programId != VacationProgram.ID) {
@@ -137,7 +137,7 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                         )
                     }
                 } else {
-                    PrimaryButton("Swap in the plan", onClick = { swapInPlan(weight) }, large = true, enabled = !busy)
+                    PrimaryButton("Swap in the plan", onClick = { swapInPlan(weight) }, enabled = !busy)
                     SecondaryButton("Back", onClick = { step = 0 }, enabled = !busy)
                 }
             }
@@ -156,7 +156,7 @@ fun SwapSheet(open: Boolean, index: Int, state: WorkoutState, onClose: () -> Uni
                 "Less weight",
                 "More weight",
                 Modifier.fillMaxWidth(),
-                unit = unitLabel(unit),
+                unit = unitName(unit),
                 canDecrease = weight > 0,
             )
         }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.qala.app.coach.CoachClient
 import com.qala.app.coach.CoachStore
 import com.qala.app.coach.HttpCoachClient
+import com.qala.app.run.RunElevation
 import com.qala.app.run.RunRecording
 import com.qala.app.workout.AndroidRestAlarm
 import com.qala.app.workout.AndroidWorkoutNotifier
@@ -70,6 +71,8 @@ class AppContainer(
     restAlarm: RestAlarm = RestAlarm.None,
     /** The ongoing notification of a workout; the default shows nothing. */
     notifier: WorkoutNotifier = WorkoutNotifier.None,
+    /** The server that gives saved runs their terrain heights; null asks nothing, as in tests. */
+    serverUrl: String? = null,
 ) {
     val writer = RecordWriter(RoomTransactor(database))
 
@@ -102,6 +105,7 @@ class AppContainer(
         restAlarm,
         notifier,
         fatigueByMuscle = { engine.snapshot.value.stateView?.fatigueMuscle.orEmpty() },
+        readinessToday = { engine.snapshot.value.readiness?.today?.score },
     )
 
     /**
@@ -110,8 +114,11 @@ class AppContainer(
      */
     val pendingRoute = MutableStateFlow<Route?>(null)
 
+    /** Terrain heights for saved runs. */
+    val elevation = serverUrl?.let { RunElevation(database, runs, scope, it) }
+
     /** The run in progress: the recorder, the stored fixes and the live numbers. Process-wide, like the workout, and the service is only glue to it. */
-    val runRecording = RunRecording(database, runs, scope, now = { env.clock.nowMs() }, settings = settings)
+    val runRecording = RunRecording(database, runs, scope, now = { env.clock.nowMs() }, settings = settings, onSaved = { elevation?.fill() })
 
     /** The heart-rate strap the lifter picked, or null; this install's, in the meta table. */
     suspend fun strapAddress(): String? = strapField("address")
@@ -148,6 +155,8 @@ class AppContainer(
      * Exciting Lift started by an earlier one.
      */
     fun start(seed: Boolean = true) {
+        // A run saved while the server was out of reach gets its heights now.
+        elevation?.fill()
         if (seedInDebug && seed) {
             scope.launch { DebugSeeder(database, sessions, runs, checkIns, weights, availability, settings, programs, env).seedIfEmpty() }
         }
@@ -164,7 +173,7 @@ class AppContainer(
         /** The one container of the process, so a recreated activity does not open the database twice. */
         fun obtain(context: Context): AppContainer =
             instance ?: synchronized(this) {
-                instance ?: AppContainer(QalaDatabase.open(context), restAlarm = AndroidRestAlarm(context), notifier = AndroidWorkoutNotifier(context)).also { instance = it }
+                instance ?: AppContainer(QalaDatabase.open(context), restAlarm = AndroidRestAlarm(context), notifier = AndroidWorkoutNotifier(context), serverUrl = BuildConfig.COACH_BASE_URL).also { instance = it }
             }
     }
 }

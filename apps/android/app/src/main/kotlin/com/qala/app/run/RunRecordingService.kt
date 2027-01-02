@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
  */
 class RunRecordingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var source: FixSource? = null
+    private var source: LocationFixSource? = null
     private var cues: CuePlayer? = null
     private var strap: HeartRateClient? = null
     private var wakeLock: PowerManager.WakeLock? = null

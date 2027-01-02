@@ -1,12 +1,12 @@
 //! JSON boundary for the run pipeline, in the style of `api.rs`: one request string in, the
-//! envelope `{"v":1,"result":...}` out. The batch call is stateless; the recorder is the first
+//! envelope `{"v":1,"result":...}` out. The recorder is a
 //! stateful export (DECISIONS S6 said state in, state out), so these functions take the
 //! [`Recorder`] the shim keeps behind a mutex.
 //!
 //! Requests (camelCase, like the TS options):
 //!
-//! - `process_run`: `{v, fixes: [Fix], opts?: Opts}` -> `ProcessedRun`.
 //! - `recorder_new`: `{v, opts?: Opts}`.
+//! - `grade_profile`: `{v, points: [{distM, ele?}]}` -> `{gradeProfile, descentM}`.
 //! - `recorder_push_fix`: `{v, t, lat, lon, acc, hr?, cad?, ele?}` -> `{events, live}`. One fix per
 //!   call, so a push costs microseconds and nothing columnar crosses the boundary (recovery
 //!   replays fix by fix; add a byte array only if that measures slow).
@@ -22,7 +22,7 @@
 //! silently fall back to a default.
 //!
 //! Errors: a malformed request or an option the pipeline refuses is `InvalidInput`; a non-finite
-//! number in a fix, a bad option value, or a push after `finish` is `Evaluation`. Where TS drops a
+//! number in a fix or a push after `finish` is `Evaluation`. Where TS drops a
 //! non-finite fix, this boundary rejects it (docs/rust-core.md 3).
 
 use crate::api::{parse_request, respond, ApiError, ApiResult};
@@ -32,72 +32,25 @@ use crate::engine::state::RunLog;
 use crate::run::autopause::AutoPauseOptions;
 use crate::run::cues::CueConfig;
 use crate::run::filter::FilterOptions;
+use crate::run::grade::{grades, HeightPoint};
 use crate::run::guided::GuidedOptions;
-use crate::run::plan::{
-    evaluate_run_plan as eval_plan, generate_run_plan as gen_plan, GenerateRunPlanRequest,
-    RunPlanLogEntry, RunPlanOutcome, StructuredRunPlan,
-};
+use crate::run::plan::{generate_run_plan as gen_plan, GenerateRunPlanRequest, StructuredRunPlan};
+use crate::run::plan_status::{evaluate_run_plan as eval_plan, RunPlanLogEntry, RunPlanOutcome};
 use crate::run::splits::{valid_split_m, SplitOptions};
-use crate::run::{process_run as run_batch, Fix, Recorder, RecorderConfig, RunError, RunWorkout};
+use crate::run::{Fix, Recorder, RecorderConfig, RunError, RunWorkout};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FilterReq {
-    accuracy_gate_m: Option<f64>,
-    speed_gate_mps: Option<f64>,
-    reanchor_count: Option<u32>,
-    accel_noise: Option<f64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AutoPauseReq {
-    low_mps: Option<f64>,
-    low_hold_sec: Option<f64>,
-    high_mps: Option<f64>,
-    high_hold_sec: Option<f64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SplitsReq {
-    split_m: Option<f64>,
-    min_partial_m: Option<f64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct GuidedReq {
-    tolerance_mps: Option<f64>,
-    prompt_cooldown_sec: Option<f64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CuesReq {
-    every_dist_m: Option<f64>,
-    every_sec: Option<f64>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OptsReq {
-    filter: Option<FilterReq>,
-    autopause: Option<AutoPauseReq>,
-    splits: Option<SplitsReq>,
+    filter: Option<FilterOptions>,
+    autopause: Option<AutoPauseOptions>,
+    splits: Option<SplitOptions>,
     split_m: Option<f64>,
     workout: Option<RunWorkout>,
-    guided: Option<GuidedReq>,
-    cues: Option<CuesReq>,
-}
-
-#[derive(Deserialize)]
-struct ProcessRunReq {
-    fixes: Vec<Fix>,
-    #[serde(default)]
-    opts: Option<OptsReq>,
+    guided: Option<GuidedOptions>,
+    cues: Option<CueConfig>,
 }
 
 #[derive(Deserialize)]
@@ -143,77 +96,35 @@ fn check_fix(fix: &Fix) -> Result<(), ApiError> {
 
 fn build_config(opts: Option<OptsReq>) -> Result<RecorderConfig, ApiError> {
     let o = opts.unwrap_or_default();
-    let f = o.filter.unwrap_or_default();
-    let a = o.autopause.unwrap_or_default();
-    let s = o.splits.unwrap_or_default();
-    let g = o.guided.unwrap_or_default();
-    let c = o.cues.unwrap_or_default();
+    let mut splits = o.splits.unwrap_or_default();
     // `splitM` beside `splits` is the TS shorthand and wins over `splits.splitM`.
-    let split_m = finite("splitM", o.split_m.or(s.split_m))?;
-    if let Some(m) = split_m {
+    splits.split_m = o.split_m.or(splits.split_m);
+    if let Some(m) = splits.split_m {
         if !valid_split_m(m) {
             return Err(ApiError::InvalidInput(format!(
                 "splitM must be at least 1 metre, got {m}"
             )));
         }
     }
-    let workout = match o.workout {
-        Some(w) => {
-            for (i, st) in w.steps.iter().enumerate() {
-                for (name, v) in [
-                    ("distanceM", st.distance_m),
-                    ("seconds", st.seconds),
-                    ("targetMps", st.target_mps),
-                    ("paceLoMps", st.pace_lo_mps),
-                    ("paceHiMps", st.pace_hi_mps),
-                    ("hrZone", st.hr_zone),
-                    ("repeat", st.repeat),
-                ] {
-                    finite(&format!("workout.steps[{i}].{name}"), v)?;
-                }
-            }
-            Some(w)
-        }
-        None => None,
-    };
     Ok(RecorderConfig {
-        filter: FilterOptions {
-            accuracy_gate_m: finite("filter.accuracyGateM", f.accuracy_gate_m)?,
-            speed_gate_mps: finite("filter.speedGateMps", f.speed_gate_mps)?,
-            reanchor_count: f.reanchor_count,
-            accel_noise: finite("filter.accelNoise", f.accel_noise)?,
-        },
-        autopause: AutoPauseOptions {
-            low_mps: finite("autopause.lowMps", a.low_mps)?,
-            low_hold_sec: finite("autopause.lowHoldSec", a.low_hold_sec)?,
-            high_mps: finite("autopause.highMps", a.high_mps)?,
-            high_hold_sec: finite("autopause.highHoldSec", a.high_hold_sec)?,
-        },
-        splits: SplitOptions {
-            split_m,
-            min_partial_m: finite("splits.minPartialM", s.min_partial_m)?,
-        },
-        workout,
-        guided: GuidedOptions {
-            tolerance_mps: finite("guided.toleranceMps", g.tolerance_mps)?,
-            prompt_cooldown_sec: finite("guided.promptCooldownSec", g.prompt_cooldown_sec)?,
-        },
-        cues: CueConfig {
-            every_dist_m: finite("cues.everyDistM", c.every_dist_m)?,
-            every_sec: finite("cues.everySec", c.every_sec)?,
-        },
+        filter: o.filter.unwrap_or_default(),
+        autopause: o.autopause.unwrap_or_default(),
+        splits,
+        workout: o.workout,
+        guided: o.guided.unwrap_or_default(),
+        cues: o.cues.unwrap_or_default(),
     })
 }
 
-/// `{v, fixes, opts?}` -> the batch `ProcessedRun` (push every fix, then finish).
-pub fn process_run(request: &str) -> ApiResult {
-    let r: ProcessRunReq = parse_request(request)?;
-    for fix in &r.fixes {
-        check_fix(fix)?;
-    }
-    let cfg = build_config(r.opts)?;
-    let run = run_batch(&r.fixes, &cfg).map_err(run_err)?;
-    respond(&run)
+#[derive(Deserialize)]
+struct GradeReq {
+    points: Vec<HeightPoint>,
+}
+
+/// `{v, points}` -> the grade profile and descent of a run with terrain heights.
+pub fn grade_profile(request: &str) -> ApiResult {
+    let r: GradeReq = parse_request(request)?;
+    respond(&grades(&r.points))
 }
 
 /// `{v, opts?}` -> a new recorder.
@@ -336,11 +247,10 @@ mod tests {
     }
 
     #[test]
-    fn json_smoke_batch_and_recorder() {
+    fn json_smoke_recorder() {
         let fx: Vec<Value> = (0..10)
             .map(|i| json!({"t": i as f64, "lat": 47.6062 + (3.0 * i as f64) / 111319.49, "lon": -122.3321, "acc": 3.0}))
             .collect();
-        let batch = result(&process_run(&json!({"v": 1, "fixes": fx}).to_string()).unwrap());
         let mut rec = recorder_new(r#"{"v":1}"#).unwrap();
         for f in &fx {
             let mut req = f.clone();
@@ -348,14 +258,14 @@ mod tests {
             recorder_push_fix(&mut rec, &req.to_string()).unwrap();
         }
         let run = result(&recorder_finish(&mut rec).unwrap());
-        assert_eq!(batch["points"], run["points"]);
+        assert_eq!(run["points"].as_array().unwrap().len(), fx.len());
         assert!(recorder_push_fix(&mut rec, &json!({"v":1,"t":99,"lat":1,"lon":1,"acc":1}).to_string()).is_err());
     }
 
     #[test]
     fn typed_errors_and_non_finite_rejections() {
-        for bad in ["", "nope", "{}", r#"{"v":9}"#, r#"{"v":1}"#, r#"{"v":1,"fixes":[{"t":1e999,"lat":1,"lon":1,"acc":1}]}"#] {
-            assert!(matches!(process_run(bad), Err(ApiError::InvalidInput(_))), "{bad}");
+        for bad in ["", "nope", r#"{"v":9}"#] {
+            assert!(matches!(recorder_new(bad), Err(ApiError::InvalidInput(_))), "{bad}");
         }
         for opts in [
             json!({"fliter": {}}),
@@ -365,13 +275,12 @@ mod tests {
             json!({"workout": {"steps": [{"kind": "jog"}]}}),
             json!({"cues": {"everySec": -5}}),
         ] {
-            let req = json!({"v": 1, "fixes": [], "opts": opts}).to_string();
-            assert!(matches!(process_run(&req), Err(ApiError::InvalidInput(_))), "{opts}");
+            let req = json!({"v": 1, "opts": opts}).to_string();
+            assert!(matches!(recorder_new(&req), Err(ApiError::InvalidInput(_))), "{opts}");
         }
         assert!(matches!(
             check_fix(&Fix { t: f64::NAN, lat: 1.0, lon: 1.0, acc: 1.0, hr: None, cad: None, ele: None }),
             Err(ApiError::Evaluation(_))
         ));
-        assert!(matches!(finite("x", Some(f64::INFINITY)), Err(ApiError::Evaluation(_))));
     }
 }

@@ -11,7 +11,6 @@ use qala_core::engine::decay::{
     apply_input, decay_record, decay_value, muscle_tau, TAU_DAMAGE, TAU_FITNESS_LIFT,
     TAU_FITNESS_RUN, TAU_SYSTEMIC,
 };
-use qala_core::engine::e1rm::{best_observation, observe_set, rts_lookup, E1rmObservation};
 use qala_core::engine::kalman::{init_kalman, kalman_predict, kalman_update, theta_of};
 use qala_core::engine::readiness::{fatigue_local, predict_readiness};
 use qala_core::engine::running::{
@@ -22,7 +21,7 @@ use qala_core::engine::running::{
 };
 use qala_core::engine::session::{calibrate, log_session};
 use qala_core::engine::state::{
-    BestEffort, Checkin, EngineState, GradeSegment, KalmanState, SetLog, SrpeRtssPair, Workout,
+    BestEffort, Checkin, EngineState, GradeSegment, KalmanState, SrpeRtssPair, Workout,
 };
 use qala_core::time::days_between;
 use serde_json::{json, Map, Value};
@@ -101,10 +100,6 @@ fn text<'a>(obj: &'a Value, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("missing string {key}"))
 }
 
-fn flag(obj: &Value, key: &str) -> bool {
-    obj.get(key).and_then(Value::as_bool).unwrap_or(false)
-}
-
 /// The canon form of a number: non-finite values become strings, as in the goldens.
 fn out_num(x: f64) -> Value {
     if x.is_nan() {
@@ -120,21 +115,6 @@ fn out_num(x: f64) -> Value {
 
 fn out_opt(x: Option<f64>) -> Value {
     x.map_or(Value::Null, out_num)
-}
-
-fn set_log(v: &Value) -> SetLog {
-    SetLog {
-        w: req_num(v, "w"),
-        r: req_num(v, "r"),
-        rpe: opt_num(v, "rpe"),
-        target_rpe: opt_num(v, "targetRpe"),
-        target_reps_min: opt_num(v, "targetRepsMin"),
-        target_reps_max: opt_num(v, "targetRepsMax"),
-        completed: flag(v, "completed"),
-        warmup: flag(v, "warmup"),
-        tested1rm: flag(v, "tested1rm"),
-        joint_pain: flag(v, "jointPain"),
-    }
 }
 
 fn kalman_in(v: &Value) -> KalmanState {
@@ -165,13 +145,6 @@ fn kalman_out(k: &KalmanState) -> Value {
         "p0": out_num(k.p0), "k1": out_num(k.k1), "k2": out_num(k.k2),
         "thetaPrior": out_num(k.theta_prior), "P": p, "obs": out_num(k.obs), "R": out_num(k.r),
     })
-}
-
-fn observation_out(o: Option<E1rmObservation>) -> Value {
-    match o {
-        None => Value::Null,
-        Some(o) => json!({ "e1rm": out_num(o.e1rm), "tested": o.tested }),
-    }
 }
 
 fn efforts_in(v: &Value) -> Vec<BestEffort> {
@@ -359,36 +332,6 @@ fn run_decay(case: &Case) -> Result<Value, String> {
 #[test]
 fn golden_decay() {
     run_file("decay", None, run_decay);
-}
-
-// ---------------------------------------------------------------------------
-// e1rm.json
-// ---------------------------------------------------------------------------
-
-fn run_e1rm(case: &Case) -> Result<Value, String> {
-    let a = args(case);
-    Ok(match fn_name(case) {
-        "observeSet" => observation_out(observe_set(&set_log(&a["s"]))),
-        "bestObservation" => {
-            let sets: Vec<SetLog> = a["sets"]
-                .as_array()
-                .expect("sets")
-                .iter()
-                .map(set_log)
-                .collect();
-            observation_out(best_observation(&sets))
-        }
-        "rtsLookup" => {
-            let l = rts_lookup(req_num(a, "reps"), req_num(a, "rpe"));
-            json!({ "pct": out_opt(l.pct), "verified": l.verified, "useRule3Fallback": l.use_rule3_fallback })
-        }
-        other => return Err(format!("unknown e1rm fn {other}")),
-    })
-}
-
-#[test]
-fn golden_e1rm() {
-    run_file("e1rm", None, run_e1rm);
 }
 
 // ---------------------------------------------------------------------------

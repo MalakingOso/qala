@@ -1,27 +1,20 @@
 package com.qala.app.workout
 
 import android.app.AlarmManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import com.qala.app.MainActivity
-import com.qala.app.R
 import com.qala.data.model.Chime
 import com.qala.data.model.RestAlert
 import java.util.concurrent.atomic.AtomicInteger
 
 /*
- * The notifications and alarms around a workout (D34, S45). The alarms belong to the OS, so they fire when the process is gone; the
- * rest itself is in the workout draft, so Rest comes back where it was. The store sets two alarms per running rest, the warning a few
- * seconds before the end and the end, and drops both when the rest ends. A third thing is not an alarm: one ongoing notification
- * for the whole workout, which shows the rest as a system chronometer counting down (and the elapsed time counting up the rest of
- * the time), so it keeps running with nothing of ours alive. The alerts show only while the app is not on screen: inside the app the
- * shell buzzes instead. [RestSoundService] holds a countdown only so that its sounds can pause other music; nothing depends on it.
+ * The alarms around a workout (D34, S45). They belong to the OS, so they fire when the process is gone; the rest itself is in the
+ * workout draft, so Rest comes back where it was. The store sets two alarms per running rest, the warning a few seconds before the
+ * end and the end, and drops both when the rest ends. What they post, and the ongoing notification, are in Notifications.kt.
+ * The alerts show only while the app is not on screen: inside the app the shell buzzes instead. [RestSoundService] holds a
+ * countdown only so that its sounds can pause other music; nothing depends on it.
  */
 
 /** What the OS needs to know about a running rest to say, with the process gone, that it is nearly over and then over. */
@@ -57,17 +50,6 @@ interface RestAlarm {
         override fun cancel() {}
         override fun scheduleCardio(atMs: Long, alert: RestAlert, chime: Chime) {}
         override fun cancelCardio() {}
-    }
-}
-
-/** The one ongoing notification of a workout, from its first warm-up action or its opening to its finish or discard. */
-interface WorkoutNotifier {
-    /** Shows [notice], replacing the one showing; null takes the notification down. */
-    fun update(notice: WorkoutNotice?)
-
-    /** Nothing: the default for a container that has no Android context. */
-    object None : WorkoutNotifier {
-        override fun update(notice: WorkoutNotice?) {}
     }
 }
 
@@ -155,15 +137,6 @@ class AndroidRestAlarm(context: Context) : RestAlarm {
     }
 }
 
-/** The ongoing notification, posted by the store while the process is alive. */
-class AndroidWorkoutNotifier(context: Context) : WorkoutNotifier {
-    private val context = context.applicationContext
-
-    override fun update(notice: WorkoutNotice?) {
-        if (notice == null) WorkoutNotification.cancel(context) else WorkoutNotification.post(context, notice)
-    }
-}
-
 /**
  * Fires for the alarms. Unless the app is on screen, the warning posts a short-lived alerting notification, and the end and the
  * cardio post theirs. The sound is played here, pausing other music, when [RestSoundService] is there to allow it, and is the
@@ -215,184 +188,5 @@ class RestAlarmReceiver : BroadcastReceiver() {
         const val WARN = "warn"
         const val END = "end"
         const val CARDIO = "cardio"
-    }
-}
-
-/** The alerts: "Rest is over" and the warning before it. They are separate from the ongoing notification, which never makes a sound. */
-object RestNotification {
-    private const val ID = 7001
-    private const val WARN_ID = 7003
-    private const val CARDIO_ID = 7004
-
-    /** A channel's sound cannot be changed once it exists, so each chime has its own channel. The default chime keeps the first ids. */
-    private fun suffix(chime: Chime) = if (chime == Chime.Default) "" else "-${chime.wire}"
-
-    private fun named(name: String, chime: Chime) = if (chime == Chime.Default) name else "$name \u00B7 ${chime.label}"
-
-    /** The channel for the end of a rest, made if need be. One per alert too, as vibration is fixed with the sound. */
-    private fun endChannel(context: Context, manager: NotificationManager, alert: RestAlert, chime: Chime): String {
-        val sound = if (alert == RestAlert.Vibrate) Chime.Default else chime
-        val id = "rest-${alert.wire}${suffix(sound)}"
-        val name = when (alert) {
-            RestAlert.Vibrate -> "Rest timer, vibrate"
-            RestAlert.Sound -> "Rest timer, sound"
-            RestAlert.Both -> "Rest timer, sound and vibrate"
-        }
-        manager.createNotificationChannel(
-            NotificationChannel(id, named(name, sound), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Tells you the rest is over while Qala is in the background."
-                enableVibration(alert != RestAlert.Sound)
-                if (alert == RestAlert.Vibrate) setSound(null, null) else setSound(sound.soundUri(context), ChimeAudio)
-            },
-        )
-        return id
-    }
-
-    /** The warning is one short buzz and its chime, whatever the alert for the end is. */
-    private fun warnChannel(context: Context, manager: NotificationManager, chime: Chime): String {
-        val id = "rest-warning${suffix(chime)}"
-        manager.createNotificationChannel(
-            NotificationChannel(id, named("Rest warning", chime), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A short buzz and a sound a few seconds before a rest ends, while Qala is in the background."
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 120)
-                setSound(chime.soundUri(context), ChimeAudio)
-            },
-        )
-        return id
-    }
-
-    /** For an alert Qala plays itself: the notification shows, and buzzes when [buzz], with no sound of its own. */
-    private fun quietChannel(context: Context, manager: NotificationManager, buzz: Boolean, importance: Int): String {
-        val id = "rest-quiet-$importance-$buzz"
-        manager.createNotificationChannel(
-            NotificationChannel(id, if (buzz) "Rest alerts, sound and vibrate" else "Rest alerts, sound", importance).apply {
-                description = "Rest alerts whose sound Qala plays itself, pausing other music."
-                enableVibration(buzz)
-                if (buzz && importance == NotificationManager.IMPORTANCE_DEFAULT) vibrationPattern = longArrayOf(0, 120)
-                setSound(null, null)
-            },
-        )
-        return id
-    }
-
-    private fun channel(context: Context, manager: NotificationManager, alert: RestAlert, chime: Chime, played: Boolean) =
-        if (played) quietChannel(context, manager, alert != RestAlert.Sound, NotificationManager.IMPORTANCE_HIGH)
-        else endChannel(context, manager, alert, chime)
-
-    private fun open(context: Context) = PendingIntent.getActivity(
-        context, 2,
-        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_WORKOUT, true),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
-    fun post(context: Context, alert: RestAlert, text: String, chime: Chime, played: Boolean) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val notification = Notification.Builder(context, channel(context, manager, alert, chime, played))
-            .setSmallIcon(R.drawable.ic_stat_rest)
-            .setContentTitle("Rest is over")
-            .setContentText(text)
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(open(context))
-            .setAutoCancel(true)
-            .build()
-        manager.notify(ID, notification)
-    }
-
-    /** "Cardio is done": the warm-up's countdown ran out while the app was in the background, as the Alert setting says. */
-    fun postCardio(context: Context, alert: RestAlert, chime: Chime, played: Boolean) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val notification = Notification.Builder(context, channel(context, manager, alert, chime, played))
-            .setSmallIcon(R.drawable.ic_stat_rest)
-            .setContentTitle("Cardio is done")
-            .setContentText("On to soft tissue and mobility.")
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(open(context))
-            .setAutoCancel(true)
-            .build()
-        manager.notify(CARDIO_ID, notification)
-    }
-
-    /** "Rest ends in 10 s": gone by itself after those seconds, so a warning that was missed does not sit in the shade. */
-    fun postWarning(context: Context, seconds: Int, chime: Chime, played: Boolean) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val id = if (played) quietChannel(context, manager, true, NotificationManager.IMPORTANCE_DEFAULT) else warnChannel(context, manager, chime)
-        val notification = Notification.Builder(context, id)
-            .setSmallIcon(R.drawable.ic_stat_rest)
-            .setContentTitle("Rest ends in $seconds s")
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(open(context))
-            .setAutoCancel(true)
-            .setTimeoutAfter(seconds * 1000L)
-            .build()
-        manager.notify(WARN_ID, notification)
-    }
-
-    fun clear(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.cancel(ID)
-        manager.cancel(WARN_ID)
-        manager.cancel(CARDIO_ID)
-    }
-}
-
-/**
- * The ongoing notification of a workout: low importance, so it never sounds or pops up, with a system chronometer that counts
- * down during a rest and up the rest of the time. On Android 16 and later it asks to be a Live Update, which puts the clock on the
- * status bar and the lock screen. Tapping it opens the workout, or Rest while one is running.
- */
-object WorkoutNotification {
-    const val ID = 7002
-    private const val CHANNEL = "workout"
-
-    private var last: Notification? = null
-
-    /** Whether a workout's notification is up. */
-    val posted: Boolean get() = last != null
-
-    /** The notification as it reads now, for the service that shows it while a countdown runs. */
-    fun current(context: Context): Notification = last ?: build(context, WorkoutNotice("Workout", "Rest timer", null, System.currentTimeMillis()))
-
-    fun post(context: Context, notice: WorkoutNotice) {
-        val notification = build(context, notice)
-        last = notification
-        context.getSystemService(NotificationManager::class.java).notify(ID, notification)
-    }
-
-    private fun build(context: Context, notice: WorkoutNotice): Notification {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Workout in progress", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "The time of the workout, and the rest counting down between sets."
-                setShowBadge(false)
-            },
-        )
-        val open = PendingIntent.getActivity(
-            context, 4,
-            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_WORKOUT, true),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val countDown = notice.countDownToMs != null
-        val builder = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_rest)
-            .setContentTitle(notice.title)
-            .setContentText(notice.text)
-            .setCategory(Notification.CATEGORY_STOPWATCH)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setLocalOnly(true)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setChronometerCountDown(countDown)
-            .setWhen(notice.countDownToMs ?: notice.countUpFromMs)
-        // The request is Android 16 QPR2 (API 36.1) and later; before it the notification is an ordinary ongoing one.
-        if (Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) builder.setRequestPromotedOngoing(true)
-        return builder.build()
-    }
-
-    fun cancel(context: Context) {
-        last = null
-        context.getSystemService(NotificationManager::class.java).cancel(ID)
     }
 }

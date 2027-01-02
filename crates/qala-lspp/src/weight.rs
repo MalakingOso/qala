@@ -12,14 +12,13 @@
 use crate::equipment::{
     get_equipment_data_for_exercise_type, get_unit_or_default_for_exercise_type, smallest_plate,
 };
-use crate::exercise::{exercise_get, CustomExercises, ExerciseType};
-use crate::js::{js_max, js_min, js_number_to_string, js_parse_float, js_round, js_to_fixed, js_trim_end};
-use crate::types::exercise_view::custom_exercise_to_view;
+use crate::exercise::{exercise_get};
+use crate::js::{js_max, js_min, js_number_to_string, js_parse_float, js_round, js_trim_end};
 use crate::types::{
     IExerciseType, IPercentage, IPercentageUnit, IPlate, ISettings, IUnit, IWeight, ScriptValue,
     WeightOrNumber, WeightOrPct,
 };
-use crate::util::collection::{compress_array, sort};
+use crate::util::collection::{sort};
 use crate::util::math::{self, IAssignmentOp};
 
 /// `Weight_zero`
@@ -46,18 +45,6 @@ pub enum WeightKind {
     Percentage,
     Number,
 }
-
-/// An operation TS would throw on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeightError(pub String);
-
-impl std::fmt::Display for WeightError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for WeightError {}
 
 /// Result of `Weight_calculatePlates`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -89,26 +76,6 @@ pub fn build_any(value: f64, unit: UnitOrPct) -> WeightOrPct {
     }
 }
 
-/// `Weight_clone`
-pub fn clone(value: IWeight) -> IWeight {
-    build(value.value, value.unit)
-}
-
-/// `Weight_isOrPct`
-pub fn is_or_pct(v: &ScriptValue) -> bool {
-    !v.is_number()
-}
-
-/// `Weight_is`
-pub fn is(v: &ScriptValue) -> bool {
-    v.is_weight()
-}
-
-/// `Weight_isPct`
-pub fn is_pct(v: &ScriptValue) -> bool {
-    v.is_percentage()
-}
-
 /// `Weight_type`
 pub fn type_of(value: impl Into<ScriptValue>) -> WeightKind {
     match value.into() {
@@ -118,34 +85,8 @@ pub fn type_of(value: impl Into<ScriptValue>) -> WeightKind {
     }
 }
 
-/// `Weight_oppositeUnit`
-pub fn opposite_unit(unit: IUnit) -> IUnit {
-    match unit {
-        IUnit::Kg => IUnit::Lb,
-        IUnit::Lb => IUnit::Kg,
-    }
-}
-
 // ---------------------------------------------------------------------------
 // display and parsing
-
-/// `Weight_display`
-pub fn display(weight: impl Into<ScriptValue>, with_unit: bool) -> String {
-    match weight.into() {
-        ScriptValue::Number(n) => js_number_to_string(n),
-        ScriptValue::Percentage(p) => {
-            format!("{}{}", js_number_to_string(p.value), if with_unit { "%" } else { "" })
-        }
-        ScriptValue::Weight(w) => {
-            let v = js_number_to_string(js_parse_float(&js_to_fixed(w.value, 2)));
-            if with_unit {
-                format!("{} {}", v, w.unit.as_str())
-            } else {
-                v
-            }
-        }
-    }
-}
 
 /// `Weight_print`
 pub fn print(weight: impl Into<ScriptValue>) -> String {
@@ -161,14 +102,6 @@ pub fn print_null(weight: Option<ScriptValue>) -> String {
     match weight {
         None => String::new(),
         Some(w) => print(w),
-    }
-}
-
-/// `Weight_printOrNumber`: numbers print raw, weights with `print`.
-pub fn print_or_number(weight: impl Into<ScriptValue>) -> String {
-    match weight.into() {
-        ScriptValue::Number(n) => js_number_to_string(n),
-        other => print(other),
     }
 }
 
@@ -209,33 +142,6 @@ pub fn parse_pct(s: Option<&str>) -> Option<WeightOrPct> {
     parse(s).map(WeightOrPct::Weight)
 }
 
-fn is_strict_number(s: &str) -> bool {
-    let body = s.strip_prefix(['-', '+']).unwrap_or(s);
-    let (int, frac) = match body.split_once('.') {
-        Some((i, f)) => (i, Some(f)),
-        None => (body, None),
-    };
-    let all_digits = |x: &str| x.chars().all(|c| c.is_ascii_digit());
-    match frac {
-        None => !int.is_empty() && all_digits(int),
-        Some(f) => !f.is_empty() && all_digits(f) && all_digits(int),
-    }
-}
-
-/// `Weight_strictParse`: like `parse`, but the number must be a well-formed decimal.
-pub fn strict_parse(s: &str) -> Option<IWeight> {
-    let unit = ["kg", "lb"].iter().find(|u| s.ends_with(**u))?;
-    let num = js_trim_end(&s[..s.len() - 2]);
-    if !is_strict_number(num) {
-        return None;
-    }
-    let value = js_parse_float(num);
-    if !value.is_finite() {
-        return None;
-    }
-    Some(build(math::round_float(value, 2), to_unit(unit)))
-}
-
 // ---------------------------------------------------------------------------
 // conversion and arithmetic
 
@@ -247,33 +153,6 @@ pub fn convert_to(weight: IWeight, unit: IUnit) -> IWeight {
         build(js_round((weight.value * 2.205) / 0.5) * 0.5, unit)
     } else {
         build(js_round(weight.value / 2.205 / 0.5) * 0.5, unit)
-    }
-}
-
-/// `Weight_convertTo` for any value: numbers and percentages pass through.
-pub fn convert_value_to(weight: impl Into<ScriptValue>, unit: UnitOrPct) -> ScriptValue {
-    match (weight.into(), unit) {
-        (ScriptValue::Weight(w), UnitOrPct::Unit(u)) => ScriptValue::Weight(convert_to(w, u)),
-        (other, _) => other,
-    }
-}
-
-/// `Weight_operation` for two arguments, at least one a weight. The result
-/// is in the first weight's unit.
-pub fn operation(
-    weight: impl Into<WeightOrNumber>,
-    value: impl Into<WeightOrNumber>,
-    o: impl Fn(f64, f64) -> f64,
-) -> Result<IWeight, WeightError> {
-    match (weight.into(), value.into()) {
-        (WeightOrNumber::Number(a), WeightOrNumber::Weight(b)) => Ok(build(o(a, b.value), b.unit)),
-        (WeightOrNumber::Weight(a), WeightOrNumber::Number(b)) => Ok(build(o(a.value, b), a.unit)),
-        (WeightOrNumber::Weight(a), WeightOrNumber::Weight(b)) => {
-            Ok(build(o(a.value, convert_to(b, a.unit).value), a.unit))
-        }
-        (WeightOrNumber::Number(_), WeightOrNumber::Number(_)) => {
-            Err(WeightError("Weight.operation should never work with numbers only".to_string()))
-        }
     }
 }
 
@@ -380,16 +259,6 @@ pub fn eq_null(weight: Option<ScriptValue>, value: Option<ScriptValue>) -> bool 
     }
 }
 
-/// `Weight_eqeq`: same value and same unit, no conversion.
-pub fn eqeq(weight: IWeight, value: IWeight) -> bool {
-    weight.value == value.value && weight.unit == value.unit
-}
-
-/// `Weight_max`: the heaviest weight, `None` for an empty slice.
-pub fn max(weights: &[IWeight]) -> Option<IWeight> {
-    sort(weights, |a, b| compare_reverse(*a, *b)).first().copied()
-}
-
 fn op_wn(a: IWeight, b: f64, o: &dyn Fn(f64, f64) -> f64) -> ScriptValue {
     ScriptValue::Weight(build(o(a.value, b), a.unit))
 }
@@ -488,12 +357,6 @@ pub fn rpe_pct(reps: f64, rpe: f64) -> IPercentage {
     build_pct(math::round_to_005(rpe_multiplier(reps, rpe) * 100.0))
 }
 
-/// `Weight_calculateRepMax`
-pub fn calculate_rep_max(known_reps: f64, known_rpe: f64, known_weight: f64, target_reps: f64, target_rpe: f64) -> f64 {
-    let onerm = known_weight / rpe_multiplier(known_reps, known_rpe);
-    js_round(onerm * rpe_multiplier(target_reps, target_rpe))
-}
-
 /// `Weight_getOneRepMax` (`rpe` defaults to 10)
 pub fn get_one_rep_max(weight: IWeight, reps: f64, rpe: Option<f64>) -> IWeight {
     if reps == 0.0 {
@@ -505,39 +368,9 @@ pub fn get_one_rep_max(weight: IWeight, reps: f64, rpe: Option<f64>) -> IWeight 
     }
 }
 
-/// `Weight_getNRepMax`
-pub fn get_n_rep_max(one_rep_max: IWeight, reps: f64) -> IWeight {
-    if reps == 0.0 {
-        build(0.0, one_rep_max.unit)
-    } else if reps == 1.0 {
-        one_rep_max
-    } else {
-        round_to_005(multiply(one_rep_max, rpe_multiplier(reps, 10.0)))
-    }
-}
-
 /// `Weight_getTrainingMax`: 90% of the estimated 1RM, rounded to 0.05.
 pub fn get_training_max(weight: IWeight, reps: f64, settings: &ISettings) -> IWeight {
     round(multiply(get_one_rep_max(weight, reps, None), 0.9), settings, weight.unit, None)
-}
-
-/// `Weight_smartConvert`: converts between kg and lb with plate-friendly rounding.
-pub fn smart_convert(weight: IWeight, to_unit: IUnit) -> IWeight {
-    if weight.unit == to_unit {
-        return weight;
-    }
-    let value = weight.value;
-    if weight.unit == IUnit::Kg {
-        if value < 15.0 {
-            build(value * 2.0, to_unit)
-        } else {
-            build(math::round(value * 2.25, 5.0), to_unit)
-        }
-    } else if value < 15.0 {
-        build(math::round(value / 2.0, 0.25), to_unit)
-    } else {
-        build(math::round(value / 2.25, 2.5), to_unit)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -555,11 +388,7 @@ pub fn onerm(exercise_type: &IExerciseType, settings: &ISettings) -> IWeight {
     if let Some(rm) = settings.exercise_data.get(&exercise_type.to_key()).and_then(|d| d.rm1) {
         return convert_to(rm, settings.units);
     }
-    let mut custom = CustomExercises::new();
-    if let Some(c) = settings.exercises.get(&exercise_type.id) {
-        custom.insert(exercise_type.id.clone(), custom_exercise_to_view(c));
-    }
-    let e = exercise_get(&ExerciseType::from(exercise_type), &custom);
+    let e = exercise_get(exercise_type, &settings.exercises);
     match settings.units {
         IUnit::Kg => build(e.starting_weight_kg, IUnit::Kg),
         IUnit::Lb => build(e.starting_weight_lb, IUnit::Lb),
@@ -646,30 +475,6 @@ pub fn decrement(weight: IWeight, settings: &ISettings, exercise_type: Option<&I
         let rounding = exercise_type.map(|t| default_rounding(t, settings)).unwrap_or(1.0);
         build(round_weight.value - rounding, round_weight.unit)
     }
-}
-
-/// `Weight_platesWeight`
-pub fn plates_weight(plates: &[IPlate]) -> IWeight {
-    let unit = plates.first().map(|p| p.weight.unit).unwrap_or(IUnit::Lb);
-    plates
-        .iter()
-        .fold(build(0.0, unit), |memo, plate| add(memo, multiply(plate.weight, plate.num)))
-}
-
-/// `Weight_formatOneSide`: plates for one side as `"45/2x25/10"`. Returns an
-/// empty string instead of looping forever when the multiplier is not positive.
-pub fn format_one_side(settings: &ISettings, plates_arr: &[IPlate], exercise_type: &IExerciseType) -> String {
-    let equipment = get_equipment_data_for_exercise_type(settings, Some(exercise_type));
-    let mut plates = sort(plates_arr, |a, b| compare_reverse(a.weight, b.weight));
-    let multiplier = equipment.map(|e| e.multiplier).unwrap_or(1.0);
-    let mut arr: Vec<f64> = Vec::new();
-    if multiplier > 0.0 {
-        while let Some(plate) = plates.iter_mut().find(|p| p.num >= multiplier) {
-            arr.push(plate.weight.value);
-            plate.num -= multiplier;
-        }
-    }
-    compress_array(&arr, 3).join("/")
 }
 
 /// `Weight_calculatePlates`: the plates (one side, times the multiplier) and
@@ -857,7 +662,6 @@ fn calculate_plates_internal_fast(
     plates
 }
 
-
 impl From<IPercentageUnit> for UnitOrPct {
     fn from(_: IPercentageUnit) -> Self {
         UnitOrPct::Percent
@@ -873,16 +677,11 @@ mod tests {
     fn handpicked() {
         assert_eq!(convert_to(build(100.0, IUnit::Kg), IUnit::Lb), build(220.5, IUnit::Lb));
         assert_eq!(convert_to(build(225.0, IUnit::Lb), IUnit::Kg), build(102.0, IUnit::Kg));
-        assert_eq!(display(build(100.0, IUnit::Lb), true), "100 lb");
-        assert_eq!(display(build(12.345, IUnit::Kg), false), "12.35");
-        assert_eq!(display(IPercentage::new(85.0), true), "85%");
         assert!(gt(build(100.0, IUnit::Kg), build(200.0, IUnit::Lb)));
         assert!(!gt(build(100.0, IUnit::Kg), IPercentage::new(1.0)));
         assert!(gt(5.0, build(2.0, IUnit::Kg)));
         assert_eq!(parse("12.5 kg"), Some(build(12.5, IUnit::Kg)));
         assert_eq!(parse("1.2.3lb"), Some(build(1.2, IUnit::Lb)));
-        assert_eq!(strict_parse("1.2.3lb"), None);
-        assert_eq!(strict_parse("+.5kg"), Some(build(0.5, IUnit::Kg)));
         assert_eq!(rpe_multiplier(1.0, 10.0), 1.0);
         assert_eq!(rpe_multiplier(5.0, 8.0), 0.8124056000000001);
         assert_eq!(json!(ZERO), json!({"value": 0, "unit": "lb"}));

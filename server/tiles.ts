@@ -4,8 +4,9 @@
 // support, since MapLibre and the PMTiles client fetch by byte range.
 
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { requireUser } from "./auth.ts";
+import { isCrossSite, requireUser } from "./auth.ts";
 import { type CommandRunner, createGate, runCommand } from "./exec.ts";
+import { sendFile } from "./static.ts";
 
 const PMTILES_TYPE = "application/octet-stream";
 const MVT_TYPE = "application/vnd.mapbox-vector-tile";
@@ -40,36 +41,6 @@ export function resolveTilePath(
   return `${base}/${parts.join("/")}`;
 }
 
-interface RangeSpec {
-  start: number;
-  end: number; // inclusive
-}
-
-/**
- * Parse a single `bytes=a-b`, `a-` or `-n` range against `size`. Null means
- * serve the whole file: no header, another unit, or syntax we do not
- * understand, which RFC 9110 lets us ignore.
- */
-export function parseRange(
-  header: string | null,
-  size: number,
-): RangeSpec | "unsatisfiable" | null {
-  if (header === null) return null;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m || (m[1] === "" && m[2] === "")) return null;
-  if (m[1] === "") {
-    // Suffix range: last n bytes.
-    const n = Number(m[2]);
-    if (n === 0 || size === 0) return "unsatisfiable";
-    return { start: Math.max(0, size - n), end: size - 1 };
-  }
-  const start = Number(m[1]);
-  if (start >= size) return "unsatisfiable";
-  const end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
-  if (end < start) return null;
-  return { start, end };
-}
-
 /** Serve GET/HEAD for one tile file with Range support. */
 export async function serveTileFile(
   req: Request,
@@ -90,37 +61,8 @@ export async function serveTileFile(
   if (!st.isFile()) {
     return Response.json({ error: "tile not found" }, { status: 404 });
   }
-  const size = st.size;
   const type = filePath.endsWith(".pmtiles") ? PMTILES_TYPE : MVT_TYPE;
-  const baseHeaders = { "content-type": type, "accept-ranges": "bytes" };
-
-  const range = parseRange(req.headers.get("range"), size);
-  if (range === "unsatisfiable") {
-    return Response.json(
-      { error: "invalid range" },
-      { status: 416, headers: { "content-range": `bytes */${size}` } },
-    );
-  }
-  if (range === null) {
-    const headers = new Headers({
-      ...baseHeaders,
-      "content-length": String(size),
-    });
-    if (req.method === "HEAD") return new Response(null, { headers });
-    return new Response(await Bun.file(filePath).arrayBuffer(), { headers });
-  }
-  const len = range.end - range.start + 1;
-  const headers = new Headers({
-    ...baseHeaders,
-    "content-length": String(len),
-    "content-range": `bytes ${range.start}-${range.end}/${size}`,
-  });
-  if (req.method === "HEAD") {
-    return new Response(null, { status: 206, headers });
-  }
-  const body = await Bun.file(filePath).slice(range.start, range.end + 1)
-    .arrayBuffer();
-  return new Response(body, { status: 206, headers });
+  return await sendFile(req, filePath, st.size, { "content-type": type });
 }
 
 // ---- regions cut on demand ----
@@ -207,11 +149,7 @@ export function createRegionHandler(
       return Response.json({ error: "method not allowed" }, { status: 405 });
     }
     requireUser(req);
-    // Browsers send this and the phone does not. The identity header alone would let any page open on the tailnet in.
-    const site = req.headers.get("sec-fetch-site");
-    if (site !== null && site !== "same-origin" && site !== "none") {
-      return Response.json({ error: "cross-site request" }, { status: 403 });
-    }
+    if (isCrossSite(req)) return Response.json({ error: "cross-site request" }, { status: 403 });
     const query = new URL(req.url).searchParams;
     const lat = Number(query.get("lat") || NaN);
     const lon = Number(query.get("lon") || NaN);

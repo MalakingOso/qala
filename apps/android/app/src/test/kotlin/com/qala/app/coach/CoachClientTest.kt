@@ -8,12 +8,12 @@ import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,7 +33,7 @@ class CoachClientTest {
     private val request = CoachRequest(
         message = "Why 245 on squat today?",
         thread = listOf(WireTurn(Who.You, "How is my recovery looking?"), WireTurn(Who.Coach, "Readiness is fine, but your quads are still sore from Friday.")),
-        context = CoachRequestContext("Lower A", "recovery 7, quads 4", WireLift("Squat top set", 245.0, "lb", 4, 4, 8.0), listOf(WireMemory("2026-09-12", "user", "Sleeps 6 h on weeknights."))),
+        context = CoachRequestContext("Lower A", "recovery 7, quads 4", WireLift("Squat top set", 245.0, "lb", 4, 4, 8.0)),
     )
 
     private fun normalised(e: JsonElement): Any? = when (e) {
@@ -60,7 +60,10 @@ class CoachClientTest {
 
     @Test
     fun goldenFixturesWireContractAndErrorClassification() {
-        assertEquals(normalised(CoachJson.parseToJsonElement(fixture("ask_request.json"))), normalised(CoachJson.parseToJsonElement(CoachJson.encodeToString(request))))
+        // The fixture is shared with the server, which also takes a memory list; the phone keeps none.
+        val ask = CoachJson.parseToJsonElement(fixture("ask_request.json")).jsonObject
+        val expected = JsonObject(ask + ("context" to JsonObject(ask.getValue("context").jsonObject - "memory")))
+        assertEquals(normalised(expected), normalised(CoachJson.parseToJsonElement(CoachJson.encodeToString(request))))
         assertEquals("""{"message":"hi"}""", CoachJson.encodeToString(CoachRequest("hi")))
 
         val ok = (parseCoachResult(200, fixture("ask_ok.json")) as CoachResult.Answer).response

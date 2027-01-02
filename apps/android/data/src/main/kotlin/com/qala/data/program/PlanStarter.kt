@@ -33,17 +33,24 @@ object StartingWeights {
         for (lift in plan.startingLifts) {
             val weight = entered[lift.key] ?: continue
             if (weight == prefill(lift, exerciseData, unit)) continue
-            val rm1 = buildJsonObject {
-                // Rounded up: LS++ rounds a prescribed weight down, so a 1RM that falls short by a hair costs a plate.
-                put("value", Math.ceil(weight / lift.share * 100) / 100.0)
-                put("unit", unit.name.lowercase())
-            }
-            val entry = (merged[lift.key] as? JsonObject) ?: JsonObject(emptyMap())
-            merged = JsonObject(merged + (lift.key to JsonObject(entry + ("rm1" to rm1))))
+            merged = withOneRepMax(merged, lift.key, weight, lift.share, unit)
             changed = true
         }
         return merged.takeIf { changed }
     }
+}
+
+/**
+ * [exerciseData] with the 1RM of the lift [key] worked out from a [weight] that is [share] of it; the other fields of its entry stay.
+ * Rounded up: LS++ rounds a prescribed weight down, so a 1RM that falls short by a hair costs a plate.
+ */
+internal fun withOneRepMax(exerciseData: JsonObject, key: String, weight: Double, share: Double, unit: WeightUnit): JsonObject {
+    val rm1 = buildJsonObject {
+        put("value", Math.ceil(weight / share * 100) / 100.0)
+        put("unit", unit.name.lowercase())
+    }
+    val entry = exerciseData[key] as? JsonObject ?: JsonObject(emptyMap())
+    return JsonObject(exerciseData + (key to JsonObject(entry + ("rm1" to rm1))))
 }
 
 sealed interface StartResult {

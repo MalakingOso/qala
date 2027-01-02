@@ -1,12 +1,12 @@
 """Trim and shrink the equipment renders from build_gear.py into WebP.
 
-    python3 assets/3d/pack_gear.py /tmp/qala-gear apps/web/public/gear apps/web/src/shared/gearSprites.json
+    python3 assets/3d/pack_gear.py /tmp/qala-gear assets/sprites/gear assets/sprites/gear.json
 
 Each render is cropped to its visible pixels and scaled so its long edge is
 LONG px, or 900 for the lifting gear (about three times the largest size the app
 shows it at, for sharp phone screens). The dumbbells of each weight (`dumbbells_25`)
 are all halved instead, which keeps the one scale they were rendered at. The JSON lists each file with its width and height, which
-`shared/gear.tsx` uses to size the image before it loads. Items not in this
+`scripts/gear_to_kotlin.ts` puts in the Android table. Items not in this
 render keep their file and their entry, so `--only` renders pack on their own.
 """
 

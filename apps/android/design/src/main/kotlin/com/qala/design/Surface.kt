@@ -24,37 +24,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The Beamer surface (DESIGN 1): a flat fill, a border drawn inside the box, and a hard offset shadow with no blur
- * and no elevation. The shadow is painted behind the box, so an opaque [fill] hides the part under it. Nothing here
- * clips, so the shadow may spill outside the layout bounds; leave room for it.
+ * The Beamer surface (DESIGN 1): a flat fill and a border drawn inside the box.
  */
 fun Modifier.beamerSurface(
     fill: Color,
     border: Color,
     radius: Dp,
-    shadow: QalaShadow? = null,
     borderWidth: Dp = QalaTokens.borderWidth,
-): Modifier = drawBehind { drawBeamerBox(fill, border, radius, shadow, borderWidth) }
+): Modifier = drawBehind { drawBeamerBox(fill, border, radius, borderWidth) }
 
-private fun DrawScope.drawBeamerBox(fill: Color, border: Color, radius: Dp, shadow: QalaShadow?, borderWidth: Dp) {
+private fun DrawScope.drawBeamerBox(fill: Color, border: Color, radius: Dp, borderWidth: Dp) {
     val corner = CornerRadius(radius.toPx())
-    if (shadow != null) {
-        val ring = shadow.ringWidth.toPx()
-        if (ring > 0f) {      // CSS paints the second box-shadow layer (the ring) underneath the offset one
-            drawRoundRect(
-                color = shadow.ringColor,
-                topLeft = Offset(-ring, -ring),
-                size = Size(size.width + 2 * ring, size.height + 2 * ring),
-                cornerRadius = CornerRadius(corner.x + ring),
-            )
-        }
-        drawRoundRect(
-            color = shadow.color,
-            topLeft = Offset(shadow.dx.toPx(), shadow.dy.toPx()),
-            size = size,
-            cornerRadius = corner,
-        )
-    }
     drawRoundRect(color = fill, size = size, cornerRadius = corner)
     val w = borderWidth.toPx()
     if (w > 0f) {
@@ -73,7 +53,6 @@ private fun DrawScope.drawBeamerBox(fill: Color, border: Color, radius: Dp, shad
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
-    hero: Boolean = false,
     contentPadding: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {

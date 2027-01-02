@@ -20,10 +20,6 @@ interface LiftSessionDao {
     @Query("SELECT * FROM lift_session WHERE deleted = 0 ORDER BY startedAtMs, id")
     fun observeAll(): Flow<List<LiftSessionWithEntries>>
 
-    /** Session rows alone, for callers that only need dates and flags. */
-    @Query("SELECT * FROM lift_session WHERE deleted = 0 ORDER BY startedAtMs, id")
-    fun observeRows(): Flow<List<LiftSessionEntity>>
-
     @Query("SELECT * FROM lift_session WHERE id = :id")
     suspend fun row(id: String): LiftSessionEntity?
 
@@ -54,6 +50,10 @@ interface RunSessionDao {
 
     @Upsert
     suspend fun upsert(run: RunSessionEntity)
+
+    /** Saved runs that have stored fixes and no grade profile yet. */
+    @Query("SELECT * FROM run_session WHERE deleted = 0 AND gradeProfileJson IS NULL AND id IN (SELECT runId FROM run_fix)")
+    suspend fun withoutGrades(): List<RunSessionEntity>
 }
 
 @Dao
@@ -68,6 +68,9 @@ interface RunFixDao {
     /** A manual advance followed the newest fix of the run. */
     @Query("UPDATE run_fix SET advances = advances + 1 WHERE runId = :runId AND tMs = (SELECT MAX(tMs) FROM run_fix WHERE runId = :runId)")
     suspend fun advanceLast(runId: String)
+
+    @Query("UPDATE run_fix SET ele = :ele WHERE runId = :runId AND tMs = :tMs")
+    suspend fun setEle(runId: String, tMs: Long, ele: Double?)
 
     @Query("DELETE FROM run_fix WHERE runId = :runId")
     suspend fun deleteRun(runId: String)

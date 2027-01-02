@@ -1,14 +1,5 @@
 package com.qala.app.workout
 
-import com.qala.app.exercise.gearOf
-import com.qala.design.GearSlot
-import com.qala.design.KitType
-import com.qala.app.settings.KitField
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,15 +22,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
+import com.qala.app.exercise.gearOf
 import com.qala.data.core.CatalogExercise
 import com.qala.data.core.ExerciseCatalog
 import com.qala.design.ChoiceChip
+import com.qala.design.GearSlot
+import com.qala.design.KitField
+import com.qala.design.KitType
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaSheet
@@ -90,7 +89,6 @@ fun AddExerciseSheet(open: Boolean, onClose: () -> Unit, onAdded: () -> Unit) {
                     equipment = null
                     onAdded()
                 },
-                large = true,
                 enabled = picked != null,
             )
         },

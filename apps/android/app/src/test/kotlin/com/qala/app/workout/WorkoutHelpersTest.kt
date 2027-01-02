@@ -1,5 +1,11 @@
 package com.qala.app.workout
 
+import com.qala.app.exercise.dumbbellsOf
+import com.qala.app.formatWeight
+import com.qala.app.plates.PlateMath
+import com.qala.app.plates.plateChangeLine
+import com.qala.app.plates.plateLine
+import com.qala.app.plates.plateLoadsNote
 import com.qala.data.model.BarKind
 import com.qala.data.model.GymSettings
 import com.qala.data.model.OwnedEquipment
@@ -8,10 +14,8 @@ import com.qala.data.model.WarmupSettings
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.ExerciseClass
 import com.qala.data.program.LastSet
-import com.qala.app.exercise.dumbbellsOf
 import com.qala.design.QalaGear
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,7 +23,7 @@ import org.junit.Test
 
 /** Pure Kotlin workout helpers: warmup settings mapping, plate UI lines, formatting, and HandOverCurve. */
 class WorkoutHelpersTest {
-    private val squat = WarmupExercise("squat", "Squat", ExerciseClass.Main, listOf("quads", "glutes"), 150.0, 3.0, "3", 200.0)
+    private val squat = WarmupExercise("squat", "Squat", ExerciseClass.Main, listOf("quads", "glutes"), 150.0, 3.0, 200.0)
 
     @Test
     fun dumbbellsShowTheWeightOnlyWhenTheRackHasIt() {

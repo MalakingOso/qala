@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -44,16 +43,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.qala.data.core.PlateEntry
 import com.qala.data.model.BarKind
 import com.qala.design.Qala
-import com.qala.design.QalaText
-import com.qala.design.QalaType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -87,15 +82,12 @@ internal fun rememberSprites(files: List<String>): State<Map<String, ImageBitmap
 }
 
 /**
- * The loaded sleeve at a fixed [height]: the one place the plate sprites are laid out. A drawing that is not [labelled] is hung from
- * the top of its box and the box is as tall as the fullest sleeve needs ([sleeveDepth]), which can be a little over [height]; whatever
- * is set under it then clears the plates and the floor at any load. With [animated] each plate slides to its
- * place as the load changes and a new plate slides on, so a stepper that moves the weight moves only the plates. The
- * [labelled] weights under the inner plates are for the large drawing; a small one leaves them to the numbers beside it. The bar runs back from the
- * collar and fades out toward the edge.
- * On a dark ground the bar is silver, on a light one black ([Qala.onDark]).
- * [floorColor] replaces the ellipse the bar sits on (a dark one, over the wash), and [labelColor] the weights under the plates (a light
- * one, over a dark ground).
+ * The loaded sleeve at a fixed [height]: the one place the plate sprites are laid out. It is hung from the top of its box and the box
+ * is as tall as the fullest sleeve needs ([sleeveDepth]), which can be a little over [height]; whatever is set under it then clears the
+ * plates and the floor at any load. Each plate slides to its place as the load changes and a new plate slides on, so a stepper that
+ * moves the weight moves only the plates. The bar runs back from the collar and fades out toward the edge.
+ * On a dark ground the bar is silver, on a light one black ([Qala.onDark]). [floorColor] replaces the ellipse the bar sits on (a dark
+ * one, over the wash).
  */
 @Composable
 fun LoadedSleeve(
@@ -104,20 +96,17 @@ fun LoadedSleeve(
     modifier: Modifier = Modifier,
     height: Dp = DrawHeightDp.dp,
     bar: BarKind = BarKind.Straight,
-    labelled: Boolean = false,
-    animated: Boolean = true,
     description: String? = null,
     floorColor: Color? = null,
-    labelColor: Color? = null,
 ) {
     val c = Qala.colors
     val silver = Qala.onDark
     BoxWithConstraints(
         modifier
-            .height(sleeveDepth(height.value, labelled, bar).dp)
+            .height(sleeveDepth(height.value, bar).dp)
             .semantics { if (description != null) contentDescription = description else hideFromAccessibility() },
     ) {
-        val layout = remember(perSide, bar, maxWidth, inventory, height, labelled, silver) { plateLayout(perSide, bar, maxWidth.value, inventory, height.value, labelled, silver) }
+        val layout = remember(perSide, bar, maxWidth, inventory, height, silver) { plateLayout(perSide, bar, maxWidth.value, inventory, height.value, silver) }
         // The plates on the bar when the drawing is first shown are there already; only what is loaded after that slides on.
         val there = remember { layout.draws.map { it.z }.filter { it in PlateZ }.toSet() }
         val bitmaps by rememberSprites(layout.draws.map { it.sprite.file }.distinct())
@@ -132,7 +121,7 @@ fun LoadedSleeve(
         }
         for (draw in layout.draws.filter { it.z < SleeveEndZ }.sortedBy { it.z }) {
             val bitmap = bitmaps[draw.sprite.file] ?: continue
-            if (animated && draw.z in PlateZ) {
+            if (draw.z in PlateZ) {
                 key(draw.z) { PlateSpriteImage(bitmap, draw, there = draw.z in there) }
             } else {
                 StillSprite(bitmap, draw, fadeFrom = layout.fadeFrom.takeIf { draw.z == BackZ })
@@ -164,17 +153,6 @@ fun LoadedSleeve(
                 val bitmap = bitmaps[draw.sprite.file] ?: continue
                 StillSprite(bitmap, draw)
             }
-        }
-        for (label in layout.labels) {
-            QalaText(
-                label.text,
-                style = QalaType.log.copy(fontSize = 10.sp),
-                color = labelColor ?: Qala.colors.fgMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .offset(x = (label.centerX - 14f).dp, y = label.top.dp)
-                    .width(28.dp),
-            )
         }
     }
 }

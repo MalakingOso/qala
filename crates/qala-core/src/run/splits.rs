@@ -5,6 +5,7 @@
 //! between its boundary crossings. A trailing partial split is included when it reaches
 //! `min_partial_m`.
 
+use serde::Deserialize;
 use super::{FilteredPoint, Split};
 
 /// Metres per mile (the default split unit).
@@ -17,7 +18,8 @@ pub const KM_M: f64 = 1000.0;
 pub const MAX_SPLITS: usize = 100_000;
 
 /// Optional overrides; `None` keeps the default.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SplitOptions {
     /// Boundary spacing in metres. Default one mile.
     pub split_m: Option<f64>,

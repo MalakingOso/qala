@@ -1,8 +1,8 @@
-// Reading an uploaded file from a request with a hard size cap. The cap is
-// enforced while reading, not from Content-Length, which a client can omit or
-// lie about.
+// Reading a request body (an upload, or a JSON route's text) with a hard size
+// cap. The cap is enforced while reading, not from Content-Length, which a
+// client can omit or lie about.
 //
-// Two shapes are accepted: the file as the raw request body (what the web app
+// An upload comes in two shapes: the file as the raw request body (what the web app
 // sends and `curl --data-binary` does), or a multipart form with a `file` part
 // (`curl -F file=@clip.wav`).
 
@@ -127,6 +127,55 @@ export interface ReadOptions {
 }
 
 /**
+ * The whole body, at most `maxBytes` bytes plus `slack` (multipart framing adds
+ * a little to the file itself), or an UploadError: 400 for a Content-Length that
+ * is not a number, 413 over the cap, 408 when it does not arrive in time.
+ */
+async function readBody(
+  req: Request,
+  maxBytes: number,
+  options: ReadOptions,
+  slack = 0,
+): Promise<Uint8Array<ArrayBuffer>> {
+  // Content-Length is only a shortcut for an honest client. The real cap is
+  // the bounded read, which also covers chunked bodies with no header.
+  const declared = req.headers.get("content-length");
+  const bad = declared !== null && !/^\d{1,15}$/.test(declared.trim());
+  if (bad || Number(declared) > maxBytes + slack) {
+    // Not awaited: a stalled source may never settle its cancel.
+    req.body?.cancel().catch(() => {});
+    throw bad
+      ? new UploadError(400, "invalid Content-Length")
+      : new UploadError(413, `upload is larger than ${describe(maxBytes)}`);
+  }
+  if (req.body === null) return new Uint8Array(0);
+  return await readCapped(
+    req.body,
+    maxBytes + slack,
+    options.timeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS,
+    options.idleTimeoutMs ?? DEFAULT_UPLOAD_IDLE_MS,
+  );
+}
+
+export type BodyResult =
+  | { ok: true; text: string }
+  | { ok: false; status: number; error: string };
+
+/** The request body as UTF-8 text, at most `maxBytes` bytes, for the JSON routes. */
+export async function readTextCapped(
+  req: Request,
+  maxBytes: number,
+): Promise<BodyResult> {
+  try {
+    const bytes = await readBody(req, maxBytes, {});
+    return { ok: true, text: new TextDecoder().decode(bytes) };
+  } catch (err) {
+    if (!(err instanceof UploadError)) throw err;
+    return { ok: false, status: err.status, error: err.message };
+  }
+}
+
+/**
  * Read the upload, or throw an UploadError carrying the HTTP status: 413 over
  * the cap, 408 when the body does not finish inside `timeoutMs` or goes quiet
  * for `idleTimeoutMs`.
@@ -136,27 +185,8 @@ export async function readUpload(
   maxBytes: number,
   options: ReadOptions = {},
 ): Promise<Upload> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
-  const idleMs = options.idleTimeoutMs ?? DEFAULT_UPLOAD_IDLE_MS;
-  // Content-Length is only a shortcut for an honest client. The real cap is
-  // the bounded read below, which also covers chunked bodies with no header.
-  // A header that is present but not a plain non-negative integer is refused.
-  const declared = req.headers.get("content-length");
-  if (declared !== null) {
-    if (!/^\d{1,15}$/.test(declared.trim())) {
-      throw new UploadError(400, "invalid Content-Length");
-    }
-    // Multipart framing adds a little to the file itself.
-    if (Number(declared) > maxBytes + 1024) {
-      throw new UploadError(
-        413,
-        `upload is larger than ${describe(maxBytes)}`,
-      );
-    }
-  }
-  if (req.body === null) throw new UploadError(400, "the upload is empty");
   const contentType = req.headers.get("content-type") ?? "";
-  const raw = await readCapped(req.body, maxBytes + 1024, timeoutMs, idleMs);
+  const raw = await readBody(req, maxBytes, options, 1024);
   if (/^multipart\/form-data/i.test(contentType)) {
     let form: FormData;
     try {

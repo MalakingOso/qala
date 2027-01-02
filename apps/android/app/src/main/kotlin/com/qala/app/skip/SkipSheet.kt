@@ -29,11 +29,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
-import com.qala.app.settings.KitField
 import com.qala.app.settings.Meta
 import com.qala.app.settings.SwitchRow
 import com.qala.app.today.muscleName
 import com.qala.data.model.SkipReason
+import com.qala.design.KitField
 import com.qala.design.KitGrid
 import com.qala.design.KitLink
 import com.qala.design.KitType

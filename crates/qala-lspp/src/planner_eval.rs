@@ -20,19 +20,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
 
-use crate::exercise::{exercise_to_key, CustomExercises, ExerciseType};
+
 use crate::js::{js_parse_int, js_sort_by, js_trim};
 use crate::planner_exercise_eval::{
     get_line_and_offset_at, planner_key_from_exercise_variations, planner_key_from_full_name_with,
-    IPlannerEvalFullResult, IPlannerExerciseEvaluatorDay, IPlannerExerciseEvaluatorWeek,
-    PlannerExerciseEvaluator, PlannerExerciseEvaluatorMode,
+    PlannerExerciseEvaluator,
 };
 use crate::planner_parse;
 use crate::planner_program_exercise as pe;
 use crate::progress::{create_empty_script_bindings, create_script_functions};
 use crate::script_runner::ScriptRunner;
-use crate::types::exercise_view::custom_exercise_to_view;
-use crate::types::{
+use crate::types::{IAllCustomExercises, 
     IDayData, IDayDataRequired, IEither, IErrorKind, IPlannerEvalResult, IPlannerProgram,
     IPlannerProgramDay, IPlannerProgramExercise, IPlannerProgramExerciseWarmupSet,
     IPlannerProgramReuse, IPlannerProgramReuseSource, IPlannerReuseSection, IPlannerSyntaxPointer,
@@ -49,13 +47,6 @@ type Res<T> = Result<T, PlannerSyntaxError>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannerEvalOutput {
     pub evaluated_weeks: Vec<Vec<IPlannerEvalResult>>,
-    pub exercise_full_names: Vec<String>,
-}
-
-/// `{ evaluatedWeeks, exerciseFullNames }` of `PlannerEvaluator_evaluateFull`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlannerEvalFullOutput {
-    pub evaluated_weeks: IPlannerEvalFullResult,
     pub exercise_full_names: Vec<String>,
 }
 
@@ -86,28 +77,6 @@ pub fn compare_exercise_order(ex1: ExerciseOrderKey, ex2: ExerciseOrderKey) -> i
     (if ex1.is_repeat.unwrap_or(false) { 0 } else { 1 }) - (if ex2.is_repeat.unwrap_or(false) { 0 } else { 1 })
 }
 
-/// `PlannerEvaluator_getFirstError`: the last failing day, like the TS loop.
-pub fn get_first_error(evaluated_weeks: &[Vec<IPlannerEvalResult>]) -> Option<&PlannerSyntaxError> {
-    let mut error = None;
-    for week in evaluated_weeks {
-        for day in week {
-            if let IEither::Failure(e) = day {
-                error = Some(e);
-            }
-        }
-    }
-    error
-}
-
-/// `PlannerEvaluator_getDayIndexFromWeekAndDayInWeekIndex`
-pub fn get_day_index_from_week_and_day_in_week_index(
-    evaluated_weeks: &[Vec<IPlannerEvalResult>],
-    week_index: usize,
-    day_in_week_index: usize,
-) -> Option<usize> {
-    day_index_of(evaluated_weeks.iter().map(|w| w.len()), week_index, day_in_week_index)
-}
-
 fn day_index_of(week_lens: impl Iterator<Item = usize>, week_index: usize, day_in_week_index: usize) -> Option<usize> {
     let mut day_index = 0;
     for (i, len) in week_lens.enumerate() {
@@ -123,7 +92,7 @@ fn day_index_of(week_lens: impl Iterator<Item = usize>, week_index: usize, day_i
 
 /// `PlannerEvaluator_changeExerciseName`
 pub fn change_exercise_name(text: &str, from: &str, to: &str, settings: &ISettings) -> String {
-    let evaluator = PlannerExerciseEvaluator::new(text, settings, PlannerExerciseEvaluatorMode::PerDay, None);
+    let evaluator = PlannerExerciseEvaluator::new(text, settings, None);
     let tree = planner_parse::parse(text);
     evaluator.change_exercise_name(&tree, from, to)
 }
@@ -137,7 +106,7 @@ pub fn evaluate_day(
 ) -> IPlannerEvalResult {
     let tree = planner_parse::parse(&day.exercise_text);
     let mut evaluator =
-        PlannerExerciseEvaluator::new(&day.exercise_text, settings, PlannerExerciseEvaluatorMode::PerDay, Some(day_data));
+        PlannerExerciseEvaluator::new(&day.exercise_text, settings, Some(day_data));
     match evaluator.evaluate(&tree, uid) {
         IEither::Success(weeks) => {
             let exercises = weeks
@@ -164,48 +133,6 @@ pub fn force_evaluate(planner: &IPlannerProgram, settings: &ISettings, uid: &mut
 /// `PlannerEvaluator_evaluate` (the TS memoizes by program text; there is no cache here).
 pub fn evaluate(planner: &IPlannerProgram, settings: &ISettings, uid: &mut dyn UidSource) -> PlannerEvalOutput {
     force_evaluate(planner, settings, uid)
-}
-
-/// `PlannerEvaluator_evaluateFull`
-pub fn evaluate_full(full_program_text: &str, settings: &ISettings, uid: &mut dyn UidSource) -> PlannerEvalFullOutput {
-    let mut ctx = Ctx::new(settings);
-    let full = ctx.full_weeks(full_program_text, uid);
-    let names = |ctx: &Ctx| ctx.meta.full_names.iter().cloned().collect::<Vec<String>>();
-    let (shape, id_weeks) = match full {
-        Err(e) => {
-            return PlannerEvalFullOutput {
-                evaluated_weeks: IEither::Failure(e),
-                exercise_full_names: names(&ctx),
-            }
-        }
-        Ok(pair) => pair,
-    };
-    // `PlannerProgram_fullToWeekEvalResult`
-    ctx.weeks = id_weeks.into_iter().map(|w| w.into_iter().map(Day::Ok).collect()).collect();
-    ctx.post_process();
-    for week in &ctx.weeks {
-        for day in week {
-            if let Day::Err(e) = day {
-                return PlannerEvalFullOutput {
-                    evaluated_weeks: IEither::Failure(e.clone()),
-                    exercise_full_names: names(&ctx),
-                };
-            }
-        }
-    }
-    let mut out_weeks = Vec::new();
-    for (w, week) in shape.into_iter().enumerate() {
-        let mut days = Vec::new();
-        for (d, day) in week.days.into_iter().enumerate() {
-            let exercises = match ctx.weeks.get(w).and_then(|ws| ws.get(d)) {
-                Some(Day::Ok(ids)) => ids.iter().map(|id| ctx.materialize(*id, &mut Vec::new())).collect(),
-                _ => Vec::new(),
-            };
-            days.push(IPlannerExerciseEvaluatorDay { name: day.name, line: day.line, exercises });
-        }
-        out_weeks.push(IPlannerExerciseEvaluatorWeek { name: week.name, line: week.line, days });
-    }
-    PlannerEvalFullOutput { evaluated_weeks: IEither::Success(out_weeks), exercise_full_names: names(&ctx) }
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +180,6 @@ struct Meta {
 
 struct Ctx<'a> {
     settings: &'a ISettings,
-    custom: CustomExercises,
     arena: Vec<Ex>,
     weeks: Vec<Vec<Day>>,
     meta: Meta,
@@ -273,11 +199,11 @@ fn starts_with_dots(d: &IProgramExerciseDescriptions) -> bool {
 }
 
 /// `PlannerKey_fromPlannerExercise`
-fn planner_key_from_planner_exercise(e: &IPlannerProgramExercise, custom: &CustomExercises) -> String {
+fn planner_key_from_planner_exercise(e: &IPlannerProgramExercise, custom: &IAllCustomExercises) -> String {
     if e.exercise_variations.len() > 1 {
         planner_key_from_exercise_variations(&e.exercise_variations, e.label.as_deref())
     } else if let Some(t) = &e.exercise_type {
-        let key = exercise_to_key(&ExerciseType::from(t));
+        let key = t.to_key();
         let prefix = match e.label.as_deref() {
             Some(l) if !l.is_empty() => format!("{}-", l),
             _ => String::new(),
@@ -290,9 +216,7 @@ fn planner_key_from_planner_exercise(e: &IPlannerProgramExercise, custom: &Custo
 
 impl<'a> Ctx<'a> {
     fn new(settings: &'a ISettings) -> Self {
-        let custom: CustomExercises =
-            settings.exercises.iter().map(|(k, v)| (k.clone(), custom_exercise_to_view(v))).collect();
-        Ctx { settings, custom, arena: Vec::new(), weeks: Vec::new(), meta: Meta::default(), next_id: 1 }
+        Ctx { settings, arena: Vec::new(), weeks: Vec::new(), meta: Meta::default(), next_id: 1 }
     }
 
     fn fresh_id(&mut self) -> u64 {
@@ -319,7 +243,7 @@ impl<'a> Ctx<'a> {
     }
 
     fn key_of_full_name(&self, full_name: &str) -> String {
-        planner_key_from_full_name_with(full_name, &self.custom)
+        planner_key_from_full_name_with(full_name, &self.settings.exercises)
     }
 
     // ---- evaluation entry points
@@ -357,46 +281,6 @@ impl<'a> Ctx<'a> {
             }
             self.weeks.push(week_days);
         }
-    }
-
-    /// `PlannerEvaluator_getFullEvaluatedWeeks`: the shape of the full result plus the exercise ids per day.
-    #[allow(clippy::type_complexity)]
-    fn full_weeks(
-        &mut self,
-        text: &str,
-        uid: &mut dyn UidSource,
-    ) -> Res<(Vec<IPlannerExerciseEvaluatorWeek>, Vec<Vec<Vec<usize>>>)> {
-        let mut evaluator = PlannerExerciseEvaluator::new(text, self.settings, PlannerExerciseEvaluatorMode::Full, None);
-        let tree = planner_parse::parse(text);
-        let weeks = evaluator.evaluate(&tree, uid).into_result()?;
-        let mut shape = Vec::new();
-        let mut id_weeks = Vec::new();
-        for week in weeks {
-            let mut shape_days = Vec::new();
-            let mut id_days = Vec::new();
-            for day in week.days {
-                let ids: Vec<usize> = day.exercises.into_iter().map(|e| self.add(e)).collect();
-                id_days.push(ids);
-                shape_days.push(IPlannerExerciseEvaluatorDay { name: day.name, line: day.line, exercises: Vec::new() });
-            }
-            shape.push(IPlannerExerciseEvaluatorWeek { name: week.name, line: week.line, days: shape_days });
-            id_weeks.push(id_days);
-        }
-        let mut day_index = 0;
-        for (week_index, week) in id_weeks.iter().enumerate() {
-            for (day_in_week_index, ids) in week.iter().enumerate() {
-                for id in ids {
-                    let day_data = IDayDataRequired {
-                        week: week_index as i64 + 1,
-                        day_in_week: day_in_week_index as i64 + 1,
-                        day: day_index + 1,
-                    };
-                    self.fill_in_metadata(*id, day_data)?;
-                }
-                day_index += 1;
-            }
-        }
-        Ok((shape, id_weeks))
     }
 
     // ---- metadata
@@ -785,7 +669,7 @@ impl<'a> Ctx<'a> {
         for (day_in_week_index, day) in candidates.into_iter().enumerate() {
             let Some(Day::Ok(ids)) = day else { continue };
             for id in ids {
-                let reusing_key = planner_key_from_planner_exercise(&self.arena[*id].data, &self.custom);
+                let reusing_key = planner_key_from_planner_exercise(&self.arena[*id].data, &self.settings.exercises);
                 if reusing_key == original_key {
                     out.push((
                         *id,

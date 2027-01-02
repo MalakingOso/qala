@@ -16,24 +16,21 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::equipment;
-use crate::exercise::{exercise_find_by_name, CustomExercises};
 use crate::js::{js_max, js_min, js_round};
 use crate::planner_program;
 use crate::planner_program_exercise as ppe;
 use crate::program::{self, ProgramError};
 use crate::program_exercise;
-use crate::program_to_planner::{ConvertOpts, ProgramToPlanner};
+use crate::program_to_planner::ProgramToPlanner;
 use crate::progress;
 use crate::script_fns::IScriptFunctions;
 use crate::script_runner::ScriptRunner;
 use crate::stats;
 use crate::types::{
-    HistoryEntryVtype, IByTag, IDayData, IEither, IEvaluatedProgram, IExerciseType,
-    IHistoryEntry, IHistoryRecord, IHistoryRecordVtype, ILiftoscriptEvaluatorUpdate,
+    IByTag, IDayData, IEither, IEvaluatedProgram,     IHistoryEntry, ILiftoscriptEvaluatorUpdate,
     IPlannerProgram, IPlannerProgramExercise, IPlannerProgramWeek, IProgram, PlannerSyntaxError, IProgramMode, IProgramState,
-    IScriptBindings, IScriptFnContext, ISet, ISettings, IStats, IUnit, IWeight, PlannerVtype, ProgramVtype,
-    SetVtype, WeightOrPct,
-};
+    IScriptBindings, IScriptFnContext, ISettings, IStats, IUnit, IWeight, PlannerVtype, ProgramVtype,
+    };
 use crate::util::generator::UidSource;
 use crate::util::object;
 use crate::weight;
@@ -52,52 +49,6 @@ pub struct CoreUnits {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct CoreSettings {
     pub units: CoreUnits,
-}
-
-/// `Program` of `@qala/core`.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct CoreProgram {
-    pub name: String,
-    pub text: String,
-}
-
-/// `LiftSet`
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct LiftSet {
-    pub w: IWeight,
-    #[serde(with = "crate::js::num")]
-    pub r: f64,
-    #[serde(default, with = "crate::js::num_opt", skip_serializing_if = "Option::is_none")]
-    pub rpe: Option<f64>,
-    pub completed: bool,
-}
-
-/// `LiftEntry`
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LiftEntry {
-    pub exercise_id: String,
-    pub sets: Vec<LiftSet>,
-}
-
-/// `LiftSession`
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LiftSession {
-    pub id: String,
-    pub date: String,
-    pub program_id: String,
-    pub day: String,
-    pub entries: Vec<LiftEntry>,
-}
-
-/// One planned set handed to `qalaLiftEntryToHistoryEntry`.
-#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
-pub struct PlannedSet {
-    #[serde(default)]
-    pub weight: Option<IWeight>,
-    #[serde(default, with = "crate::js::num_opt")]
-    pub reps: Option<f64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -236,28 +187,6 @@ pub fn create_script_bindings(
     bindings
 }
 
-/// The keys of the object `createScriptFunctions` returns, in its order.
-pub fn script_function_names() -> Vec<&'static str> {
-    vec![
-        "roundWeight",
-        "roundConvertWeight",
-        "calculateTrainingMax",
-        "calculate1RM",
-        "rpeMultiplier",
-        "floor",
-        "ceil",
-        "round",
-        "sum",
-        "min",
-        "max",
-        "increment",
-        "decrement",
-        "zeroOrGte",
-        "print",
-        "sets",
-    ]
-}
-
 /// `createScriptFunctions`
 pub fn create_script_functions(settings: &ISettings) -> IScriptFunctions<'_> {
     progress::create_script_functions(settings)
@@ -390,7 +319,7 @@ pub fn run_finish_day_script(
             &mut fn_context,
             IProgramMode::Planner,
         );
-        if let Err(e) = runner.execute(None) {
+        if let Err(e) = runner.execute() {
             return IEither::Failure(e.message);
         }
         updates = runner.get_updates().to_vec();
@@ -455,7 +384,7 @@ fn planner_text(
     settings: &ISettings,
     uid: &mut dyn UidSource,
 ) -> Result<String, PlannerSyntaxError> {
-    let planner = ProgramToPlanner::new(program, settings).convert_to_planner(&ConvertOpts::default(), uid)?;
+    let planner = ProgramToPlanner::new(program, settings).convert_to_planner(uid)?;
     let weeks: Vec<IPlannerProgramWeek> = planner.weeks;
     Ok(planner_program::generate_full_text(&weeks))
 }
@@ -730,276 +659,5 @@ fn default_settings(units: IUnit, gym_equipment: crate::types::IAllEquipment) ->
     }
 }
 
-/// `qalaExerciseIdToType`: resolves a core exercise id by name, falling back to the raw id.
-pub fn qala_exercise_id_to_type(exercise_id: &str) -> IExerciseType {
-    let custom = CustomExercises::new();
-    match exercise_find_by_name(exercise_id, &custom) {
-        Some(found) => IExerciseType { id: found.id, equipment: found.equipment, extra: IndexMap::new() },
-        None => IExerciseType { id: exercise_id.to_string(), equipment: None, extra: IndexMap::new() },
-    }
-}
-
-/// `qalaLiftEntryToHistoryEntry`
-pub fn qala_lift_entry_to_history_entry(
-    lift_entry: &LiftEntry,
-    index: i64,
-    planned: Option<&[PlannedSet]>,
-    program_exercise_key: Option<&str>,
-    uid: &mut dyn UidSource,
-) -> IHistoryEntry {
-    let exercise = qala_exercise_id_to_type(&lift_entry.exercise_id);
-    let sets: Vec<ISet> = lift_entry
-        .sets
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let target = planned.and_then(|p| p.get(i));
-            let target_weight = target.and_then(|t| t.weight);
-            let completed = s.completed;
-            ISet {
-                vtype: SetVtype,
-                id: uid.generate_uid(6),
-                index: i as i64,
-                reps: Some(target.and_then(|t| t.reps).unwrap_or(s.r)),
-                weight: Some(match target_weight {
-                    Some(w) => weight::build(w.value, w.unit),
-                    None => weight::build(s.w.value, s.w.unit),
-                }),
-                original_weight: target_weight.map(|w| WeightOrPct::Weight(weight::build(w.value, w.unit))),
-                rpe: s.rpe,
-                is_completed: Some(completed),
-                completed_reps: if completed { Some(s.r) } else { None },
-                completed_weight: if completed { Some(weight::build(s.w.value, s.w.unit)) } else { None },
-                completed_rpe: if completed { s.rpe } else { None },
-                ..Default::default()
-            }
-        })
-        .collect();
-    // Same as `PlannerKey_fromExerciseType(exercise)`: the lower-cased key.
-    let fallback_key = exercise.to_key().to_lowercase();
-    IHistoryEntry {
-        vtype: HistoryEntryVtype,
-        id: format!("{}_{}", lift_entry.exercise_id, index),
-        index,
-        exercise,
-        program_exercise_id: Some(program_exercise_key.map(|k| k.to_string()).unwrap_or(fallback_key)),
-        sets,
-        warmup_sets: vec![],
-        ..Default::default()
-    }
-}
-
-/// `qalaLiftSessionToHistoryRecord`. `start_time` is `Date.parse(session.date)`,
-/// so it is NaN for a date the ISO parser rejects.
-pub fn qala_lift_session_to_history_record(
-    session: &LiftSession,
-    day: i64,
-    program_name: &str,
-    program: Option<&IEvaluatedProgram>,
-    uid: &mut dyn UidSource,
-) -> IHistoryRecord {
-    let day_exercises = program.and_then(|p| program::get_program_day(p, day)).map(|d| &d.exercises);
-    let entries = session
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let key = day_exercises.and_then(|ex| ex.get(i)).map(|x| x.key.as_str());
-            qala_lift_entry_to_history_entry(e, i as i64, None, key, uid)
-        })
-        .collect();
-    IHistoryRecord {
-        vtype: IHistoryRecordVtype::HistoryRecord,
-        date: session.date.clone(),
-        program_id: session.program_id.clone(),
-        program_name: program_name.to_string(),
-        day,
-        day_name: session.day.clone(),
-        entries,
-        start_time: date_parse(&session.date),
-        id: 0,
-        end_time: None,
-        week: None,
-        day_in_week: None,
-        ui: None,
-        intervals: None,
-        deleted_program_exercises: None,
-        user_prompted_state_vars: None,
-        changes: None,
-        timer_since: None,
-        timer_mode: None,
-        timer: None,
-        timer_entry_index: None,
-        timer_set_index: None,
-        set_timer: None,
-        set_timer_get_ready: None,
-        amrap_modal: None,
-        current_entry_index: None,
-        notes: None,
-        updated_at: None,
-        source: None,
-    }
-}
-
-/// `evaluateQalaProgram`
-pub fn evaluate_qala_program(
-    core_program: &CoreProgram,
-    core_settings: &CoreSettings,
-    uid: &mut dyn UidSource,
-) -> IEvaluatedProgram {
-    force_evaluate_text(
-        &core_program.text,
-        &core_program.name,
-        &qala_settings_to_liftoscript(core_settings),
-        uid,
-    )
-}
-
 // ---------------------------------------------------------------------------
 // Date.parse (ISO 8601 subset)
-
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
-
-fn days_in_month(y: i64, m: i64) -> i64 {
-    match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        _ => {
-            if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
-                29
-            } else {
-                28
-            }
-        }
-    }
-}
-
-/// `Date.parse` for the ECMAScript date-time string format. Anything else
-/// (the engine's legacy formats) gives NaN. A date-time without an offset is
-/// read as UTC.
-pub fn date_parse(s: &str) -> f64 {
-    parse_iso(s).map_or(f64::NAN, |ms| ms as f64)
-}
-
-fn parse_iso(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    let mut i = 0;
-    let digits = |i: &mut usize, n: usize| -> Option<i64> {
-        if *i + n > b.len() || !b[*i..*i + n].iter().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        let v = s[*i..*i + n].parse().ok()?;
-        *i += n;
-        Some(v)
-    };
-    // year
-    let year = if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-        let neg = b[i] == b'-';
-        i += 1;
-        let y = digits(&mut i, 6)?;
-        if neg && y == 0 {
-            return None;
-        }
-        if neg {
-            -y
-        } else {
-            y
-        }
-    } else {
-        digits(&mut i, 4)?
-    };
-    let (mut month, mut day) = (1, 1);
-    if i < b.len() && b[i] == b'-' {
-        i += 1;
-        month = digits(&mut i, 2)?;
-        if i < b.len() && b[i] == b'-' {
-            i += 1;
-            day = digits(&mut i, 2)?;
-        }
-    }
-    if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
-        return None;
-    }
-    let (mut hour, mut minute, mut second, mut millis) = (0, 0, 0, 0);
-    let mut offset_min = 0;
-    if i < b.len() && (b[i] == b'T' || b[i] == b't') {
-        i += 1;
-        hour = digits(&mut i, 2)?;
-        if i >= b.len() || b[i] != b':' {
-            return None;
-        }
-        i += 1;
-        minute = digits(&mut i, 2)?;
-        if i < b.len() && b[i] == b':' {
-            i += 1;
-            second = digits(&mut i, 2)?;
-            if i < b.len() && (b[i] == b'.' || b[i] == b',') {
-                i += 1;
-                let start = i;
-                while i < b.len() && b[i].is_ascii_digit() {
-                    i += 1;
-                }
-                if i == start {
-                    return None;
-                }
-                let frac = &s[start..i];
-                let three: String = frac.chars().chain("00".chars()).take(3).collect();
-                millis = three.parse().ok()?;
-            }
-        }
-        if i < b.len() {
-            match b[i] {
-                b'Z' | b'z' => i += 1,
-                b'+' | b'-' => {
-                    let sign = if b[i] == b'-' { -1 } else { 1 };
-                    i += 1;
-                    let oh = digits(&mut i, 2)?;
-                    if i < b.len() && b[i] == b':' {
-                        i += 1;
-                    }
-                    let om = digits(&mut i, 2)?;
-                    if oh > 23 || om > 59 {
-                        return None;
-                    }
-                    offset_min = sign * (oh * 60 + om);
-                }
-                _ => return None,
-            }
-        }
-    }
-    if i != b.len() {
-        return None;
-    }
-    if minute > 59 || second > 59 || hour > 24 || (hour == 24 && (minute != 0 || second != 0 || millis != 0)) {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    let ms = days * 86_400_000 + hour * 3_600_000 + minute * 60_000 + second * 1000 + millis - offset_min * 60_000;
-    // JS time values are limited to +-8.64e15.
-    if ms.abs() > 8_640_000_000_000_000 {
-        return None;
-    }
-    Some(ms)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn date_parse_matches_js() {
-        assert_eq!(date_parse("1970-01-01T00:00:00.000Z"), 0.0);
-        assert_eq!(date_parse("2026-03-05T10:20:30.123Z"), 1772706030123.0);
-        assert_eq!(date_parse("2026-03-05"), 1772668800000.0);
-        assert_eq!(date_parse("2026-03-05T01:00:00+01:00"), 1772668800000.0);
-        assert!(date_parse("not a date").is_nan() && date_parse("2026-02-30").is_nan());
-    }
-}

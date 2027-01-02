@@ -1,6 +1,10 @@
 package com.qala.app.today
 
+import com.qala.app.oneDecimal
 import com.qala.app.run.inUnits
+import com.qala.app.unitName
+import com.qala.app.weightIn
+import com.qala.app.weightValue
 import com.qala.data.core.ReadinessSummary
 import com.qala.data.core.TrendDirection
 import com.qala.data.engine.EngineSnapshot
@@ -18,8 +22,6 @@ class InfoCard(
     val title: String,
     val lines: List<String> = emptyList(),
     val action: Cta? = null,
-    /** True when the card is saying there is nothing to show yet. */
-    val empty: Boolean = false,
     /** True for a session already lifted: its tile is ringed in the done colour. */
     val done: Boolean = false,
 )
@@ -59,7 +61,6 @@ class WeekCard(
     val cells: List<WeekCell>,
     val caption: String?,
     val action: Cta? = null,
-    val empty: Boolean = false,
 )
 
 // ---- readiness ----
@@ -95,7 +96,6 @@ fun readinessCard(snapshot: EngineSnapshot): InfoCard {
         return InfoCard(
             "Readiness", "No score yet",
             lines = listOf("Your first check-in sets it. The 28-day average builds as you check in."),
-            empty = true,
         )
     }
     val points = scorePoints(r.today.score)
@@ -139,7 +139,6 @@ fun nextRunCard(snapshot: EngineSnapshot): InfoCard {
             "Next run", "No run planned",
             lines = listOf("Choose a walk-run or race plan, and your runs show up here."),
             action = Cta("Plan a run", Destination.RunPlanPicker),
-            empty = true,
         )
     }
     val unit = snapshot.unit
@@ -187,7 +186,6 @@ fun weekCard(snapshot: EngineSnapshot): WeekCard {
                 title = "Nothing planned",
                 cells = cells,
                 caption = "This week is skipped (${reasonWord(off)}). $planLine",
-                empty = true,
             )
         }
         return WeekCard(
@@ -197,7 +195,6 @@ fun weekCard(snapshot: EngineSnapshot): WeekCard {
             caption = if (days.isEmpty()) "No training days are set. Pick them in Settings."
             else "Dashed days are your training days: ${days.joinToString(", ")}. Change them in Settings.",
             action = Cta("Open Settings", Destination.Settings),
-            empty = true,
         )
     }
     val today = cells.firstOrNull { it.today }
@@ -224,7 +221,6 @@ fun weightCard(snapshot: EngineSnapshot): InfoCard {
             "Body weight", "No weigh-ins yet",
             lines = listOf("Log a weight and the 7-day trend shows up here."),
             action = Cta("Log weight", Destination.Body),
-            empty = true,
         )
     }
     val unit = snapshot.unit

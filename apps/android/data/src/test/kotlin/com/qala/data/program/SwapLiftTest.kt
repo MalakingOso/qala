@@ -8,7 +8,7 @@ import org.junit.Test
 class PlanLiftTest {
     private val catalog = QalaCore.exerciseCatalog()
     private val bench = catalog.exercises.first { it.id == "benchPress" }
-    private fun lift(equipment: String) = PlanLift(bench, equipment, catalog.equipmentNames)
+    private fun lift(equipment: String) = SwapLift(bench, equipment, catalog.equipmentNames)
 
     /** A finished day rewrites the plan with "Dumbbells", and "Rest of plan" has to still find the line. */
     @Test

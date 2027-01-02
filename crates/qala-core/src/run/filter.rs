@@ -13,6 +13,7 @@
 //!    `reanchor_count` buffered fixes agree with each other, re-anchor there;
 //! 4. Kalman update in local metres, then Vincenty on the filtered positions.
 
+use serde::Deserialize;
 use super::geo::{vincenty_m, DEG_M};
 use super::trig::{cos, hypot2};
 use super::{FilteredPoint, Fix, RunError};
@@ -21,7 +22,8 @@ use std::collections::VecDeque;
 use std::f64::consts::PI;
 
 /// Optional overrides; `None` keeps the default.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilterOptions {
     /// Drop fixes with `acc` above this (m). Default 25.
     pub accuracy_gate_m: Option<f64>,

@@ -2,8 +2,10 @@ package com.qala.app.workout
 
 import android.util.Log
 import com.qala.app.exercise.exerciseSessions
+import com.qala.app.plates.PlateHint
+import com.qala.app.plates.PlateMath
+import com.qala.data.core.ScriptReadings
 import com.qala.data.IsoTime
-import com.qala.data.QalaJson
 import com.qala.data.core.CatalogExercise
 import com.qala.data.core.ExerciseCatalog
 import com.qala.data.core.QalaCore
@@ -14,22 +16,21 @@ import com.qala.data.db.CheckInEntity
 import com.qala.data.model.BarKind
 import com.qala.data.model.BarLoad
 import com.qala.data.model.GymSettings
-import com.qala.data.model.OwnedEquipment
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.RestSettings
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.convertedToHalf
 import com.qala.data.program.Builtins
 import com.qala.data.program.ExerciseClass
 import com.qala.data.program.FinishOutcome
 import com.qala.data.program.LiftService
-import com.qala.data.program.PlanLift
 import com.qala.data.program.PlanSwap
-import com.qala.data.program.PlannedDay
 import com.qala.data.program.PlannedSet
+import com.qala.data.program.SwapLift
 import com.qala.data.program.VacationProgram
+import com.qala.data.program.WorkoutDay
 import com.qala.data.program.exerciseClassOf
 import com.qala.data.program.liftKey
-import com.qala.data.program.oneRepMax
 import com.qala.data.program.plannedSets
 import com.qala.data.repo.CheckInRepository
 import com.qala.data.repo.RepoEnv
@@ -58,8 +59,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
 
 /** How a day opened. [NoDay] is a program that has no exercise on the day, or no program at all. */
 enum class Opened { Ready, NoDay, Busy }
@@ -105,6 +104,8 @@ class WorkoutStore(
     private val notifier: WorkoutNotifier = WorkoutNotifier.None,
     /** The engine's G_m per muscle, as of the last build: where the rest planner's local fatigue comes from (D32). */
     private val fatigueByMuscle: () -> Map<String, Double> = { emptyMap() },
+    /** Today's readiness score from the engine snapshot, for finish-day scripts. */
+    private val readinessToday: () -> Double? = { null },
 ) {
     private val _state = MutableStateFlow<WorkoutState?>(null)
 
@@ -332,7 +333,7 @@ class WorkoutStore(
                 }
                 if (picked) return@withLock Opened.Busy
             }
-            val planned = (if (vacation) service.planVacation(day) else service.plan(day)) ?: return@withLock Opened.NoDay
+            val planned = programDay(day, vacation) ?: return@withLock Opened.NoDay
             val rounded = roundedPrescriptions(planned)
             val ramps = rampsFor(planned)
             val opened = WorkoutState.open(
@@ -355,10 +356,13 @@ class WorkoutStore(
         }
     }
 
+    /** Program day [day], of the built-in vacation routine with [vacation] and of the active program without. */
+    private suspend fun programDay(day: Int, vacation: Boolean): WorkoutDay? = if (vacation) service.planVacation(day) else service.plan(day)
+
     /** The ramp steps of each exercise of [planned] by exercise key: the warm-up planner's, kept in the workout so the sets can show them. A superset or a `warmup: none` lift gets none. */
-    private suspend fun rampsFor(planned: PlannedDay): Map<String, List<RampSetState>> =
+    private suspend fun rampsFor(planned: WorkoutDay): Map<String, List<RampSetState>> =
         try {
-            val plan = withContext(env.work) { buildWarmup(planned) }
+            val plan = withContext(env.work) { buildWarmup(planned, todaysCheckIn(), _gym.value) }
             planned.plan.exercises.mapIndexedNotNull { i, ex ->
                 val ramp = plan.ramps.getOrNull(i)?.takeIf { it.workWeight != null && ex.superset == null && !ex.noWarmup } ?: return@mapIndexedNotNull null
                 ex.key to ramp.toSets()
@@ -370,14 +374,12 @@ class WorkoutStore(
             emptyMap()
         }
 
-    private fun Ramp.toSets(): List<RampSetState> = steps.map { RampSetState(it.load, it.reps, it.restSec, it.bar, it.extra) }
-
     /** Reads, in the background, what the rest planner needs for each exercise of [s]: today's check-in and the engine's fatigue (D32). */
     private fun loadRestContexts(s: WorkoutState) {
         scope.launch {
             // A read that fails leaves the rests planned without readiness, which is a fine rest.
             restContexts = try {
-                withContext(env.work) { buildRestContexts(s) }
+                withContext(env.work) { restContexts(s, todaysCheckIn(), fatigueByMuscle()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -394,33 +396,13 @@ class WorkoutStore(
         return checkIns.checkIns.first().lastOrNull { IsoTime.localDateKey(it.atMs, it.offsetMin) == today }
     }
 
-    /** Soreness by engine muscle id, empty without a check-in. */
-    private fun CheckInEntity?.soreness(): Map<String, Int> =
-        this?.let { QalaJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it.sorenessJson) }.orEmpty()
-
-    private suspend fun buildRestContexts(s: WorkoutState): Map<String, RestContext> {
-        val muscles = QalaCore.exerciseMuscles(s.exercises.map { it.exerciseId }.distinct())
-        val checkIn = todaysCheckIn()
-        val soreness = checkIn.soreness()
-        val fatigue = fatigueByMuscle()
-        return s.exercises.associate { ex ->
-            val targets = muscles[ex.exerciseId]?.targets.orEmpty()
-            ex.key to RestContext(
-                soreness = targets.maxOfOrNull { soreness[it] ?: 0 }?.takeIf { it > 0 },
-                prs = checkIn?.recovery,
-                // G_m over 8 hard set-equivalents is 1, as the engine reads it (readiness.rs fatigue_local); G_m is as of the last build.
-                fatigueLocal = targets.mapNotNull { fatigue[it] }.maxOrNull()?.let { (it / 8.0).coerceIn(0.0, 1.0) },
-            )
-        }
-    }
-
     /**
      * The program's [day] as a workout not yet started, every set at its prescription: what the All exercises grid shows
      * before the workout is opened (during the warm-up). It is not kept and starts nothing. Null when the day has no exercise.
      */
     suspend fun preview(day: Int, vacation: Boolean = false): WorkoutState? {
         gymLoaded.await()
-        val planned = (if (vacation) service.planVacation(day) else service.plan(day)) ?: return null
+        val planned = programDay(day, vacation) ?: return null
         val rounded = roundedPrescriptions(planned)
         return WorkoutState.open(planned, sessionId = "preview", startedAtMs = env.clock.nowMs(), prescribed = { rounded[it.key] ?: it.sets })
     }
@@ -429,7 +411,7 @@ class WorkoutStore(
      * The sets of each lift on a bar in [day] with their weights rounded to what the saved plates can load, by exercise key
      * (D33; pounds on a straight, EZ or trap bar only, other lifts keep the program's numbers). Rust, so off the main thread.
      */
-    private suspend fun roundedPrescriptions(day: PlannedDay): Map<String, List<PlannedSet>> {
+    private suspend fun roundedPrescriptions(day: WorkoutDay): Map<String, List<PlannedSet>> {
         val setup = _gym.value.plates
         return withContext(env.work) {
             day.plan.exercises.mapNotNull { ex -> PlateMath.barOf(day.unit, ex.equipment)?.let { ex.key to roundSets(ex.sets, setup, it) } }.toMap()
@@ -629,7 +611,7 @@ class WorkoutStore(
         val lastSets = service.lastSets(exercise.id, equipment)
         val last = lastSets?.lastOrNull()
         val weight = when {
-            last != null -> convertWeight(last.weight, last.unit, prefs.unit)
+            last != null -> convertedToHalf(last.weight, last.unit, prefs.unit)
             equipment == "bodyweight" -> null
             else -> exercise.startingWeight(prefs.unit).takeIf { it > 0.0 }
         }
@@ -660,8 +642,8 @@ class WorkoutStore(
             val first = old.sets.firstOrNull { !it.skipped }
             val plan = withContext(env.work) {
                 planWarmupFor(
-                    listOf(WarmupExercise(exercise.id, exercise.title(equipment), start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, first?.let { repsTarget(it.targetReps, it.minReps, it.amrap) }.orEmpty(), null, bar = BarKind.of(equipment ?: exercise.defaultEquipment))),
-                    start.unit,
+                    listOf(WarmupExercise(exercise.id, exercise.title(equipment), start.cls, start.muscles, start.weight, first?.targetReps ?: 5.0, null, bar = BarKind.of(equipment ?: exercise.defaultEquipment))),
+                    start.unit, todaysCheckIn(), _gym.value,
                 )
             }
             plan.ramps.firstOrNull()?.takeIf { it.workWeight != null }?.toSets().orEmpty()
@@ -701,7 +683,7 @@ class WorkoutStore(
         val old = shown?.swappedOut ?: shown?.takeIf { !it.added } ?: return PlanSwap.Refused("This exercise cannot be swapped now.")
         val cat = catalog()
         val from = cat.exercises.firstOrNull { it.id == old.exerciseId } ?: return PlanSwap.Refused("This exercise is not in the library.")
-        val result = service.swapInPlan(PlanLift(from, old.equipment, cat.equipmentNames), PlanLift(exercise, equipment, cat.equipmentNames), fiveRepWeight)
+        val result = service.swapInPlan(SwapLift(from, old.equipment, cat.equipmentNames), SwapLift(exercise, equipment, cat.equipmentNames), fiveRepWeight)
         if (result != PlanSwap.Swapped) return result
         val planned = service.plan(s.day) ?: return result
         val taken = _state.value?.exercises?.map { it.key }.orEmpty().toSet()
@@ -712,12 +694,6 @@ class WorkoutStore(
         val fresh = WorkoutState.exerciseOf(ex, planned.unit, rounded[ex.key] ?: ex.sets, planned.lastTime[ex.oneRepMaxKey]?.let(::lastTimeLine), ramps[ex.key].orEmpty(), planned.past[ex.oneRepMaxKey].orEmpty(), planned.best[ex.oneRepMaxKey])
         edit { it.replacePlanned(index, fresh) }
         return result
-    }
-
-    private fun convertWeight(weight: Double, from: WeightUnit, to: WeightUnit): Double = when {
-        from == to -> weight
-        from == WeightUnit.Kg -> Math.round(weight * 2.2046226218 * 2) / 2.0
-        else -> Math.round(weight / 2.2046226218 * 2) / 2.0
     }
 
     // ---- finishing ----
@@ -736,8 +712,10 @@ class WorkoutStore(
             emptyMap()
         }
         _summary.value = if (s.backdatedMs == null) s.summary(now, muscles) else null
+        // Today's check-in says nothing about a backdated workout.
+        val readings = if (s.backdatedMs == null) scriptReadings(s) else emptyMap()
         val outcome = try {
-            service.finish(s.toLifted(now))
+            service.finish(s.toLifted(now), readings)
         } catch (e: Exception) {
             Log.e("WorkoutStore", "saving the workout failed", e)
             _saveError.value = SaveFailed
@@ -747,6 +725,17 @@ class WorkoutStore(
         _saveError.value = null
         close()
         return outcome
+    }
+
+    /** What the finish-day scripts read about today, by exercise key. A read that fails leaves their defaults. */
+    private suspend fun scriptReadings(s: WorkoutState): Map<String, ScriptReadings> = try {
+        withContext(env.work) {
+            val score = readinessToday()
+            restContexts(s, todaysCheckIn(), fatigueByMuscle()).mapValues { (_, c) -> ScriptReadings(score, c.prs, c.soreness, c.fatigueLocal) }
+        }
+    } catch (e: Exception) {
+        Log.w("WorkoutStore", "no readings for the finish-day scripts", e)
+        emptyMap()
     }
 
     /** The user took the message in (Resume was tapped): the banner goes, the workout stays. */
@@ -790,8 +779,8 @@ class WorkoutStore(
     suspend fun warmup(day: Int, vacation: Boolean = false): WarmupView? = withContext(env.work) {
         gymLoaded.await()
         val gym = _gym.value
-        val planned = (if (vacation) service.planVacation(day) else service.plan(day)) ?: return@withContext null
-        val plan = buildWarmup(planned)
+        val planned = programDay(day, vacation) ?: return@withContext null
+        val plan = buildWarmup(planned, todaysCheckIn(), gym)
         WarmupView(
             dayName = planned.plan.dayName,
             programName = planned.plan.programName,
@@ -799,40 +788,6 @@ class WorkoutStore(
             plan = plan,
             blocksOff = !vacation && !gym.warmup.enabled,
         )
-    }
-
-    private suspend fun buildWarmup(planned: PlannedDay): WarmupPlan {
-        val exercises = planned.plan.exercises.map { ex ->
-            val top = ex.sets.withIndex().filter { it.value.weight != null }.maxWithOrNull(compareBy({ it.value.weight }, { it.index }))?.value
-            WarmupExercise(
-                exerciseId = ex.exerciseId,
-                name = ex.name,
-                cls = ex.cls,
-                muscles = planned.muscles[ex.exerciseId]?.targets.orEmpty(),
-                weight = top?.weight,
-                reps = top?.reps ?: ex.sets.firstOrNull()?.reps ?: 5.0,
-                repsLabel = top?.let { repsTarget(it) } ?: ex.sets.firstOrNull()?.let { repsTarget(it) }.orEmpty(),
-                reference = oneRepMax(planned.exerciseData, ex, planned.unit),
-                bar = BarKind.of(ex.equipment),
-            )
-        }
-        return planWarmupFor(exercises, planned.unit, zeroGear = planned.programId == VacationProgram.ID)
-    }
-
-    /** The warm-up of [exercises] for today: today's check-in soreness and recovery, and the lifter's warm-up settings. */
-    private suspend fun planWarmupFor(exercises: List<WarmupExercise>, unit: WeightUnit, zeroGear: Boolean = false): WarmupPlan {
-        val checkIn = todaysCheckIn()
-        val soreness = checkIn.soreness()
-        val gym = if (zeroGear) {
-            val base = _gym.value
-            base.copy(
-                equipment = OwnedEquipment(foamRoller = false, percussion = false, bike = false, rower = false, treadmill = false),
-                warmup = base.warmup.copy(enabled = true, softTissue = false),
-            )
-        } else {
-            _gym.value
-        }
-        return planWarmup(warmupInput(exercises, unit, soreness, checkIn?.recovery, gym))
     }
 
     companion object {

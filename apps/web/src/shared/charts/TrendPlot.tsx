@@ -1,4 +1,4 @@
-/* Night line plot (Board 3, QalaCharts.kt LineChart): one baseline instead of
+/* Night line plot (Board 3): one baseline instead of
  * gridlines, a white monotone line over a teal fade, teal dots, and the latest
  * point as an ember dot on a drop line with its value ("now 283") above it.
  * Monotone interpolation passes through each observation without inventing

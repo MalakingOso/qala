@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceUnit
 import com.qala.data.core.RunLive
 import com.qala.data.core.RunLiveStep
 import com.qala.data.core.RunStepKind
@@ -80,7 +80,6 @@ internal fun LiveRun(state: RunState.Active, unit: WeightUnit, onBack: () -> Uni
     val figures = listOfNotNull(
         "Elapsed" to elapsedText(elapsed),
         step?.let { "Step" to "${it.step.index + 1} / ${steps.size.coerceAtLeast(1)}" },
-        state.hr?.let { "HR" to it.toString() },
     )
     val heroValue = step?.let { s -> s.remaining.sec?.let(::elapsedText) ?: s.remaining.distM?.let { distanceText(it, unit) } } ?: elapsedText(elapsed)
     val heroLabel = when {
@@ -120,6 +119,7 @@ internal fun LiveRun(state: RunState.Active, unit: WeightUnit, onBack: () -> Uni
         }
         Spacer(Modifier.height(10.dp))
         Spacer(Modifier.weight(1f))
+        state.hr?.let { HeartPill(it, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp)) }
         Column(
             Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = liveDescription(live, unit) },
             horizontalAlignment = Alignment.CenterHorizontally,

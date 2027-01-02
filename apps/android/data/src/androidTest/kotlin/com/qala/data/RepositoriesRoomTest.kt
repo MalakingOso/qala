@@ -27,12 +27,11 @@ import com.qala.data.repo.CheckInRepository
 import com.qala.data.repo.DeviceClock
 import com.qala.data.repo.IdSource
 import com.qala.data.repo.NewLiftSession
-import com.qala.data.repo.ProgramRepository
 import com.qala.data.repo.RepoEnv
-import com.qala.data.repo.RunRepository
 import com.qala.data.repo.SessionRepository
 import com.qala.data.repo.SettingsRepository
 import com.qala.data.repo.StubStage
+import com.qala.data.sync.RecordType
 import com.qala.data.sync.RecordWriter
 import com.qala.data.sync.RoomTransactor
 import java.time.ZoneId
@@ -81,7 +80,7 @@ class RepositoriesRoomTest {
         assertEquals(id, row.id)
         assertEquals(-240, row.offsetMin)
         assertEquals("""{"quads":2}""", row.sorenessJson)
-        repo.delete(id)
+        writer.delete(RecordType.CHECK_IN, id)
         assertTrue(repo.checkIns.first().isEmpty())
         assertTrue(runCatching { repo.save(11.0) }.isFailure)
         assertTrue(runCatching { repo.save(5.0, mapOf("quads" to 5)) }.isFailure)
@@ -197,34 +196,19 @@ class RepositoriesRoomTest {
     }
 
     @Test
-    fun programTextIsAFieldWrite() = runBlocking {
-        val repo = ProgramRepository(db, writer, SettingsRepository(db, writer, env), env)
-        repo.save("p1", "gzclp.md", "# Week 1\n")
-        repo.setText("p1", "# Week 1\n## Day 1\n")
-        val active = repo.active.first()!!
-        assertEquals("gzclp.md", active.name)
-        assertEquals("# Week 1\n## Day 1\n", active.text)
-    }
-
-    @Test
     fun stubsAreMarkedWithTheirStageAndCarryNoSets() = runBlocking {
         val sessions = SessionRepository(db, writer, env)
-        val runs = RunRepository(db, writer, env)
         sessions.markStageDone(StubStage.WARM_UP, programDayIndex = 3)
         sessions.markStageDone(StubStage.LIFT, programDayIndex = 3)
-        runs.markDone()
-        val rows = sessions.liftSessionRows.first()
-        assertEquals(listOf(LiftStage.WARMUP, LiftStage.LIFT), rows.map { it.stage })
-        assertTrue(rows.all { it.stub && it.programDayIndex == 3 })
-        assertTrue(sessions.liftSessions.first().all { it.entries.isEmpty() })
-        val run = runs.runs.first().single()
-        assertTrue(run.stub && run.distanceM == 0.0)
+        val rows = sessions.liftSessions.first()
+        assertEquals(listOf(LiftStage.WARMUP, LiftStage.LIFT), rows.map { it.session.stage })
+        assertTrue(rows.all { it.session.stub && it.session.programDayIndex == 3 && it.entries.isEmpty() })
     }
 
     @Test
-    fun aRealSessionKeepsItsSetsAndItsNotesCanChange() = runBlocking {
+    fun aRealSessionKeepsItsSets() = runBlocking {
         val sessions = SessionRepository(db, writer, env)
-        val id = sessions.saveLiftSession(
+        sessions.saveLiftSession(
             NewLiftSession(
                 startedAtMs = t0,
                 programDayIndex = 1,
@@ -232,12 +216,8 @@ class RepositoriesRoomTest {
                 minutes = 60.0,
             ),
         )
-        sessions.setNotes(id, "felt strong")
         val s = sessions.liftSessions.first().single()
-        assertEquals("felt strong", s.session.notes)
         assertFalse(s.session.stub)
         assertEquals(1, s.entries.single().sets.size)
-        sessions.delete(id)
-        assertTrue(sessions.liftSessions.first().isEmpty())
     }
 }

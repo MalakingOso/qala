@@ -1,12 +1,12 @@
 package com.qala.app.stats
 
-import com.qala.design.KitSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.qala.app.today.trimNumber
+import com.qala.app.trimNumber
 import com.qala.design.KitBox
+import com.qala.design.KitSwitch
 import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaText

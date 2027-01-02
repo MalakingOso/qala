@@ -96,47 +96,7 @@ impl NodeKind {
         }
     }
 
-    /// Inverse of `name`. Returns `None` for names this grammar never emits.
-    pub fn from_name(name: &str) -> Option<NodeKind> {
-        ALL_KINDS.iter().copied().find(|k| k.name() == name)
-    }
 }
-
-const ALL_KINDS: [NodeKind; 33] = [
-    NodeKind::Program,
-    NodeKind::BinaryExpression,
-    NodeKind::NumberExpression,
-    NodeKind::WeightExpression,
-    NodeKind::Percentage,
-    NodeKind::ParenthesisExpression,
-    NodeKind::BlockExpression,
-    NodeKind::Ternary,
-    NodeKind::IfExpression,
-    NodeKind::ForExpression,
-    NodeKind::ForInExpression,
-    NodeKind::AssignmentExpression,
-    NodeKind::IncAssignmentExpression,
-    NodeKind::BuiltinFunctionExpression,
-    NodeKind::VariableExpression,
-    NodeKind::StateVariable,
-    NodeKind::Variable,
-    NodeKind::UnaryExpression,
-    NodeKind::VariableIndex,
-    NodeKind::StateVariableIndex,
-    NodeKind::Wildcard,
-    NodeKind::Keyword,
-    NodeKind::StateKeyword,
-    NodeKind::Unit,
-    NodeKind::Number,
-    NodeKind::Plus,
-    NodeKind::Times,
-    NodeKind::Cmp,
-    NodeKind::AndOr,
-    NodeKind::Not,
-    NodeKind::IncAssignment,
-    NodeKind::LineComment,
-    NodeKind::Error,
-];
 
 /// A syntax tree node. `from` and `to` are UTF-16 code unit offsets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,18 +131,6 @@ impl Node {
         self.kind == NodeKind::Error
     }
 
-    pub fn children(&self) -> &[Node] {
-        &self.children
-    }
-
-    pub fn first_child(&self) -> Option<&Node> {
-        self.children.first()
-    }
-
-    pub fn last_child(&self) -> Option<&Node> {
-        self.children.last()
-    }
-
     /// First child of the given kind (Lezer `getChild`).
     pub fn child(&self, kind: NodeKind) -> Option<&Node> {
         self.children.iter().find(|c| c.kind == kind)
@@ -191,18 +139,6 @@ impl Node {
     /// All children of the given kind (Lezer `getChildren`).
     pub fn children_of(&self, kind: NodeKind) -> Vec<&Node> {
         self.children.iter().filter(|c| c.kind == kind).collect()
-    }
-
-    /// The sibling after `self` within `parent`, found by identity.
-    pub fn next_sibling<'a>(&self, parent: &'a Node) -> Option<&'a Node> {
-        let idx = parent.children.iter().position(|c| std::ptr::eq(c, self))?;
-        parent.children.get(idx + 1)
-    }
-
-    /// The sibling before `self` within `parent`, found by identity.
-    pub fn prev_sibling<'a>(&self, parent: &'a Node) -> Option<&'a Node> {
-        let idx = parent.children.iter().position(|c| std::ptr::eq(c, self))?;
-        idx.checked_sub(1).and_then(|i| parent.children.get(i))
     }
 
     /// Pre-order traversal including `self`, the order a Lezer cursor visits
@@ -217,24 +153,6 @@ impl Node {
         out.push(self);
         for c in &self.children {
             c.collect(out);
-        }
-    }
-
-    /// Pre-order traversal yielding each node with its parent (`None` for `self`).
-    pub fn descendants_with_parent(&self) -> Vec<(&Node, Option<&Node>)> {
-        let mut out = Vec::new();
-        self.collect_parent(None, &mut out);
-        out
-    }
-
-    fn collect_parent<'a>(
-        &'a self,
-        parent: Option<&'a Node>,
-        out: &mut Vec<(&'a Node, Option<&'a Node>)>,
-    ) {
-        out.push((self, parent));
-        for c in &self.children {
-            c.collect_parent(Some(self), out);
         }
     }
 

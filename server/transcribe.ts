@@ -25,7 +25,11 @@ import {
   type KeyedGate,
   runCommand,
 } from "./exec.ts";
-import { type ContentPart, proxyChatCompletions } from "./llm.ts";
+import {
+  type ContentPart,
+  proxyChatCompletions,
+  replyText,
+} from "./llm.ts";
 import { readUploadGated, uploadErrorResponse } from "./upload.ts";
 
 export const TRANSCRIBE_LIMITS = {
@@ -320,10 +324,8 @@ async function transcribeWithE4b(
     deps.fetchFn,
   );
   if (!result.ok) return { ok: false, error: result.error };
-  const reply = (result.data as {
-    choices?: { message?: { content?: unknown } }[];
-  })?.choices?.[0]?.message?.content;
-  if (typeof reply !== "string") {
+  const reply = replyText(result.data);
+  if (reply === null) {
     return { ok: false, error: "E4B reply had no text" };
   }
   return { ok: true, text: cleanTranscript(reply) };

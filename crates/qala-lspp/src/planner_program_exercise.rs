@@ -9,15 +9,10 @@
 use crate::exercise::{exercise_find_by_name, Exercise};
 use crate::js::{js_truthy_num, js_truthy_str};
 use crate::planner_exercise_eval::exercise_to_i_exercise;
-pub use crate::planner_exercise_eval::{
-    build_progress, short_name_from_full_name, BuildProgressOpts, ProgressBuildError,
-};
-use crate::types::exercise_view::custom_exercise_to_view;
 use crate::types::{
     IExerciseType, IPlannerProgramExercise, IPlannerProgramExerciseEvaluatedSet,
     IPlannerProgramExerciseEvaluatedSetVariation, IPlannerProgramExerciseSet,
-    IPlannerProgramExerciseSetVariation, IPlannerProgramExerciseVariation,
-    IPlannerProgramExerciseWarmupSet, IProgramExerciseProgress, IProgramExerciseWarmupSet,
+    IPlannerProgramExerciseSetVariation,     IPlannerProgramExerciseWarmupSet, IProgramExerciseProgress, IProgramExerciseWarmupSet,
     IProgramState, IProgramStateMetadata, ISettings, WeightOrNumber, WeightOrPct,
 };
 use crate::util::math::round_to_0005;
@@ -27,22 +22,13 @@ use crate::weight;
 /// fields in `extra`) the script runner takes. `equipment` is the planner
 /// exercise's, else the exercise's own, else its default.
 pub fn get_exercise(planner_exercise: &IPlannerProgramExercise, settings: &ISettings) -> Option<IExerciseType> {
-    let custom: crate::exercise::CustomExercises = settings
-        .exercises
-        .iter()
-        .map(|(k, v)| (k.clone(), custom_exercise_to_view(v)))
-        .collect();
-    let mut exercise: Exercise = exercise_find_by_name(&planner_exercise.name, &custom)?;
+    let custom = &settings.exercises;
+    let mut exercise: Exercise = exercise_find_by_name(&planner_exercise.name, custom)?;
     let from_planner = planner_exercise.equipment.as_deref().filter(|s| js_truthy_str(s));
     let own = exercise.equipment.as_deref().filter(|s| js_truthy_str(s));
     let default = exercise.default_equipment.as_deref().filter(|s| js_truthy_str(s));
     exercise.equipment = from_planner.or(own).or(default).map(|s| s.to_string());
     Some(exercise_to_i_exercise(&exercise, &settings.exercises))
-}
-
-/// `PlannerProgramExercise_setVariations`
-pub fn set_variations(exercise: &IPlannerProgramExercise) -> Vec<IPlannerProgramExerciseSetVariation> {
-    set_variations_with(exercise, exercise.reuse.as_ref().and_then(|r| r.exercise.as_deref()))
 }
 
 /// `set_variations` with the reused exercise given explicitly.
@@ -91,18 +77,6 @@ pub fn program_warmups(exercise: &IPlannerProgramExercise, settings: &ISettings)
         }
     }
     Some(out)
-}
-
-/// `PlannerProgramExercise_evaluateSetVariations`
-pub fn evaluate_set_variations(
-    exercise: &IPlannerProgramExercise,
-    set_variations: &[IPlannerProgramExerciseSetVariation],
-) -> Vec<IPlannerProgramExerciseEvaluatedSetVariation> {
-    evaluate_set_variations_with(
-        exercise,
-        exercise.reuse.as_ref().and_then(|r| r.exercise.as_deref()),
-        set_variations,
-    )
 }
 
 /// `evaluate_set_variations` with the reused exercise given explicitly.
@@ -235,19 +209,9 @@ pub fn current_exercise_variation_index(exercise: &IPlannerProgramExercise) -> u
     exercise.exercise_variations.iter().position(|v| v.is_current).unwrap_or(0)
 }
 
-/// `PlannerProgramExercise_currentExerciseVariation`
-pub fn current_exercise_variation(exercise: &IPlannerProgramExercise) -> Option<&IPlannerProgramExerciseVariation> {
-    exercise.exercise_variations.get(current_exercise_variation_index(exercise))
-}
-
 /// `PlannerProgramExercise_currentDescriptionIndex`
 pub fn current_description_index(exercise: &IPlannerProgramExercise) -> usize {
     exercise.descriptions.values.iter().position(|d| d.is_current).unwrap_or(0)
-}
-
-/// `PlannerProgramExercise_currentDescription`
-pub fn current_description(exercise: &IPlannerProgramExercise) -> Option<&str> {
-    exercise.descriptions.values.get(current_description_index(exercise)).map(|d| d.value.as_str())
 }
 
 fn progress_reuse_exercise(e: &IPlannerProgramExercise) -> Option<&IPlannerProgramExercise> {
@@ -349,18 +313,6 @@ pub fn get_only_changed_state(exercise: &IPlannerProgramExercise) -> IProgramSta
         })
         .map(|(k, v)| (k.clone(), *v))
         .collect()
-}
-
-/// `PlannerProgramExercise_isReusingSetsProgress`
-pub fn is_reusing_sets_progress(exercise: &IPlannerProgramExercise) -> bool {
-    let Some(reuse_exercise) = overall_reuse_exercise(exercise) else { return false };
-    let (Some(rp), Some(p)) = (reuse_exercise.progress.as_ref(), exercise.progress.as_ref()) else {
-        return false;
-    };
-    p.kind == rp.kind
-        && (p.reuse.as_ref().map(|r| r.full_name.as_str()) == Some(reuse_exercise.full_name.as_str())
-            || p.script == rp.script)
-        && get_only_changed_state(exercise).is_empty()
 }
 
 /// `PlannerProgramExercise_buildDpRangeScript`

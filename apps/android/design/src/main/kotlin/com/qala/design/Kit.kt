@@ -52,17 +52,17 @@ object Kit {
     internal val PaperColors = QalaPalette.Light.copy(
         bg = Paper, bgSurface = Tan, bgHover = Color(0xFFDDD0B7), bgActive = Color(0xFFD3C5AA), bgRecessed = Color(0xFFD6C8AE),
         fg = Ink, fgSecondary = Color(0xFF463B31), fgMuted = Color(0xFF5F5346), fgFaint = Color(0xFF857766),
-        border = Color(46, 38, 32, 60), borderStrong = Color(46, 38, 32, 130), grid = Color(46, 38, 32, 36),
-        accent = Red, accentHover = Color(0xFF962A23), accentSubtle = Color(184, 52, 43, 26), onAccent = Color(0xFFFFF6EA),
-        progress = Color(0xFF1F6B5E), progressFill = Color(0xFF08A49C), shadowCard = CardShadow, shadowCta = CardShadow,
+        border = Color(46, 38, 32, 60), borderStrong = Color(46, 38, 32, 130),
+        accent = Red, onAccent = Color(0xFFFFF6EA),
+        progress = Color(0xFF1F6B5E), progressFill = Color(0xFF08A49C), shadowCard = CardShadow,
     )
 
     internal val CardColors = QalaPalette.Dark.copy(
         bg = Card, bgSurface = Color(0xFF372F29), bgHover = Color(0xFF3D342D), bgActive = Color(0xFF463C34), bgRecessed = Color(0xFF332B26),
         fg = Cream, fgSecondary = Color(0xFFD8CCB8), fgMuted = Sand, fgFaint = Color(0xFF857766),
-        border = Color(236, 228, 214, 44), borderStrong = Color(236, 228, 214, 110), grid = Color(236, 228, 214, 34),
-        accent = Color(0xFFD8483D), accentHover = RedOnCard, accentSubtle = Color(216, 72, 61, 40), onAccent = Color(0xFFFFF6EA),
-        progress = Walk, progressFill = Done, shadowCard = CardShadow, shadowCta = CardShadow,
+        border = Color(236, 228, 214, 44), borderStrong = Color(236, 228, 214, 110),
+        accent = Color(0xFFD8483D), onAccent = Color(0xFFFFF6EA),
+        progress = Walk, progressFill = Done, shadowCard = CardShadow,
     )
 
     /** The dark theme's page: the same kit under a night gym's light. */

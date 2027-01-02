@@ -78,12 +78,39 @@ export function parseRange(header: string | null, size: number): ByteRange {
   return { start, end };
 }
 
-async function readSlice(
+/**
+ * Answer a GET or HEAD for a file of `size` bytes: the whole of it, one byte
+ * range (206), or 416 when the range starts past the end.
+ */
+export async function sendFile(
+  req: Request,
   filePath: string,
-  start: number,
-  length: number,
-): Promise<ArrayBuffer> {
-  return await Bun.file(filePath).slice(start, start + length).arrayBuffer();
+  size: number,
+  type: Record<string, string>,
+): Promise<Response> {
+  const headers = new Headers({
+    ...type,
+    "content-length": String(size),
+    "accept-ranges": "bytes",
+  });
+  // We carry no ETag, so an If-Range cannot be validated: serve the whole file then.
+  const range = req.headers.has("if-range")
+    ? null
+    : parseRange(req.headers.get("range"), size);
+  if (range === "unsatisfiable") {
+    headers.set("content-range", `bytes */${size}`);
+    headers.set("content-length", "0");
+    return new Response(null, { status: 416, headers });
+  }
+  let file: Blob = Bun.file(filePath);
+  if (range) {
+    file = file.slice(range.start, range.end + 1);
+    headers.set("content-range", `bytes ${range.start}-${range.end}/${size}`);
+    headers.set("content-length", String(range.end - range.start + 1));
+  }
+  const status = range ? 206 : 200;
+  if (req.method === "HEAD") return new Response(null, { status, headers });
+  return new Response(await file.arrayBuffer(), { status, headers });
 }
 
 async function serveFile(
@@ -102,41 +129,13 @@ async function serveFile(
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response("method not allowed", { status: 405 });
   }
-  const headers = new Headers({
+  // iOS Safari will not play a video without byte ranges.
+  return await sendFile(req, filePath, st.size, {
     "content-type": contentType(filePath),
-    "content-length": String(st.size),
-    "accept-ranges": "bytes",
     "cache-control": filePath.endsWith("index.html")
       ? "no-cache"
       : "public, max-age=31536000, immutable",
   });
-  // iOS Safari will not play a video without byte ranges. We carry no ETag,
-  // so an If-Range cannot be validated: serve the whole file then.
-  const range = req.headers.has("if-range")
-    ? null
-    : parseRange(req.headers.get("range"), st.size);
-  if (range === "unsatisfiable") {
-    headers.set("content-range", `bytes */${st.size}`);
-    headers.set("content-length", "0");
-    return new Response(null, { status: 416, headers });
-  }
-  if (range) {
-    const length = range.end - range.start + 1;
-    headers.set(
-      "content-range",
-      `bytes ${range.start}-${range.end}/${st.size}`,
-    );
-    headers.set("content-length", String(length));
-    if (req.method === "HEAD") {
-      return new Response(null, { status: 206, headers });
-    }
-    return new Response(await readSlice(filePath, range.start, length), {
-      status: 206,
-      headers,
-    });
-  }
-  if (req.method === "HEAD") return new Response(null, { headers });
-  return new Response(await Bun.file(filePath).arrayBuffer(), { headers });
 }
 
 /**

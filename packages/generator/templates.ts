@@ -24,9 +24,6 @@ export const LINEAR_TABLE: LinearWeek[] = [
   { week: 6, sets: 3, reps: 3, pct: 75, nl85: 0, deload: true },
 ];
 
-// Week 5 opens with a single at 95% before the 5x1 at 92%.
-export const LINEAR_WEEK5_OPENER_PCT = 95;
-
 export interface LinearDeadlift {
   sets: number;
   reps: number;
@@ -105,18 +102,6 @@ export const DUP_TABLE: DupWeek[] = [
     nl85: 8,
   },
 ];
-
-// Week 5 strength day opens with a single at 95% before the 2x2 at 87%.
-export const DUP_WEEK5_OPENER_PCT = 95;
-
-export const DUP_DELOAD: DupWeek = {
-  week: 6,
-  hypertrophy: { sets: 2, reps: 8, pct: 65 },
-  power: { sets: 3, reps: 1, pct: 75 },
-  strength: { sets: 2, reps: 3, pct: 80 },
-  nl85: 0,
-  deload: true,
-};
 
 // Alternative DUP (5s/3s/1s) for users wanting heavier weekly exposure.
 // Day A 4x5 @ 80%, day B 5x3 @ 85%, day C 6x1 @ 90%, +2% per week; week 4 day C
@@ -258,10 +243,6 @@ export const TAPER: Record<"deadlift" | "squat" | "bench", TaperLift> = {
     openerPct: [90, 92.5],
   },
 };
-
-export const TAPER_VOLUME_CUT: [number, number] = [0.4, 0.5];
-export const TAPER_INTENSITY_FLOOR = 85;
-export const TAPER_FULL_REST_DAYS: [number, number] = [2, 3];
 
 export interface TaperSession {
   lift: "deadlift" | "squat" | "bench";

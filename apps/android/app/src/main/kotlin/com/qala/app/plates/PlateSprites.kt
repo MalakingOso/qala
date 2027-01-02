@@ -14,7 +14,6 @@ object PlateSprites {
     const val TILE_IN: Float = 2.0f
     const val END_IN: Float = 7.0f
     const val SLEEVE_LEN: Float = 16.25f
-    const val FACE_PX_PER_IN: Float = 10.105263157894736f
 
     val sprites: Map<String, PlateSprite> = mapOf(
         "bar_back" to PlateSprite("bar_back.webp", 1020, 234, 997.0f, 196.0f),

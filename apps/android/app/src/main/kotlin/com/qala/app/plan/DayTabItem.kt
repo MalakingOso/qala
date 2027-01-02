@@ -1,4 +1,4 @@
-package com.qala.design
+package com.qala.app.plan
 
 import androidx.compose.ui.graphics.vector.ImageVector
 

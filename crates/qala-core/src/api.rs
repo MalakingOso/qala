@@ -2,83 +2,18 @@
 //!
 //! Every function takes one request JSON string and returns the success envelope
 //! `{"v":1,"result":...}` as a string, or an `ApiError`. Same shape and conventions as
-//! `qala-lspp-json`. Bodies are filled in as the modules land.
+//! `qala-lspp-json`.
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
+
+pub use qala_lspp_json::{ApiError, ApiResult, VERSION};
+pub(crate) use qala_lspp_json::{ok as respond, parse_request};
 
 use crate::availability::{self, Availability, DaySkip, SkipReason};
 use crate::engine::{readiness, session, state::{Checkin, EngineState, Workout}};
 use crate::hlc::{self, Field, Hlc};
 use crate::time::TimeError;
-
-pub const VERSION: u32 = 1;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApiError {
-    /// The request was not valid JSON, had the wrong version or was missing a field.
-    InvalidInput(String),
-    /// The inputs were valid but the computation could not finish (non-finite number, bad date).
-    Evaluation(String),
-    Internal(String),
-}
-
-impl ApiError {
-    pub fn kind(&self) -> &'static str {
-        match self {
-            ApiError::InvalidInput(_) => "invalid_input",
-            ApiError::Evaluation(_) => "evaluation",
-            ApiError::Internal(_) => "internal",
-        }
-    }
-    pub fn message(&self) -> &str {
-        match self {
-            ApiError::InvalidInput(m) | ApiError::Evaluation(m) | ApiError::Internal(m) => m,
-        }
-    }
-}
-
-impl std::fmt::Display for ApiError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.message())
-    }
-}
-
-impl std::error::Error for ApiError {}
-
-pub type ApiResult = Result<String, ApiError>;
-
-/// Wrap a result value in the success envelope.
-pub fn ok(result: Value) -> ApiResult {
-    Ok(serde_json::json!({ "v": VERSION, "result": result }).to_string())
-}
-
-
-
-// ---------------------------------------------------------------------------
-// Request plumbing
-// ---------------------------------------------------------------------------
-
-/// Parse a request: valid JSON, `"v": 1`, then the typed fields.
-pub(crate) fn parse_request<T: DeserializeOwned>(request: &str) -> Result<T, ApiError> {
-    let value: Value = serde_json::from_str(request)
-        .map_err(|e| ApiError::InvalidInput(format!("request is not valid JSON: {e}")))?;
-    match value.get("v").and_then(Value::as_u64) {
-        Some(1) => {}
-        Some(other) => return Err(ApiError::InvalidInput(format!("unsupported request version {other}"))),
-        None => return Err(ApiError::InvalidInput("request needs \"v\": 1".to_string())),
-    }
-    serde_json::from_value(value).map_err(|e| ApiError::InvalidInput(e.to_string()))
-}
-
-/// Serialize a result into the envelope. Non-finite numbers cannot be told apart from `null` once
-/// written, so any float that serde would turn into `null` through a plain `f64` field is checked
-/// by the callers that carry raw floats; `serde_json::to_value` itself never fails for these types.
-pub(crate) fn respond<T: Serialize>(value: &T) -> ApiResult {
-    let v = serde_json::to_value(value).map_err(|e| ApiError::Internal(format!("serialize: {e}")))?;
-    ok(v)
-}
 
 fn time_err(e: TimeError) -> ApiError {
     ApiError::Evaluation(format!("bad date {:?}: {}", e.input, e.reason))
@@ -148,12 +83,6 @@ struct DayReq {
     skips: Vec<DaySkip>,
 }
 
-/// `{v, date, availability?, skips?}` -> `"train" | "rest" | "shift"`.
-pub fn classify_day(request: &str) -> ApiResult {
-    let r: DayReq = parse_request(request)?;
-    respond(&availability::classify_day(&r.date, &r.availability, &r.skips))
-}
-
 /// `{v, date, availability?, skips?}` -> the skip reason or `null`.
 pub fn reason_on(request: &str) -> ApiResult {
     let r: DayReq = parse_request(request)?;
@@ -164,21 +93,6 @@ pub fn reason_on(request: &str) -> ApiResult {
 pub fn injured_on(request: &str) -> ApiResult {
     let r: DayReq = parse_request(request)?;
     respond(&availability::injured_on(&r.date, &r.availability, &r.skips))
-}
-
-#[derive(Deserialize)]
-struct GuardReq {
-    targets: Vec<String>,
-    #[serde(default)]
-    synergists: Option<Vec<String>>,
-    #[serde(default)]
-    injured: Vec<String>,
-}
-
-/// `{v, targets, synergists?, injured?}` -> `"train" | "halve" | "skip"`.
-pub fn guard_exercise(request: &str) -> ApiResult {
-    let r: GuardReq = parse_request(request)?;
-    respond(&availability::guard_exercise(&r.targets, r.synergists.as_deref(), &r.injured))
 }
 
 #[derive(Deserialize)]
@@ -364,19 +278,6 @@ pub fn choose_next_plates(request: &str) -> ApiResult {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DescribeChangeReq {
-    current_per_side: Vec<f64>,
-    next_per_side: Vec<f64>,
-}
-
-/// `{v, currentPerSide, nextPerSide}` -> e.g. "take off 5, add 25 each side".
-pub fn describe_change(request: &str) -> ApiResult {
-    let r: DescribeChangeReq = parse_request(request)?;
-    respond(&crate::plates::describe_change(&r.current_per_side, &r.next_per_side))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct ShorthandReq {
     per_side: Vec<f64>,
 }
@@ -402,7 +303,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_requests_and_maps_evaluation_errors() {
-        for f in [log_session, calibrate, predict_readiness, classify_day, hlc_tick, exercise_muscles] {
+        for f in [log_session, calibrate, predict_readiness, reason_on, hlc_tick, exercise_muscles] {
             assert!(matches!(f("nope"), Err(ApiError::InvalidInput(_))));
             assert!(matches!(f("{}"), Err(ApiError::InvalidInput(_))));
             assert!(matches!(f(r#"{"v":2}"#), Err(ApiError::InvalidInput(_))));
@@ -420,8 +321,6 @@ mod tests {
         let state = result(calibrate(r#"{"v":1,"history":[]}"#));
         let r = result(predict_readiness(&serde_json::json!({"v":1,"state":state,"checkin":{"prs":8,"soreness":{}},"now":"2026-10-02T08:00:00-04:00"}).to_string()));
         assert_eq!(r["score"], 1);
-        assert_eq!(result(classify_day(r#"{"v":1,"date":"2026-10-03","availability":{"status":"sick","since":"2026-10-01"},"skips":[]}"#)), "shift");
-        assert_eq!(result(guard_exercise(r#"{"v":1,"targets":["quads"],"injured":["quadriceps"]}"#)), "skip");
         let m = result(exercise_muscles(r#"{"v":1,"exerciseIds":["squat","noSuchLift"]}"#));
         assert!(m["noSuchLift"].is_null() && m["squat"]["targets"].as_array().unwrap().iter().any(|x| x == "quads"));
         let a = serde_json::json!({"wallMs":1000,"counter":0,"nodeId":"a"});

@@ -15,7 +15,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,8 +71,6 @@ class WorkoutModelTest {
         assertTrue(s.allDone && last!!.next == null)
 
         // Prev/next/show clamping.
-        assertNull(open.prevName)
-        assertEquals("Bench Press", open.nextName)
         assertEquals(2, open.show(9).current)
         assertEquals(2, open.show(1, set = 99).exercise.selected)
         assertNull(open.copy(exercises = open.exercises.map { it.copy(sets = emptyList()) }).log(1))
@@ -106,8 +103,8 @@ class WorkoutModelTest {
         val summary = two.summary(t0 + 600_000L, muscles = mapOf("squat" to ExerciseMuscles(listOf("quads", "glutes"))))
         assertEquals(listOf(600, 60, 540, 420), listOf(summary.elapsedSec, summary.restSec, summary.liftSec, summary.warmupSec))
         assertEquals(listOf("glutes" to 2, "quads" to 2), summary.setsByMuscle)
-        assertEquals(110.0, e1rmOf(100.0, 3.0)!!, 1e-9)
-        assertNull(e1rmOf(100.0, 13.0))
+        assertEquals(110.0, e1rmOf(100.0, 3.0, null)!!, 1e-9)
+        assertNull(e1rmOf(100.0, 13.0, null))
     }
 
     @Test

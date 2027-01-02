@@ -38,7 +38,7 @@ delete the test. DECISIONS S28 says where the oracle and its generators are.
 
 ### Two input conventions
 
-- **Multi-function files** (`decay`, `e1rm`, `kalman`, `running`, `availability`):
+- **Multi-function files** (`decay`, `kalman`, `running`, `availability`):
   `input` is `{"fn": "<TS function name>", "args": {<TS parameter name>: value, ...}}`.
   The top-level `fn` of the file is only the module name.
 - **Single-function files** (`log_session`, `calibrate`, `readiness`,
@@ -51,7 +51,7 @@ positional.
 
 - A TS `undefined` or omitted optional argument is **an absent key**. A `null`
   in `expected` means the TS function returned `null` (for example
-  `criticalSpeed` with too few efforts, `observeSet` on an incomplete set, a
+  `criticalSpeed` with too few efforts, a
   `prsZ` with fewer than two history points). Map absent keys and `null` to
   `Option::None`.
 - Optional object fields (`rpe`, `warmup`, `isMain`, `srpe`, `lastRun`, ...) are
@@ -197,33 +197,6 @@ hyphens, then looks the result up in the set
 (2.5 days) and otherwise returns 2.0. `availability.normMuscle` is a different
 normaliser (it strips hyphens too and maps `quadriceps` to `quads`); do not
 share one implementation.
-
-## e1rm.json
-
-Modules `e1rm.ts` and `rtsTable.ts`. `input = {fn, args}`. `w` is the load, `r`
-the reps (may be fractional or 0).
-
-| `fn` | `args` | `expected` | tolerance |
-|---|---|---|---|
-| `observeSet` | `{s: SetLog}` | `null` or `{e1rm: number, tested: boolean}` | 1e-9 |
-| `bestObservation` | `{sets: SetLog[]}` | `null` or `{e1rm, tested}`; skips `warmup` sets and incomplete sets; ties keep the first (strict `>`) | 1e-9 |
-| `rtsLookup` | `{reps, rpe}` | `{pct: number or null, verified: false, useRule3Fallback: boolean}` | exact |
-
-Notes for the port:
-
-- `observeSet` ignores `warmup` (only `bestObservation` skips warmups).
-- `rtsLookup` returns the null cell when `reps` is not an integer in 1..6 (so
-  `0`, `0.5`, `1.5`, `7`, NaN all give `{pct: null, verified: false,
-  useRule3Fallback: true}`), and matches a table row when `|row.rpe - rpe| < 1e-9`.
-  The percentages are table constants, compared exactly.
-- Rule 2 computes `(w / pct) * 100` (divide first). Rule 3 and the RPE
-  fallthrough compute `w * (1 + (r + rir) / 30)` and return exactly `w` when
-  `r + rir === 1` (float equality, so 0.5 reps at RPE 9.5 and 0 reps at target
-  RPE 9 both hit it).
-- Grids: reps 1..12 x (no RPE, 6..10 in 0.5 steps); reps 1..12 x target-RPE-only
-  6..10; off-table RPE (0, 4, 5, 5.5, 7.25, 8.75, 9.9, 10.5, 11, and values
-  within and just outside 1e-9 of a table row); fractional and zero reps; tested,
-  incomplete and warmup sets; 40 seeded random `bestObservation` lists.
 
 ## kalman.json
 
@@ -485,7 +458,7 @@ The TS behaviour is the oracle; none of these was changed.
 11. **Duplicate main entries** in one session each snapshot fitness before their
     own sets, so the second sees the first's added fitness (`c14`).
 12. **A tie in `bestObservation`** keeps the first set, which decides the `tested`
-    flag (`e1rm.json`, two cases).
+    flag.
 13. **`checkRunBeforeLift`'s 8 h rule and `applyLift`'s differ in strictness**:
     exactly 8 h is a miss in both (`< 8`).
 

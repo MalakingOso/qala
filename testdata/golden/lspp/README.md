@@ -68,18 +68,13 @@ TS sources of nondeterminism and how they are handled:
   but cannot be reproduced by Rust.
 - Each case is executed twice under two seeds. Any string that differs between
   the two runs is replaced by `"<uid>"` in `output`. The exact field paths
-  found are listed in `uid_fields.json` (array indices written as `[]`).
-  Currently: `forceEvaluateText` / `evaluateQalaProgram` `id`,
-  every `weeks[].days[].exercises[].id` (also inside nested `reuse.exercise`),
-  `Program_nextHistoryEntry` `sets[].id` and `warmupSets[].id`,
-  `qalaLiftEntryToHistoryEntry` `sets[].id`,
-  `qalaLiftSessionToHistoryRecord` `entries[].sets[].id`.
+  found are: `forceEvaluateText` `id`, every `weeks[].days[].exercises[].id`
+  (also inside nested `reuse.exercise`), and `Program_nextHistoryEntry`
+  `sets[].id` and `warmupSets[].id`.
   Rust tests should treat these fields as "any non-empty string".
 - `Date.now()` is pinned to 1700000000000 (appears as `clonedAt` in
   `Program_clone`, which none of these cases hit; also used by a script-error
   throttle that never reaches output).
-- `qalaLiftSessionToHistoryRecord` calls `Date.parse(session.date)`, which is
-  deterministic but gives `"NaN"` for an unparseable date.
 
 ## Files
 
@@ -116,11 +111,8 @@ TS sources of nondeterminism and how they are handled:
   otherStates, setIndex}`.
 - `bindings.json`: `createEngineBindings`, `applyEngineBindings` (applied to
   `Progress_createEmptyScriptBindings`), `createScriptBindings`,
-  `createScriptFunctions` (function names only), `liftoscriptFnSignatures`
-  (arg names and arity), `qalaSettingsToLiftoscript`, `qalaExerciseIdToType`,
-  `qalaLiftEntryToHistoryEntry`, `qalaLiftSessionToHistoryRecord`,
-  `evaluateQalaProgram` (including error programs).
-- `uid_fields.json`: generated list of `<uid>` field paths per function.
+  `liftoscriptFnSignatures` (arg names and arity) and
+  `qalaSettingsToLiftoscript`.
 
 `exercise_functions.json` and `exercise_lookup.json` in this directory come
 from a different generator and are not touched by this script.

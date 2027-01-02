@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 /** One raw position from the fix source, on the run's clock (see [LocationFixSource]). */
-data class RawFix(val tMs: Long, val lat: Double, val lon: Double, val acc: Double, val ele: Double? = null)
+data class RawFix(val tMs: Long, val lat: Double, val lon: Double, val acc: Double)
 
 /** One accepted position of the run in progress, for the Live map. Times and accuracy stay in the fix table. */
 data class LatLon(val lat: Double, val lon: Double, val acc: Double = 0.0)
@@ -80,6 +80,8 @@ class RunRecording(
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val settings: SettingsRepository? = null,
+    /** Called after a run is saved, so its terrain heights can be filled in. */
+    private val onSaved: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<RunState>(RunState.Idle)
     val state: StateFlow<RunState> = _state
@@ -230,6 +232,7 @@ class RunRecording(
                         minutes = f.elapsedSec / 60.0,
                     ),
                 )
+                onSaved()
                 if (f.run.isPlanRun && cmd.outcome != null) {
                     settings?.recordRunPlanOutcome(f.run.id, cmd.outcome)
                 }
@@ -290,11 +293,11 @@ class RunRecording(
         if (!f.lat.isFinite() || !f.lon.isFinite() || !f.acc.isFinite() || f.tMs < a.startedAtMs || f.tMs <= lastTMs) return
         val hr = freshHr(f.tMs)
         val gap = gapNext
-        val row = RunFixEntity(a.id, f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), f.ele, if (gap) 1 else 0, 0)
+        val row = RunFixEntity(a.id, f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), null, if (gap) 1 else 0, 0)
         if (db.runFixDao().insert(row) == -1L) return           // not stored, so not pushed
         lastTMs = f.tMs
         gapNext = false
-        val r = feed.push(f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), f.ele, gap) ?: return
+        val r = feed.push(f.tMs, f.lat, f.lon, f.acc, hr?.toDouble(), null, gap) ?: return
         r.events.forEach { _events.tryEmit(it) }
         _track.value = _track.value + LatLon(f.lat, f.lon, f.acc)
         _splitSecs.value = feed.splitSecs

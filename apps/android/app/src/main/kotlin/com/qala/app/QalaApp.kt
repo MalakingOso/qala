@@ -48,7 +48,6 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.qala.app.run.RunState
-import com.qala.app.settings.SettingsSection
 import com.qala.app.skip.SkipSheet
 import com.qala.app.today.Destination
 import com.qala.app.today.TodayLoad
@@ -67,7 +66,6 @@ import com.qala.design.LocalSheetCover
 import com.qala.design.NavShade
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
-import com.qala.design.QalaTestFamily
 import com.qala.design.QalaTheme
 import com.qala.design.TabBar
 import com.qala.design.TabBarHeight
@@ -94,7 +92,7 @@ private val TabItems = mapOf(
  * No move is a cut. A move into or out of Today (a push out of it, Back to it, a tab to or from it) hands over under a softened still (S49, S51):
  * the still fades in over the screen, the shell swaps under it, and it fades out as the new screen's content comes in. Today's film is a
  * SurfaceView, so nothing above it may be an alpha layer, and that is why these moves go under a veil instead of crossing. Every other move
- * (Workout to Rest, Settings to Plates, tab to tab, and Back from each) is an [AnimatedContent] over the stationary wash: only the content
+ * (Workout to Rest, Settings to its Plates page, tab to tab, and Back from each) is an [AnimatedContent] over the stationary wash: only the content
  * moves. [animate] overrides whether system animations are on (a test sets it); the default reads the system, and with them off every move
  * is a plain swap.
  */
@@ -170,8 +168,6 @@ fun QalaApp(animate: Boolean? = null) {
                 },
                 // Only the screen the shell is on can go back: one that is still leaving (a Rest that ended itself, in the exit transition) must not pop the workout it left to.
                 onBack = { if (current().top == route) current().back()?.let(navigate) },
-                onPlates = { navigate(current().push(Route.Plates)) },
-                onEditPlates = { navigate(current().push(Route.SettingsPage(SettingsSection.Plates.name))) },
                 onToday = { navigate(RootStack) },
                 onPush = { navigate(current().push(it)) },
                 onFinished = { navigate(current().finish()) },

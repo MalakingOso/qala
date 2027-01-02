@@ -48,7 +48,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.qala.app.skip.skipIcon
-import com.qala.design.DayTabItem
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText

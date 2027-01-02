@@ -1,17 +1,19 @@
 package com.qala.data.program
 
 import com.qala.data.core.CatalogExercise
+import com.qala.data.core.ExerciseMuscles
+import com.qala.data.core.FinishDayResult
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
 import com.qala.data.core.exerciseCatalog
-import com.qala.data.db.LiftEntryEntity
+import com.qala.data.core.ScriptReadings
 import com.qala.data.core.finishDay
-import com.qala.data.core.FinishDayResult
 import com.qala.data.core.runUpdateScript
-import com.qala.data.core.ExerciseMuscles
+import com.qala.data.db.LiftEntryEntity
 import com.qala.data.model.LiftEntryRecord
 import com.qala.data.model.LiftSetRecord
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.converted
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -250,11 +252,6 @@ fun liftEntryRecord(exerciseId: String, planned: List<PlannedSet>, logged: List<
 internal fun weightIn(weight: JsonObject, unit: WeightUnit): Double? =
     weight["value"].double()?.let { converted(it, weightUnitOf(weight, unit), unit) }
 
-internal fun converted(v: Double, from: WeightUnit, to: WeightUnit): Double = when {
-    from == to -> v
-    from == WeightUnit.Kg -> v * 2.2046226218
-    else -> v / 2.2046226218
-}
 
 /** The 1RM LS++ holds for [exercise] in [exerciseData], in [unit]; null when none is set. */
 fun oneRepMax(exerciseData: JsonObject, exercise: LiftExercise, unit: WeightUnit): Double? =
@@ -307,9 +304,9 @@ fun ProgramEngine.afterSet(p: EvaluatedProgram, day: Int, exerciseKey: String, e
     return QalaCore.runUpdateScript(program, day, exerciseKey, entry, setIndex, p.settings)
 }
 
-/** Runs the finish-day scripts of the day's completed [entries] and returns the advanced program. */
-fun ProgramEngine.finishDay(p: EvaluatedProgram, day: Int, entries: List<JsonObject>): FinishDayResult =
-    QalaCore.finishDay(p.program, day, entries, p.settings)
+/** Runs the finish-day scripts of the day's completed [entries] and returns the advanced program. [readings] are by programExerciseId. */
+fun ProgramEngine.finishDay(p: EvaluatedProgram, day: Int, entries: List<JsonObject>, readings: Map<String, ScriptReadings> = emptyMap()): FinishDayResult =
+    QalaCore.finishDay(p.program, day, entries, p.settings, readings = readings)
 
 /** The library exercises by id, read once. */
 private val catalogById: Map<String, CatalogExercise> by lazy { QalaCore.exerciseCatalog().exercises.associateBy { it.id } }

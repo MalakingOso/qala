@@ -22,17 +22,15 @@
 //!   carried as raw `serde_json::Value` so it round-trips untouched.
 
 use indexmap::IndexMap;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::js::{self, num, num_opt, Num};
 
 pub mod errors;
-pub mod exercise_view;
 pub mod planner;
 pub mod script;
 
 pub use errors::*;
-pub use exercise_view::*;
 pub use planner::*;
 pub use script::*;
 
@@ -96,11 +94,7 @@ pub mod double_option {
 /// loses the members; object keys are taken as members).
 pub mod js_set {
     use indexmap::IndexSet;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S: Serializer>(x: &IndexSet<String>, s: S) -> Result<S::Ok, S::Error> {
-        x.serialize(s)
-    }
+    use serde::{Deserialize, Deserializer};
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<IndexSet<String>, D::Error> {
         #[derive(Deserialize)]
@@ -196,41 +190,6 @@ literal!(
 // ---------------------------------------------------------------------------
 // enums and constant lists
 
-pub const EQUIPMENTS: [&str; 11] = [
-    "barbell",
-    "cable",
-    "dumbbell",
-    "smith",
-    "band",
-    "kettlebell",
-    "bodyweight",
-    "leverageMachine",
-    "medicineball",
-    "ezbar",
-    "trapbar",
-];
-pub const EXERCISE_KINDS: [&str; 6] = ["core", "pull", "push", "legs", "upper", "lower"];
-pub const UNITS: [&str; 2] = ["kg", "lb"];
-pub const TARGET_TYPES: [&str; 4] = ["target", "lasttime", "platescalculator", "e1rm"];
-pub const STATS_WEIGHT_DEF: [&str; 1] = ["weight"];
-pub const STATS_LENGTH_DEF: [&str; 13] = [
-    "neck",
-    "shoulders",
-    "bicepLeft",
-    "bicepRight",
-    "forearmLeft",
-    "forearmRight",
-    "chest",
-    "waist",
-    "hips",
-    "thighLeft",
-    "thighRight",
-    "calfLeft",
-    "calfRight",
-];
-pub const STATS_PERCENTAGE_DEF: [&str; 1] = ["bodyfat"];
-pub const STATS_HEALTH_DEF: [&str; 3] = ["sleep", "calories", "protein"];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum IUnit {
     #[serde(rename = "kg")]
@@ -295,27 +254,6 @@ pub enum IExercisePickerSort {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum IProgressMode {
-    Warmup,
-    Workout,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ITimedSetSide {
-    Left,
-    Right,
-    Bilateral,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum IHistoryRecordChange {
-    #[serde(rename = "order")]
-    Order,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum IProgramTag {
     #[serde(rename = "first-starter")]
     FirstStarter,
@@ -354,15 +292,6 @@ pub enum IGraphMuscleGroupSelectedType {
 pub enum ITheme {
     Dark,
     Light,
-}
-
-/// `"history_record" | "progress"`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum IHistoryRecordVtype {
-    #[serde(rename = "history_record")]
-    HistoryRecord,
-    #[serde(rename = "progress")]
-    Progress,
 }
 
 /// `IProgramMode` from `models/program.ts`.
@@ -463,15 +392,6 @@ pub enum ScriptValue {
 }
 
 impl ScriptValue {
-    pub fn is_number(&self) -> bool {
-        matches!(self, ScriptValue::Number(_))
-    }
-    pub fn is_weight(&self) -> bool {
-        matches!(self, ScriptValue::Weight(_))
-    }
-    pub fn is_percentage(&self) -> bool {
-        matches!(self, ScriptValue::Percentage(_))
-    }
     /// The inner `value` regardless of kind.
     pub fn value(&self) -> f64 {
         match self {
@@ -528,7 +448,6 @@ pub type IExerciseId = String;
 pub type IEquipment = String;
 pub type IMuscle = String;
 pub type IBodyPart = String;
-pub type IScreenMuscle = String;
 
 /// `IExerciseType`. In evaluated programs the TS puts a whole `IExercise`
 /// object here (`name`, `types`, `startingWeightLb`, ...), so unknown fields
@@ -576,8 +495,6 @@ impl PartialEq for IExerciseType {
     }
 }
 
-impl Eq for IExerciseType {}
-
 impl std::hash::Hash for IExerciseType {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.id.hash(state);
@@ -587,7 +504,7 @@ impl std::hash::Hash for IExerciseType {
 
 impl IExerciseType {
     pub fn new(id: &str, equipment: Option<&str>) -> IExerciseType {
-        IExerciseType { id: id.to_string(), equipment: equipment.map(|e| e.to_string()), extra: IndexMap::new() }
+        IExerciseType { id: id.to_string(), equipment: equipment.map(str::to_string), extra: Default::default() }
     }
 
     /// `Exercise_toKey`: `id` or `id_equipment` (an empty equipment is falsy in JS).
@@ -597,14 +514,6 @@ impl IExerciseType {
             _ => self.id.clone(),
         }
     }
-
-    /// `Exercise_fromKey`: splits on "_" and keeps only the first two parts.
-    pub fn from_key(key: &str) -> IExerciseType {
-        let mut parts = key.split('_');
-        let id = parts.next().unwrap_or("").to_string();
-        let equipment = parts.next().map(|e| e.to_string());
-        IExerciseType { id, equipment, extra: IndexMap::new() }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -613,8 +522,6 @@ pub struct IPlate {
     #[serde(with = "num")]
     pub num: f64,
 }
-
-pub type IBars = IndexMap<String, IWeight>;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -794,132 +701,6 @@ pub struct IProgramStateMetadataValue {
 
 pub type IProgramStateMetadata = IndexMap<String, IProgramStateMetadataValue>;
 
-/// `[number, number | undefined | null]`
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct IInterval(pub f64, pub Option<f64>);
-
-impl Serialize for IInterval {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeSeq;
-        let mut seq = s.serialize_seq(Some(2))?;
-        seq.serialize_element(&Num(self.0))?;
-        seq.serialize_element(&self.1.map(Num))?;
-        seq.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for IInterval {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let (a, b) = <(Num, Option<Num>)>::deserialize(d)?;
-        Ok(IInterval(a.0, b.map(|n| n.0)))
-    }
-}
-
-pub type IIntervals = Vec<IInterval>;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ISetTimer {
-    pub entry_index: i64,
-    pub set_index: i64,
-    pub set_id: String,
-    pub id: String,
-    pub side: ITimedSetSide,
-    pub started_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nonce: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_timing: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ISetTimerGetReady {
-    pub entry_index: i64,
-    pub set_index: i64,
-    pub set_id: String,
-    pub id: String,
-    pub side: ITimedSetSide,
-    pub started_at: i64,
-    #[serde(with = "num")]
-    pub get_ready: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nonce: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IAmrapModal {
-    pub entry_index: i64,
-    pub set_index: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub is_amrap: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub log_rpe: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ask_weight: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user_vars: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nonce: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IHistoryRecord {
-    pub vtype: IHistoryRecordVtype,
-    pub date: String,
-    pub program_id: String,
-    pub program_name: String,
-    pub day: i64,
-    pub day_name: String,
-    pub entries: Vec<IHistoryEntry>,
-    #[serde(with = "num")]
-    pub start_time: f64,
-    pub id: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end_time: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub week: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub day_in_week: Option<i64>,
-    /// UI state (`IProgressUi`), carried as raw JSON.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ui: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub intervals: Option<IIntervals>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted_program_exercises: Option<IndexMap<String, bool>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user_prompted_state_vars: Option<IndexMap<String, IProgramState>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changes: Option<Vec<IHistoryRecordChange>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timer_since: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timer_mode: Option<IProgressMode>,
-    #[serde(default, with = "num_opt", skip_serializing_if = "Option::is_none")]
-    pub timer: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timer_entry_index: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timer_set_index: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub set_timer: Option<ISetTimer>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub set_timer_get_ready: Option<ISetTimerGetReady>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub amrap_modal: Option<IAmrapModal>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current_entry_index: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated_at: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-}
-
 // ---------------------------------------------------------------------------
 // programs
 
@@ -1007,12 +788,6 @@ pub struct IProgramExercise {
     pub reuse_finish_day_script: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reuse_update_day_script: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct IProgramDayEntry {
-    pub exercise: IExerciseType,
-    pub sets: Vec<IProgramSet>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1124,22 +899,6 @@ pub struct IDayDataRequired {
     pub day: i64,
     pub week: i64,
     pub day_in_week: i64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IShortDayData {
-    pub week: i64,
-    pub day_in_week: i64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IDaySetData {
-    pub week: i64,
-    pub day_in_week: i64,
-    pub set_variation: i64,
-    pub set: i64,
 }
 
 impl From<IDayDataRequired> for IDayData {

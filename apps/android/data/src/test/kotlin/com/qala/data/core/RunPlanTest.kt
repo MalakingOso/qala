@@ -53,7 +53,7 @@ class RunPlanTest {
     }
 
     @Test
-    fun track2RacePlansAndRunningFlags() {
+    fun track2RacePlans() {
         val refused = QalaCore.generateRunPlan(
             GenerateRunPlanInput(
                 track = RunPlanTrack.RaceMarathon,
@@ -79,11 +79,6 @@ class RunPlanTest {
         assertTrue(ok10k is GenerateRunPlanResult.Generated)
         val plan = (ok10k as GenerateRunPlanResult.Generated).plan
         assertEquals(8, plan.weeks.size)
-
-        val flags = QalaCore.runningFlags(emptyList(), 5000.0, "2026-10-15T08:00:00Z")
-        assertTrue(flags.isHeuristic)
-        assertTrue(flags.longRunSpike is RunningFlagStatus.NoBaseline)
-        assertTrue(flags.twoWeekVolumeJump is RunningFlagStatus.NoBaseline)
     }
 
     @Test

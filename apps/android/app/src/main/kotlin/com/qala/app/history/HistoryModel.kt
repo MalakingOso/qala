@@ -1,11 +1,15 @@
 package com.qala.app.history
 
-import com.qala.app.today.distanceIn
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceIn
+import com.qala.app.distanceUnit
+import com.qala.app.trimNumber
+import com.qala.app.unitName
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftStage
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.converted
+import com.qala.data.model.unitNamed
 import com.qala.data.program.VacationProgram
 import com.qala.data.program.dayTitle
 import java.time.Instant
@@ -38,8 +42,6 @@ data class HistoryRow(
 /** One Monday-start week, newest first. */
 data class HistoryWeek(val label: String, val rows: List<HistoryRow>)
 
-private const val LB_PER_KG = 2.2046226218
-
 private fun localDate(startedAtMs: Long, offsetMin: Int): LocalDate =
     Instant.ofEpochMilli(startedAtMs).atOffset(ZoneOffset.ofTotalSeconds(offsetMin * 60)).toLocalDate()
 
@@ -50,16 +52,11 @@ private fun dayLabel(date: LocalDate): String = DayNames[date.dayOfWeek.value - 
 
 private fun monthLabel(date: LocalDate): String = MonthNames[date.monthValue - 1]
 
-private fun fmtNum(n: Double): String {
-    val v = round(n * 100) / 100
-    return if (v == v.toInt().toDouble()) v.toInt().toString() else v.toString()
-}
-
 /** "20.4k lb" from a thousand up, "850 lb" under it, in the reader's unit (the web rows read "14.1k lb"). */
 fun volumeText(volumeInUnit: Double, unit: WeightUnit): String {
-    val suffix = if (unit == WeightUnit.Kg) "kg" else "lb"
+    val suffix = unitName(unit)
     val whole = round(volumeInUnit)
-    return if (whole >= 1_000) "${fmtNum(round(volumeInUnit / 100) / 10)}k $suffix" else "${fmtNum(whole)} $suffix"
+    return if (whole >= 1_000) "${trimNumber(round(volumeInUnit / 100) / 10)}k $suffix" else "${trimNumber(whole)} $suffix"
 }
 
 /** "58 min" under an hour, "1:04" over it. */
@@ -93,12 +90,7 @@ private fun liftRow(s: LiftSessionWithEntries, dayNames: Map<Int, String>, unit:
         for (set in entry.sets) {
             if (!set.completed || set.warmup) continue
             completedSets += 1
-            val w = when {
-                unit == WeightUnit.Lb && set.unit == "kg" -> set.weight * LB_PER_KG
-                unit == WeightUnit.Kg && set.unit == "lb" -> set.weight / LB_PER_KG
-                else -> set.weight
-            }
-            volume += w * set.reps
+            volume += converted(set.weight, unitNamed(set.unit), unit) * set.reps
         }
     }
     val headline = if (volume == 0.0 && completedSets > 0) {

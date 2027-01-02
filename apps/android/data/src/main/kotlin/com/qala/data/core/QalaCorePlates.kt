@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonPrimitive
 import uniffi.qala_ffi.chooseNextPlates as ffiChooseNextPlates
-import uniffi.qala_ffi.describeChange as ffiDescribeChange
 import uniffi.qala_ffi.planPlates as ffiPlanPlates
 import uniffi.qala_ffi.platesShorthand as ffiPlatesShorthand
 import uniffi.qala_ffi.roundWeight as ffiRoundWeight
@@ -131,9 +130,6 @@ private data class ChooseNextRequest(
 )
 
 @Serializable
-private data class DescribeChangeRequest(val currentPerSide: List<Double>, val nextPerSide: List<Double>)
-
-@Serializable
 private data class ShorthandRequest(val perSide: List<Double>)
 
 fun QalaCore.planPlates(requestedTotal: Double, barWeight: Double, plates: List<PlateEntry>, collarWeight: Double = 0.0): PlatePlan = call(
@@ -165,12 +161,6 @@ fun QalaCore.chooseNextPlates(
 ): NextPlateChoice? = call(
     ChooseNextRequest.serializer(), NextPlateChoice.serializer().nullable,
     ChooseNextRequest(currentPerSide, nextTotal, barWeight, collarWeight, plates), ::ffiChooseNextPlates,
-)
-
-/** E.g. "take off 5, add 25 each side"; "no change" when the loads match. */
-fun QalaCore.describeChange(currentPerSide: List<Double>, nextPerSide: List<Double>): String = call(
-    DescribeChangeRequest.serializer(), String.serializer(),
-    DescribeChangeRequest(currentPerSide, nextPerSide), ::ffiDescribeChange,
 )
 
 /** "per side 45 · 45 · 10", or "bar" for an empty bar. */

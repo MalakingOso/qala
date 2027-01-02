@@ -1,7 +1,7 @@
-/* Qala service worker: app-shell offline cache + mutation outbox flush.
- * Tile PNGs and API sync stay network-first; the shell and queued ops
- * survive airplane mode. Version the cache to force updates. */
-const VERSION = "qala-v12";
+/* Qala service worker: app-shell offline cache.
+ * Tile PNGs and API sync stay network-first; the shell survives airplane
+ * mode. Version the cache to force updates. */
+const VERSION = "qala-v13";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (event) => {

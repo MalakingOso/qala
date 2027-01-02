@@ -63,7 +63,6 @@ data class Ramp(
     val exerciseId: String,
     val name: String,
     val workWeight: Double?,
-    val workReps: String,
     val steps: List<RampStep>,
 )
 
@@ -78,7 +77,6 @@ data class WarmupExercise(
     val weight: Double?,
     /** The reps of that set, for the intensity guess when there is no 1RM. */
     val reps: Double,
-    val repsLabel: String,
     /** The 1RM in the lifter's unit, when one is known. */
     val reference: Double?,
     /** Null for a dumbbell, cable or machine lift: there is no empty bar to start from, so no step is rounded up to one. */
@@ -200,7 +198,6 @@ private fun RampDto.toRamp(e: WarmupExercise) = Ramp(
     exerciseId = exerciseId,
     name = e.name,
     workWeight = workWeight,
-    workReps = e.repsLabel,
     steps = steps.map { RampStep(it.load, it.reps, it.restSec, it.bar, it.extra) },
 )
 

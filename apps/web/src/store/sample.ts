@@ -600,26 +600,6 @@ export const defaultSettings: SettingsModel = {
     { weight: 2.5, pairs: 1, color: bumperColorFor(2.5, "lb") },
   ],
   collarWeight: 0,
-  equipment: {
-    foamRoller: true,
-    percussion: true,
-    bike: true,
-    rower: false,
-    treadmill: false,
-  },
-  warmup: {
-    enabled: true,
-    softTissue: true,
-    preferPercussion: true,
-    minutes: 15,
-  },
-  rest: {
-    auto: true,
-    learnFromTaps: true,
-    showNextPlates: true,
-    alert: "vibrate+sound",
-  },
-  run: { audioCues: true, autoPause: true, hrStrap: false, offlineMaps: true },
   coach: {
     status: "Runs on your server",
     limits: "weight -10% to +2.5%, sets -2 to +1",
@@ -640,4 +620,69 @@ export const sampleRecovery = [
   { id: "triceps", hours: 14 },
   { id: "biceps", hours: 0 },
   { id: "forearms", hours: 0 },
+];
+
+/** The program the editor opens with. */
+export const sampleProgram = `# Week 1
+## Day 1: Lower A
+Squat / 3x5 245lb / progress: lp(5lb)
+Deadlift / 1x5 315lb / progress: lp(10lb)
+Split Squat / 2x10 ?+
+## Day 2: Upper A
+Bench Press / 3x5 185lb / progress: lp(5lb)
+Bent Over Row / 3x8 135lb / progress: lp(5lb)
+Overhead Press / 3x8 95lb
+`;
+
+export interface PreviewDay {
+  day: string;
+  kind: "lift" | "run";
+  title: string;
+  lines?: string[];
+  note?: string;
+  today?: boolean;
+}
+
+/* The week the sessions list and the ribbon show: lifts Monday, Wednesday,
+ * Friday and Sunday, runs on the days between. */
+export const samplePreview: PreviewDay[] = [
+  {
+    day: "Mon",
+    kind: "lift",
+    title: "Upper A",
+    lines: [
+      "Bench 4x5 @ 225",
+      "Row 3x8 @ 135",
+      "Press 3x8 @ 95",
+      "Curl 2x12 @ 65",
+    ],
+  },
+  { day: "Tue", kind: "run", title: "Easy run", note: "4.0 mi" },
+  {
+    day: "Wed",
+    kind: "lift",
+    title: "Lower B",
+    lines: ["Deadlift 3x3 @ 315", "Front squat 3x5 @ 185"],
+  },
+  { day: "Thu", kind: "run", title: "Run", note: "planned" },
+  {
+    day: "Fri",
+    kind: "lift",
+    title: "Upper B",
+    lines: ["Press 3x5 @ 135", "Bench var 3x6 @ 205"],
+  },
+  { day: "Sat", kind: "run", title: "Long run", note: "7.0 mi" },
+  {
+    day: "Sun",
+    kind: "lift",
+    title: "Lower A",
+    lines: [
+      "Squat 3x4 @ 245",
+      "RDL 2x8 @ 205",
+      "Lunge 1x10 @ 40",
+      "Calf 2x12 @ 180",
+    ],
+    note: "then easy run, 3.0 mi, 6 PM",
+    today: true,
+  },
 ];

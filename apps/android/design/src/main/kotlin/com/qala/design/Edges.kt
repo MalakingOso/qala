@@ -23,9 +23,6 @@ import androidx.compose.ui.unit.dp
 
 /* What happens at the edges of the window and of a scrolling list, so that no text is sliced or lies under a system icon. */
 
-/** The umber of the wash, which the shades behind the system bars are made of. */
-internal val ShadeUmber = Color(0xFF1C110A)          // the shade under Today's film
-
 /** Fades a scrolling column into what is behind it at whichever edge still has more past it. Put it before `verticalScroll`. */
 fun Modifier.fadeEdges(scroll: ScrollState, length: Dp = 24.dp): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

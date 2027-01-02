@@ -49,25 +49,18 @@ fn golden_endpoints_smoke() {
     let bindings = load("bindings.json");
     let nhe = load("next_history_entry.json");
     let fd1 = load("finish_day.json");
-    let fd3 = load("finish_day_3.json");
     let fd4 = load("finish_day_4.json");
 
     let r = result_of(&api::force_evaluate_text(&request_from(&gzclp, case(&gzclp, "forceEvaluateText"))).unwrap());
     assert_eq!(r["name"], case(&gzclp, "forceEvaluateText")["output"]["name"]);
-    let r = result_of(&api::evaluate_qala_program(&request_from(&bindings, case(&bindings, "evaluateQalaProgram"))).unwrap());
-    assert!(r["weeks"].is_array());
     let r = result_of(&api::qala_settings_to_liftoscript(&request_from(&bindings, case(&bindings, "qalaSettingsToLiftoscript"))).unwrap());
     assert_eq!(r["units"], case(&bindings, "qalaSettingsToLiftoscript")["output"]["units"]);
-    let r = result_of(&api::create_engine_bindings(&request_from(&bindings, case(&bindings, "createEngineBindings"))).unwrap());
-    assert_eq!(r, case(&bindings, "createEngineBindings")["output"]);
     let r = result_of(&api::next_history_entry(&request_from(&nhe, case(&nhe, "Program_nextHistoryEntry"))).unwrap());
     assert_eq!(r["programExerciseId"], case(&nhe, "Program_nextHistoryEntry")["output"]["programExerciseId"]);
     let r = result_of(&api::get_day(&request_from(&nhe, case(&nhe, "getDay"))).unwrap());
     assert_eq!(r["day"], case(&nhe, "getDay")["output"]["day"]);
     let r = result_of(&api::run_all_finish_day_scripts(&request_from(&fd1, case(&fd1, "runAllFinishDayScripts"))).unwrap());
     assert_eq!(r["plannerText"], case(&fd1, "runAllFinishDayScripts")["output"]["plannerText"]);
-    let r = result_of(&api::run_finish_day_script(&request_from(&fd3, case(&fd3, "runFinishDayScript"))).unwrap());
-    assert!(r.is_object());
     let r = result_of(&api::run_update_script_for_entry(&request_from(&fd4, case(&fd4, "runUpdateScriptForEntry"))).unwrap());
     assert!(r.is_object());
 }
@@ -88,16 +81,13 @@ fn uid_arguments_and_determinism() {
 
 #[test]
 fn malformed_requests_and_error_envelopes() {
-    let every: [fn(&str) -> api::ApiResult; 10] = [
+    let every: [fn(&str) -> api::ApiResult; 7] = [
         api::force_evaluate_text,
-        api::evaluate_qala_program,
         api::qala_settings_to_liftoscript,
-        api::create_engine_bindings,
         api::get_day,
         api::exercise_catalog,
         api::next_history_entry,
         api::run_update_script_for_entry,
-        api::run_finish_day_script,
         api::run_all_finish_day_scripts,
     ];
     let bad = ["", "not json", "{", "null", "[]", "{}", r#"{"v":2}"#, r#"{"v":1}"#, r#"{"v":1,"day":"x"}"#, "\u{0}\u{ff}"];
@@ -105,7 +95,7 @@ fn malformed_requests_and_error_envelopes() {
         for b in bad {
             match f(b) {
                 Err(api::ApiError::InvalidInput(_)) => {}
-                // createEngineBindings and exerciseCatalog have no required fields beyond v:1.
+                // exerciseCatalog has no required fields beyond v:1.
                 Ok(s) if b.starts_with("{\"v\":1") => assert!(result_of(&s).is_object()),
                 other => panic!("request {b:?}: {other:?}"),
             }
@@ -149,8 +139,6 @@ fn tools_and_catalog_wire_shapes() {
     let d = bad.as_array().unwrap();
     assert!(!d.is_empty() && d[0]["to"].as_u64().unwrap() as usize <= "\u{1F3CB} Squat / 3x".encode_utf16().count());
     assert_eq!(d[0]["suggestion"], "put a rep count after the x, for example 3x5");
-    assert_eq!(result_of(&api::diagnose_script("if (completedReps >= reps) { weights += 5lb }").unwrap()), json!([]));
-    assert!(!result_of(&api::diagnose_script("if (completedReps >= ) { weights += }").unwrap()).as_array().unwrap().is_empty());
 
     let doc = load("finish_day_rotation_gzclp.json");
     let settings = doc["fixtures"]["settings"]["gzclp_settings"].clone();

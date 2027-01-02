@@ -1,11 +1,11 @@
 package com.qala.app.settings
 
-import com.qala.app.plates.fmtWeight
 import com.qala.app.plates.pairsText
 import com.qala.app.skip.happens
 import com.qala.app.skip.reasonTitle
 import com.qala.app.today.muscleName
 import com.qala.app.today.shortDate
+import com.qala.app.trimNumber
 import com.qala.data.core.PlatePairs
 import com.qala.data.model.AppearanceSettings
 import com.qala.data.model.CueEvery
@@ -100,7 +100,7 @@ fun kilogramPlatesNote(unit: WeightUnit): String? = if (unit == WeightUnit.Kg) K
 
 // ---- bars ----
 
-val DefaultBarLabels: List<String> = PlateSettings.DefaultBarChoices.map { "${fmtWeight(it)} lb" }
+val DefaultBarLabels: List<String> = PlateSettings.DefaultBarChoices.map { "${trimNumber(it)} lb" }
 
 /** Which cell of the picker the default bar is, null for a bar the picker does not offer. */
 fun defaultBarIndex(bar: Double): Int? = PlateSettings.DefaultBarChoices.indexOf(bar).takeIf { it >= 0 }
@@ -115,7 +115,7 @@ enum class BarStep(val by: Double, val range: ClosedFloatingPointRange<Double>) 
     fun can(current: Double, direction: Int): Boolean = from(current, direction) != current
 }
 
-fun barText(weight: Double): String = "${fmtWeight(weight)} lb"
+fun barText(weight: Double): String = "${trimNumber(weight)} lb"
 
 // ---- plates ----
 
@@ -139,7 +139,7 @@ fun canStepPairs(pairs: PlatePairs, direction: Int): Boolean = stepPairs(pairs, 
 
 /** A row of the inventory (never the 55s, which have a row of their own), with what its stepper may do. */
 data class PlateRow(val weight: Double, val pairs: PlatePairs, val canLess: Boolean, val canMore: Boolean) {
-    val label: String get() = "${fmtWeight(weight)} lb"
+    val label: String get() = "${trimNumber(weight)} lb"
 }
 
 fun plateRows(settings: PlateSettings): List<PlateRow> =

@@ -12,23 +12,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import uniffi.qala_ffi.QalaException
 
-/** The clock operations RecordWriter needs. They run in Rust ([RustHlc]); tests may substitute their own. */
-interface HlcOps {
-    fun tick(hlc: Hlc, nowMs: Long): Hlc
-    fun receive(local: Hlc, remote: Hlc, nowMs: Long, maxDriftMs: Long): Hlc
-    fun mergeField(local: ClockedField<JsonElement>, remote: ClockedField<JsonElement>): ClockedField<JsonElement>
-}
-
-/** The Rust implementation, through [QalaCore]. */
-object RustHlc : HlcOps {
-    override fun tick(hlc: Hlc, nowMs: Long) = QalaCore.hlcTick(hlc, nowMs)
-    override fun receive(local: Hlc, remote: Hlc, nowMs: Long, maxDriftMs: Long) =
-        QalaCore.hlcReceive(local, remote, nowMs, maxDriftMs)
-
-    override fun mergeField(local: ClockedField<JsonElement>, remote: ClockedField<JsonElement>) =
-        QalaCore.hlcMergeField(local, remote)
-}
-
 /** One record to create or one set of fields to write: `fields` is field name to JSON value, in write order. */
 data class RecordWrite(val type: RecordType, val id: String, val fields: Map<String, JsonElement>)
 
@@ -65,7 +48,6 @@ sealed interface ApplyResult {
  */
 class RecordWriter(
     private val transactor: Transactor,
-    private val ops: HlcOps = RustHlc,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newNodeId: () -> String = { randomNodeId() },
     private val rustDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -123,7 +105,7 @@ class RecordWriter(
         val node = nodeId()
         val last = meta(MetaKeys.HLC)?.let(::parseStored) ?: Hlc.zero(node)
         val received = try {
-            withContext(rustDispatcher) { ops.receive(last, change.hlc, nowMs(), MAX_DRIFT_MS) }
+            withContext(rustDispatcher) { QalaCore.hlcReceive(last, change.hlc, nowMs(), MAX_DRIFT_MS) }
         } catch (e: QalaException) {
             return@inTransaction ApplyResult.Rejected(e.message ?: "invalid clock")
         }
@@ -135,7 +117,7 @@ class RecordWriter(
         } else {
             val localValue = readFields(change.type, change.recordId)?.get(change.field) ?: JsonNull
             val merged = withContext(rustDispatcher) {
-                ops.mergeField(ClockedField(localValue, local), ClockedField(change.value, change.hlc))
+                QalaCore.hlcMergeField(ClockedField(localValue, local), ClockedField(change.value, change.hlc))
             }
             if (merged.hlc == change.hlc && change.hlc != local) merged else null
         }
@@ -159,7 +141,7 @@ class RecordWriter(
             val node = nodeId()
             val last = meta(MetaKeys.HLC)?.let(::parseStored) ?: Hlc.zero(node)
             val now = nowMs()
-            val hlc = withContext(rustDispatcher) { ops.tick(last, now) }
+            val hlc = withContext(rustDispatcher) { QalaCore.hlcTick(last, now) }
             this.block(hlc, now)
             putMeta(MetaKeys.HLC, hlc.toString())
         }

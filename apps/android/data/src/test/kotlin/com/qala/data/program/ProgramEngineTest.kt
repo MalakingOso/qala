@@ -1,6 +1,7 @@
 package com.qala.data.program
 
 import com.qala.data.core.QalaCore
+import com.qala.data.core.ScriptReadings
 import com.qala.data.core.dayName
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.SettingsRecord
@@ -106,5 +107,17 @@ class ProgramEngineTest {
         assertEquals(2, saved.entries.single().sets.size)
         assertEquals(8.0, saved.entries.single().sets[0].rpe!!, 0.0)
         assertNull(saved.entries.single().sets[1].rpe)
+    }
+
+    @Test
+    fun finishDayScriptsReadTheCheckIn() {
+        val text = "# Week 1\n## Day 1\nSquat / 3x5 100lb / progress: custom() {~\n  weights = prs * 15lb\n~}"
+        val p = engine.evaluate(text, "Check-in", WeightUnit.Lb, JsonObject(emptyMap()))
+        val squat = engine.liftPlan(p, 1, "check-in.md", WeightUnit.Lb)!!.exercises.single()
+        val entry = completeEntry(squat.entry, squat.sets.map { LoggedSet(it.weight, it.reps) })
+        val id = entry.getValue("programExerciseId").jsonPrimitive.content
+        // Without a check-in the script reads 10.
+        assertTrue("150lb" in engine.finishDay(p, 1, listOf(entry)).plannerText)
+        assertTrue("45lb" in engine.finishDay(p, 1, listOf(entry), mapOf(id to ScriptReadings(prs = 3.0))).plannerText)
     }
 }

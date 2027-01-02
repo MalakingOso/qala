@@ -18,10 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import com.qala.app.settings.KitField
 import com.qala.app.settings.KitScale
 import com.qala.app.settings.Meta
 import com.qala.design.KitBox
+import com.qala.design.KitField
 import com.qala.design.KitHeader
 import com.qala.design.KitRow
 import com.qala.design.KitType
@@ -103,7 +103,6 @@ fun CheckInScreen(
                 onSave(draft.toSave())
             },
             modifier = Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp + LocalBarClearance.current),
-            large = true,
             enabled = !saving,
         )
     }

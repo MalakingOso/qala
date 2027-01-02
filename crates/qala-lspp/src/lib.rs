@@ -12,7 +12,6 @@ pub mod exercise;
 pub mod script_parse;
 pub mod planner_parse;
 pub mod pp;
-pub mod muscle;
 pub mod script_eval;
 pub mod script_fns;
 pub mod script_runner;

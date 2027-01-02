@@ -1,7 +1,5 @@
 package com.qala.app.run
 
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,7 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -39,7 +39,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceUnit
+import com.qala.app.unitMeters
 import com.qala.data.core.RunSplit
 import com.qala.data.model.WeightUnit
 import com.qala.design.CapsText
@@ -165,7 +166,7 @@ internal fun SplitsCard(splits: List<RunSplit>, unit: WeightUnit, ghost: Ghost? 
         val mono = KitType.mono(12.5f, FontWeight.Medium)
         splits.forEachIndexed { i, s ->
             val pace = if (s.distM > 0) s.sec / s.distM else null
-            val diff = pace?.let { mine -> ghost?.splitPace(i)?.let { ((it - mine) * unitM(unit)).roundToInt() } }
+            val diff = pace?.let { mine -> ghost?.splitPace(i)?.let { ((it - mine) * unitMeters(unit)).roundToInt() } }
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 QalaText("${s.index}", Modifier.width(20.dp), mono, Qala.colors.fg)
                 QalaText(distanceText(s.distM, unit), Modifier.width(44.dp), mono, Qala.colors.fgMuted)

@@ -20,7 +20,7 @@ class RecordWriterTest {
         CheckInEntity(id, t0, -240, recovery, """{"quads":2}""", "slept ok", false)
 
     private fun writer(store: InMemoryStorage, now: () -> Long = { t0 }, nodeIds: () -> String = { node }) =
-        RecordWriter(store, RustHlc, now, nodeIds)
+        RecordWriter(store, now, nodeIds)
 
     private fun remote(field: String, value: Double, wall: Long, counter: Int = 0) =
         RemoteChange(RecordType.CHECK_IN, "c1", field, JsonPrimitive(value), Hlc(wall, counter, remoteNode))

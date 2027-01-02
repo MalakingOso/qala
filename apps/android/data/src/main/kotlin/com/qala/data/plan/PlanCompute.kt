@@ -3,7 +3,6 @@ package com.qala.data.plan
 import com.qala.data.IsoTime
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
-import com.qala.data.program.dayTitle
 import com.qala.data.core.injuredOn
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.LiftSetEntity
@@ -14,12 +13,14 @@ import com.qala.data.engine.runPlanStatus
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.WeightUnit
 import com.qala.data.model.toModel
+import com.qala.data.model.unitNamed
 import com.qala.data.program.DayOverview
 import com.qala.data.program.EvaluatedProgram
 import com.qala.data.program.ExerciseOverview
 import com.qala.data.program.PlannedSet
 import com.qala.data.program.ProgramEngine
 import com.qala.data.program.VacationProgram
+import com.qala.data.program.dayTitle
 import com.qala.data.program.heldBy
 import com.qala.data.program.liftTitle
 import com.qala.data.program.roundedTo
@@ -33,8 +34,6 @@ import com.qala.data.today.Schedule
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 
 /*
  * The Plan screen's data (DESIGN 7.2): any week laid out on the same footing as Today's. The week comes from the same
@@ -206,12 +205,8 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
             )
         }
         val block = evaluated?.takeIf { it.afternoons.isNotEmpty() }
-        val weekSizes = block?.program?.getValue("weeks")?.jsonArray?.map { it.jsonObject.getValue("days").jsonArray.size }.orEmpty()
-        val blockWeek = block?.let { b ->
-            val first = days.firstNotNullOfOrNull { it.lift?.programDay } ?: return@let null
-            var from = 1
-            weekSizes.indexOfFirst { size -> (first < from + size).also { from += size } }.takeIf { it >= 0 }
-        }
+        val weekSizes = block?.weekSizes.orEmpty()
+        val blockWeek = block?.let { b -> days.firstNotNullOfOrNull { it.lift?.programDay }?.let(b::weekIndexOf) }
         val deloadLast = block != null && weekSizes.size > 1 &&
             QalaCore.dayName(block.program, weekSizes.dropLast(1).sum() + 1)?.contains("deload", ignoreCase = true) == true
         val dates = days.map { it.date }.toSet()
@@ -285,7 +280,7 @@ class PlanCompute(private val programs: ProgramEngine = ProgramEngine()) {
 
     private fun loggedSet(set: LiftSetEntity) = PlannedSet(
         weight = set.weight.takeIf { it > 0.0 },
-        unit = if (set.unit == "kg") WeightUnit.Kg else WeightUnit.Lb,
+        unit = unitNamed(set.unit),
         reps = set.reps,
         minReps = null,
         amrap = false,

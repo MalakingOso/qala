@@ -2,6 +2,7 @@ import { copyFile, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
+import { writeArrayBuffer } from "geotiff";
 
 import {
   assertLoopbackBind,
@@ -11,18 +12,15 @@ import {
   requireUser,
   userIdFromRequest,
 } from "./auth.ts";
-import { readTextCapped } from "./body.ts";
-import { glo30TileName } from "./elevation.ts";
+import { createElevationHandler, glo30TileName, usgsTileName } from "./elevation.ts";
 import {
-  diagnostics,
-  fmt,
   loadLspp,
   loadLsppFrom,
   LsppUnavailableError,
 } from "./lspp.ts";
 import { createHandler, createState, startServer } from "./mod.ts";
 import {
-  parseRange as parseStaticRange,
+  parseRange,
   resolveStaticPath,
   serveStatic,
 } from "./static.ts";
@@ -30,9 +28,9 @@ import {
   createRegionHandler,
   createTilesHandler,
   MAX_REGIONS,
-  parseRange as parseTileRange,
   resolveTilePath,
 } from "./tiles.ts";
+import { readTextCapped } from "./upload.ts";
 
 function post(
   body: BodyInit | null,
@@ -88,7 +86,7 @@ test("auth: Tailscale identity, 401 and loopback bind refusal", () => {
 test("readTextCapped: streaming 413, lying/oversize Content-Length and byte counting", async () => {
   const c1 = countingStream(10_000, 1024);
   const r1 = await readTextCapped(post(c1.stream), 4096);
-  expect(r1).toEqual({ ok: false, status: 413, error: "request body too large" });
+  expect(r1).toEqual({ ok: false, status: 413, error: "upload is larger than 4 KB" });
   expect(c1.state.pulled).toBeLessThan(4096 + 8 * 1024);
   expect(c1.state.canceled).toBe(true);
 
@@ -143,7 +141,7 @@ test("readTextCapped: split UTF-8, exact fit, empty, invalid Content-Length and 
   expect(await readTextCapped(post(broken), 100)).toEqual({
     ok: false,
     status: 400,
-    error: "could not read body",
+    error: "could not read the upload",
   });
 });
 
@@ -229,16 +227,14 @@ test("serveStatic: traversal, MIME, SPA fallback, 206/416 and ignored ranges", a
 });
 
 test("tiles, parseRange and GLO-30 tile naming", async () => {
-  for (const fn of [parseStaticRange, parseTileRange]) {
-    expect(fn("bytes=0-9", 100)).toEqual({ start: 0, end: 9 });
-    expect(fn("bytes=90-", 100)).toEqual({ start: 90, end: 99 });
-    expect(fn("bytes=-10", 100)).toEqual({ start: 90, end: 99 });
-    expect(fn("bytes=0-999", 100)).toEqual({ start: 0, end: 99 });
-    expect(fn("bytes=100-200", 100)).toBe("unsatisfiable");
-    expect(fn("items=0-9", 100)).toBeNull();
-    expect(fn("bytes=9-3", 100)).toBeNull();
-    expect(fn(null, 100)).toBeNull();
-  }
+  expect(parseRange("bytes=0-9", 100)).toEqual({ start: 0, end: 9 });
+  expect(parseRange("bytes=90-", 100)).toEqual({ start: 90, end: 99 });
+  expect(parseRange("bytes=-10", 100)).toEqual({ start: 90, end: 99 });
+  expect(parseRange("bytes=0-999", 100)).toEqual({ start: 0, end: 99 });
+  expect(parseRange("bytes=100-200", 100)).toBe("unsatisfiable");
+  expect(parseRange("items=0-9", 100)).toBeNull();
+  expect(parseRange("bytes=9-3", 100)).toBeNull();
+  expect(parseRange(null, 100)).toBeNull();
 
   expect(glo30TileName(52.37, 4.9)).toBe("Copernicus_DSM_COG_10_N52_00_E004_00_DEM.tif");
   expect(glo30TileName(-33.8, 151.2)).toBe("Copernicus_DSM_COG_10_S34_00_E151_00_DEM.tif");
@@ -336,13 +332,61 @@ test("region cuts need an identity, run one at a time and keep a bounded number"
   }
 });
 
+test("elevation reads heights from the tile, USGS first then Copernicus", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "qala-dem-"));
+  try {
+    // 4 x 4 cells of 0.25 degrees over lat 42..43, lon -84..-83; height = 100 + 10 * column + row, one hole.
+    const values = Float32Array.from({ length: 16 }, (_, i) => 100 + 10 * (i % 4) + Math.floor(i / 4));
+    values[15] = -999999;
+    const tiff = writeArrayBuffer(values, {
+      width: 4,
+      height: 4,
+      ModelPixelScale: [0.25, 0.25, 0],
+      ModelTiepoint: [0, 0, 0, -84, 43, 0],
+      GeographicTypeGeoKey: 4326,
+      GTRasterTypeGeoKey: 1,
+      GDAL_NODATA: "-999999",
+    });
+    const urls: string[] = [];
+    let down = true;
+    const handle = createElevationHandler(dir, async (url) => {
+      urls.push(url);
+      if (down) return new Response("busy", { status: 503 });
+      return url.includes("copernicus") ? new Response(tiff) : new Response("", { status: 404 });
+    });
+    const ask = async (points: [number, number][], headers: Record<string, string> = {}) => {
+      const res = await handle(new Request("http://qala.test/api/elevation", {
+        method: "POST",
+        headers: { "tailscale-user-login": "me@example.com", ...headers },
+        body: JSON.stringify({ points }),
+      }));
+      return { status: res.status, ...await res.json() as { ele?: (number | null)[] } };
+    };
+
+    expect((await ask([[42.5, -83.5]], { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await ask([[42.5, -83.5]])).status).toBe(502);
+    down = false;
+    // A cell centre, midway between four, and next to the hole.
+    expect((await ask([[42.875, -83.875], [42.5, -83.5], [42.125, -83.125]])).ele).toEqual([100, 116.5, null]);
+    expect(usgsTileName(42.5, -83.5)).toBe("USGS_1_n43w084.tif");
+    expect(urls.slice(1).map((u) => u.split("/").pop())).toEqual([
+      "USGS_1_n43w084.tif",
+      "Copernicus_DSM_COG_10_N42_00_W084_00_DEM.tif",
+    ]);
+    // Kept on disk: nothing more is fetched.
+    expect((await ask([[42.875, -83.625]])).ele).toEqual([110]);
+    expect(urls.length).toBe(3);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("router smoke: health, elevation, transcribe, pdf, coach auth, static and loopback bind", async () => {
   const root = await mkdtemp(join(tmpdir(), "qala-mod-"));
   try {
     await mkdir(`${root}/dist`, { recursive: true });
     await writeFile(`${root}/dist/index.html`, "<html>qala</html>");
     const state = createState({
-      dataRoot: `${root}/data`,
       distDir: `${root}/dist`,
       tilesDir: `${root}/tiles`,
       demDir: `${root}/dem`,
@@ -354,11 +398,10 @@ test("router smoke: health, elevation, transcribe, pdf, coach auth, static and l
       const r = await handle(new Request(`http://127.0.0.1:8500${p}`));
       expect(r.status === 200 && (await r.json() as { ok: boolean }).ok).toBe(true);
     }
-    const elev = await handle(new Request("http://127.0.0.1:8500/api/elevation?lat=52.37&lon=4.9"));
-    expect(elev.status === 200 && (await elev.json() as { elevationM: null }).elevationM === null)
-      .toBe(true);
-    expect((await handle(new Request("http://127.0.0.1:8500/api/elevation?lat=x"))).status)
-      .toBe(400);
+    expect((await handle(new Request("http://127.0.0.1:8500/api/elevation"))).status).toBe(405);
+    expect(
+      (await handle(new Request("http://127.0.0.1:8500/api/elevation", { method: "POST", body: "{}" }))).status,
+    ).toBe(401);
     expect((await handle(new Request("http://127.0.0.1:8500/api/transcribe"))).status).toBe(405);
     expect((await handle(new Request("http://127.0.0.1:8500/api/import/pdf"))).status).toBe(405);
     expect(
@@ -374,34 +417,9 @@ test("router smoke: health, elevation, transcribe, pdf, coach auth, static and l
   }
 });
 
-test("lspp wasm: singleton, diagnostics (with UTF-16 emoji), fmt and missing build error", async () => {
+test("lspp wasm: singleton and missing build error", async () => {
   const [a, b] = await Promise.all([loadLspp(), loadLspp()]);
   expect(a).toBe(b);
-
-  expect(await diagnostics("# Week 1\n## Day 1\nSquat / 3x5 100lb\n")).toEqual({
-    ok: true,
-    value: [],
-  });
-  const broken = await diagnostics("Squat / 3x");
-  expect(broken.ok && broken.value.length === 1).toBe(true);
-  if (broken.ok) {
-    const d = broken.value[0];
-    expect([d.line, d.col, d.endLine, d.endCol]).toEqual([1, 10, 1, 11]);
-    expect(d.suggestion).toContain("rep count");
-  }
-  const emojiText = "// 💪 heavy\nSquat / 3x\n";
-  const emoji = await diagnostics(emojiText);
-  expect(emoji.ok && emoji.value[0].line === 2 && emoji.value[0].from === emojiText.indexOf("3x") + 2)
-    .toBe(true);
-
-  expect(await fmt("Squat/3x5   100lb")).toEqual({
-    ok: true,
-    value: { ok: true, text: "Squat / 3x5 100lb\n", changed: true },
-  });
-  const cleanFmt = await fmt("# Week 1\n## Day 1\nSquat / 3x5 100lb\n");
-  expect(cleanFmt.ok && cleanFmt.value.ok && !cleanFmt.value.changed).toBe(true);
-  const badFmt = await fmt("Squat / 3x");
-  expect(badFmt.ok && !badFmt.value.ok && badFmt.value.reason === "syntax").toBe(true);
 
   await expect(loadLsppFrom(new URL("file:///nonexistent-lspp-build/")))
     .rejects.toThrow(LsppUnavailableError);

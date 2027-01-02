@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub use crate::availability::{Availability, DaySkip};
-pub use qala_lspp::exercise::Unit;
+pub use qala_lspp::types::IUnit as Unit;
 
 /// One logged set. Weight is in `unit`; the adapter converts every set to the user's unit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

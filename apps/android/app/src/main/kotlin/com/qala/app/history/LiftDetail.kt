@@ -25,9 +25,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.app.exercise.ExerciseRef
-import com.qala.app.workout.formatWeight
+import com.qala.app.formatWeight
 import com.qala.data.core.ExerciseCatalog
 import com.qala.design.KitBox
+import com.qala.design.KitPage
 import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaIcon

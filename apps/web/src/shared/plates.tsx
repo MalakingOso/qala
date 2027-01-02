@@ -1,6 +1,6 @@
 /* Plates (DESIGN 5.8, PLAN 6.8), shown with sprites rendered in Blender
  * (`assets/3d/build_sprites.py`, packed by `pack_sprites.py` into
- * `public/plates/` and `plateSprites.json`): real geometry, lit once, so the
+ * `assets/sprites/plates/` and `plateSprites.json`): real geometry, lit once, so the
  * raised lettering, the recessed groove and the polished sleeve are the
  * product of actual 3D rendering rather than drawn shapes.
  *
@@ -28,7 +28,12 @@ interface Sprite {
 }
 
 const SPRITES = meta.sprites as Record<string, Sprite>;
-const BASE = `${import.meta.env.BASE_URL}plates/`;
+// Only the face-on renders are drawn here; the rest of the folder is Android's.
+const FACES = import.meta.glob<string>(
+  "../../../../assets/sprites/plates/face_*.webp",
+  { eager: true, query: "?url&no-inline", import: "default" },
+);
+const url = (file: string) => FACES[`../../../../assets/sprites/plates/${file}`];
 
 /** The weights that have a render. */
 const RENDERED = [1.25, 2.5, 5, 10, 25, 35, 45, 55];
@@ -124,7 +129,7 @@ export function PlateChips(
               }}
             >
               <img
-                src={BASE + it.sp.file}
+                src={url(it.sp.file)}
                 alt=""
                 draggable={false}
                 width={it.sp.w * it.k}

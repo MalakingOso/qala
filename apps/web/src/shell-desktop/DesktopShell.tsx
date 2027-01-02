@@ -76,7 +76,7 @@ function WeekSwitcher() {
 }
 
 function Shell({ route }: { route: string }) {
-  const { online, outbox } = useQala();
+  const { online } = useQala();
   const [navOpen, setNavOpen] = useState(false);
   useEffect(() => setNavOpen(false), [route]);
   const rest = route.replace(/^\/desktop\/?/, "");
@@ -162,7 +162,7 @@ function Shell({ route }: { route: string }) {
             Settings
           </a>
           <div className="dx-foot">
-            <OfflineBadge online={online} pending={outbox.length} />
+            <OfflineBadge online={online} />
           </div>
         </nav>
         <div className="dx-main">

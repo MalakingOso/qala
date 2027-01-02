@@ -17,14 +17,12 @@ use serde::{Deserialize, Serialize};
 use super::{
     errors::{IEither, IPlannerSyntaxPointer, PlannerSyntaxError},
     EvaluatedProgramType, IDayDataRequired, IExerciseType, IPlannerProgram,
-    IPlannerSettings, IProgram, IProgramState, IProgramStateMetadata, IWeight, WeightOrPct,
+    IProgramState, IProgramStateMetadata, IWeight, WeightOrPct,
 };
 use crate::js::{num, num_opt};
 
 /// `Record<number, T>` keyed by program-exercise tag. Keys are decimal strings.
 pub type IByTag<T> = IndexMap<String, T>;
-/// `Record<string, T>`
-pub type IByExercise<T> = IndexMap<String, T>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -283,43 +281,6 @@ pub struct IProgramExerciseUpdate {
     pub reuse: Option<IPlannerProgramReuse>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IPlannerProgramProperty {
-    pub name: String,
-    pub fn_name: String,
-    pub fn_args: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reuse: Option<Box<IPlannerProgramProperty>>,
-    /// Lezer node reduced by the golden dumper to `{"$lezerNode", "from", "to"}`.
-    /// The Rust evaluator never fills it; kept so golden JSON round-trips.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub liftoscript_node: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exercise_type: Option<IExerciseType>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exercise_label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exercise_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub meta: Option<IPropertyMeta>,
-}
-
-/// `IPlannerProgramProperty & { dayData: Required<IDayData> }`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IPlannerProgramPropertyWithDay {
-    #[serde(flatten)]
-    pub property: IPlannerProgramProperty,
-    pub day_data: IDayDataRequired,
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IPlannerProgramExercisePoints {
@@ -481,99 +442,5 @@ pub struct IEvaluatedProgram {
     pub states: IByTag<IProgramState>,
 }
 
-/// `IEProgram = IProgram | IEvaluatedProgram`. Distinguished by `vtype` vs `type`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum IEProgram {
-    Evaluated(Box<IEvaluatedProgram>),
-    Program(Box<IProgram>),
-}
-
-// ---- plannerExerciseEvaluator.ts week result
-
-/// `IPlannerExerciseEvaluatorWeek` is evaluator-internal; callers hold
-/// `Vec<Vec<IPlannerEvalResult>>` (week, day).
-pub type IPlannerEvalWeeks = Vec<Vec<IPlannerEvalResult>>;
-
-// ---- models/program (exports)
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IPlannerMainSettings {
-    pub exercises: super::IAllCustomExercises,
-    #[serde(with = "num")]
-    pub timer: f64,
-}
-
-super::literal!(
-    /// `type: "v2"`
-    ExportV2Type,
-    "v2"
-);
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IExportedPlannerProgram {
-    #[serde(rename = "type")]
-    pub kind: ExportV2Type,
-    pub version: String,
-    pub id: String,
-    pub program: IPlannerProgram,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub planner_settings: Option<IPlannerSettings>,
-    pub settings: IPlannerMainSettings,
-}
-
-/// `IWeightChange` from `models/programExercise.ts`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IWeightChange {
-    pub original_weight: WeightOrPct,
-    pub weight: WeightOrPct,
-    pub current: bool,
-}
-
 // ---- plannerProgramExercise.ts progression types
 
-/// `IProgressionType`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub enum IProgressionType {
-    Linear(ILinearProgression),
-    Double(IDoubleProgression),
-    Sumreps(ISumRepsProgression),
-    Custom {},
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ILinearProgression {
-    pub increase: WeightOrPct,
-    #[serde(default, with = "num_opt", skip_serializing_if = "Option::is_none")]
-    pub successes_required: Option<f64>,
-    #[serde(default, with = "num_opt", skip_serializing_if = "Option::is_none")]
-    pub successes_counter: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decrease: Option<WeightOrPct>,
-    #[serde(default, with = "num_opt", skip_serializing_if = "Option::is_none")]
-    pub failures_required: Option<f64>,
-    #[serde(default, with = "num_opt", skip_serializing_if = "Option::is_none")]
-    pub failures_counter: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IDoubleProgression {
-    pub increase: WeightOrPct,
-    #[serde(with = "num")]
-    pub min_reps: f64,
-    #[serde(with = "num")]
-    pub max_reps: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ISumRepsProgression {
-    pub increase: WeightOrPct,
-    #[serde(with = "num")]
-    pub reps: f64,
-}

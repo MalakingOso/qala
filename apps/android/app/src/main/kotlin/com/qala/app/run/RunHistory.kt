@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import com.qala.app.LocalAppContainer
+import com.qala.app.unitMeters
 import com.qala.data.IsoTime
 import com.qala.data.core.ProcessedRun
 import com.qala.data.core.RunOpts
@@ -36,7 +37,7 @@ internal fun rememberPastRuns(unit: WeightUnit): List<PastRun> {
         value = withContext(container.env.work) {
             val since = container.env.clock.nowMs() - LookbackDays * DayMs
             container.runs.runs.first().asReversed().filter { !it.stub && it.startedAtMs >= since }.mapNotNull { session ->
-                replayProcessedRun(container.database.runFixDao(), session.id, RunOpts(splitM = unitM(unit)), session.startedAtMs)
+                replayProcessedRun(container.database.runFixDao(), session.id, RunOpts(splitM = unitMeters(unit)), session.startedAtMs)
                     ?.takeIf { it.points.size >= 2 }?.let { PastRun(session, it) }
             }
         }
@@ -46,7 +47,7 @@ internal fun rememberPastRuns(unit: WeightUnit): List<PastRun> {
 
 /** The fastest whole mile (or kilometre) of [runs]; null with none to beat. */
 internal fun bestSplitSec(runs: List<PastRun>, unit: WeightUnit): Double? =
-    runs.flatMap { it.run.splits }.filter { it.distM >= unitM(unit) * 0.99 }.minOfOrNull { it.sec }
+    runs.flatMap { it.run.splits }.filter { it.distM >= unitMeters(unit) * 0.99 }.minOfOrNull { it.sec }
 
 /** Moving seconds at each point: the time since the first, less the pauses in between. */
 internal fun movingSecs(run: ProcessedRun): DoubleArray {

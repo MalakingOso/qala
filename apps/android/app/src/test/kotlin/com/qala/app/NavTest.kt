@@ -16,7 +16,7 @@ class NavTest {
     @Test
     fun tabsAndFocusFlags() {
         val detail = Route.RunDetail("r1")
-        val all = Route.tabs + Route.History + Route.Settings + Route.Plates + Route.CheckIn + Route.WarmUp + Route.Workout + Route.Rest + Route.Run + Route.AllExercises + detail
+        val all = Route.tabs + Route.History + Route.Settings + Route.CheckIn + Route.WarmUp + Route.Workout + Route.Rest + Route.Run + Route.AllExercises + detail
         assertEquals(listOf(Route.WarmUp, Route.Workout, Route.Rest, Route.AllExercises), all.filter { it.isFocus })
         assertEquals(root, selectTab(Route.Today))
         assertEquals(listOf(Route.Today, Route.Body), selectTab(Route.Body))
@@ -37,12 +37,10 @@ class NavTest {
         assertEquals(selectTab(Route.Plan), selectTab(Route.Plan).go(Destination.History).back())
         // History, then Settings, then Back lands on History, not on the tab under both.
         assertEquals(selectTab(Route.Plan) + Route.History, selectTab(Route.Plan).push(Route.History).push(Route.Settings).back())
-        // Settings, then Plates, then Back lands on Settings.
-        assertEquals(root + Route.Settings, root.push(Route.Settings).push(Route.Plates).back())
-        // Settings, calculator, Edit plates: Back returns to the calculator, and the page's Calculator button returns to it too.
-        val edit = root.push(Route.Settings).push(Route.Plates).push(Route.SettingsPage("Plates"))
-        assertEquals(root + Route.Settings + Route.Plates, edit.back())
-        assertEquals(root + Route.Settings + Route.Plates, edit.push(Route.Plates))
+        // Settings, then its Plates page, then Back lands on Settings, and asking for Settings again returns to it.
+        val edit = root.push(Route.Settings).push(Route.SettingsPage("Plates"))
+        assertEquals(root + Route.Settings, edit.back())
+        assertEquals(root + Route.Settings, edit.push(Route.Settings))
     }
 
     @Test

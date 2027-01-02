@@ -37,7 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.app.workout.AddExerciseSheet
-import com.qala.data.program.VacationProgram
+import com.qala.app.workout.forDay
 import com.qala.design.Kit
 import com.qala.design.KitHeader
 import com.qala.design.KitType
@@ -60,12 +60,11 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun AllExercisesScreen(day: Int?, onBack: () -> Unit, onWorkout: () -> Unit, onWarmup: () -> Unit, vacation: Boolean = false) {
-    val c = Qala.colors
     val store = LocalAppContainer.current.workout
     val scope = rememberCoroutineScope()
     val workout by store.state.collectAsState()
     val gym by store.gym.collectAsState()
-    val live = workout?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+    val live = workout.forDay(day, vacation)
     val preview by produceState<AllExState>(AllExState.Loading, day, vacation, live == null) {
         value = when {
             day == null -> AllExState.NoDay

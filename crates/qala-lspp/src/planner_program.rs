@@ -10,14 +10,14 @@
 
 use std::collections::HashMap;
 
-use indexmap::{IndexMap, IndexSet};
+use indexmap::IndexSet;
 
-pub use crate::planner_eval::{PlannerEvalFullOutput, PlannerEvalOutput};
+pub use crate::planner_eval::{PlannerEvalOutput};
 /// `PlannerProgram_evaluateText`
 pub use crate::planner_exercise_eval::planner_program_evaluate_text as evaluate_text;
 use crate::js::{js_sort_by, js_trim};
 use crate::planner_eval::{self, ExerciseOrderKey};
-use crate::planner_exercise_eval::{PlannerExerciseEvaluator, PlannerExerciseEvaluatorMode};
+use crate::planner_exercise_eval::{PlannerExerciseEvaluator};
 use crate::planner_parse;
 use crate::types::{
     IDayDataRequired, IPlannerEvalResult, IPlannerProgram, IPlannerProgramWeek, IPlannerTopLineItem,
@@ -25,28 +25,9 @@ use crate::types::{
 };
 use crate::util::generator::UidSource;
 
-/// `renameMapping` value of `PlannerProgram_compact`: `{ to, dayData? }`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RenameTarget {
-    pub to: String,
-    pub day_data: Option<IDayDataRequired>,
-}
-
-/// `PlannerProgram_isValid`
-pub fn is_valid(program: Option<&IPlannerProgram>, settings: &ISettings, uid: &mut dyn UidSource) -> bool {
-    let Some(program) = program else { return false };
-    let out = evaluate(program, settings, uid);
-    out.evaluated_weeks.iter().all(|week| week.iter().all(|day| day.is_success()))
-}
-
 /// `PlannerProgram_evaluate`
 pub fn evaluate(program: &IPlannerProgram, settings: &ISettings, uid: &mut dyn UidSource) -> PlannerEvalOutput {
     planner_eval::evaluate(program, settings, uid)
-}
-
-/// `PlannerProgram_evaluateFull`
-pub fn evaluate_full(text: &str, settings: &ISettings, uid: &mut dyn UidSource) -> PlannerEvalFullOutput {
-    planner_eval::evaluate_full(text, settings, uid)
 }
 
 /// `PlannerProgram_generateFullText`
@@ -90,7 +71,6 @@ fn top_line_maps(
             let evaluator = PlannerExerciseEvaluator::new(
                 &day.exercise_text,
                 settings,
-                PlannerExerciseEvaluatorMode::PerDay,
                 Some(IDayDataRequired {
                     day: day_index + 1,
                     day_in_week: day_in_week_index as i64 + 1,
@@ -226,7 +206,6 @@ pub fn compact(
     mut planner_program: IPlannerProgram,
     settings: &ISettings,
     additional_repeating_exercises: Option<&IndexSet<String>>,
-    rename_mapping: Option<&IndexMap<String, RenameTarget>>,
     uid: &mut dyn UidSource,
 ) -> Result<IPlannerProgram, PlannerSyntaxError> {
     let mut repeating_exercises: IndexSet<String> = IndexSet::new();
@@ -264,20 +243,6 @@ pub fn compact(
         }
     }
 
-    let old_key_for = |value: &str, week_index: usize, day_in_week_index: usize| -> String {
-        let Some(mapping) = rename_mapping else { return value.to_string() };
-        mapping
-            .iter()
-            .find(|(_, v)| {
-                v.to == value
-                    && v.day_data.is_none_or(|d| {
-                        d.week == week_index as i64 + 1 && d.day_in_week == day_in_week_index as i64 + 1
-                    })
-            })
-            .map(|(k, _)| k.clone())
-            .unwrap_or_else(|| value.to_string())
-    };
-
     let mut last_descriptions: HashMap<usize, Option<String>> = HashMap::new();
     for week in planner_program.weeks.iter_mut() {
         for (day_in_week_index, day) in week.days.iter_mut().enumerate() {
@@ -309,7 +274,7 @@ pub fn compact(
                         continue;
                     }
                     let declaring_key =
-                        format!("{}_{}", old_key_for(&line.value, week_index, day_index), day_index);
+                        format!("{}_{}", line.value, day_index);
                     let is_declaring = declaring_week_indexes
                         .get(&declaring_key)
                         .is_some_and(|s| s.contains(&week_index));
@@ -333,7 +298,7 @@ pub fn compact(
                             {
                                 continue;
                             }
-                            let old_key = old_key_for(&line.value, repeat_week_index, day_index);
+                            let old_key = line.value.clone();
                             if declaring_week_indexes
                                 .get(&format!("{}_{}", old_key, day_index))
                                 .is_some_and(|s| s.contains(&repeat_week_index))

@@ -9,9 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 import uniffi.qala_ffi.evaluateRunPlan as ffiEvaluateRunPlan
 import uniffi.qala_ffi.generateRunPlan as ffiGenerateRunPlan
-import uniffi.qala_ffi.runningFlags as ffiRunningFlags
 
-// ---- Beginner & race run plans + running growth flags (R7 / PLAN 16c) ----
+// ---- Beginner & race run plans (R7 / PLAN 16c) ----
 
 @Serializable
 enum class RunPlanTrack {
@@ -179,36 +178,6 @@ data class RunPlanStatus(
     val nextRun: ResolvedNextRun? = null,
 )
 
-@OptIn(ExperimentalSerializationApi::class)
-@Serializable
-@JsonClassDiscriminator("status")
-sealed interface RunningFlagStatus {
-    @Serializable @SerialName("noBaseline")
-    data class NoBaseline(val reason: String) : RunningFlagStatus
-
-    @Serializable @SerialName("ok")
-    data class Ok(val value: Double, val threshold: Double) : RunningFlagStatus
-
-    @Serializable @SerialName("flagged")
-    data class Flagged(val value: Double, val threshold: Double, val priorInjuryWeighted: Boolean, val heuristicNote: String) : RunningFlagStatus
-}
-
-@Serializable
-data class RunningFlags(
-    val longRunSpike: RunningFlagStatus,
-    val twoWeekVolumeJump: RunningFlagStatus,
-    val isHeuristic: Boolean = true,
-)
-
-@Serializable
-data class RunLogDto(
-    val date: String,
-    val distanceM: Double,
-    val movingSec: Double,
-    val descentM: Double = 0.0,
-    val z: Double = 0.5,
-)
-
 @Serializable
 private data class GenerateRunPlanEnvelope(val request: GenerateRunPlanInput)
 
@@ -221,14 +190,6 @@ private data class EvaluateRunPlanEnvelope(
     val outcomes: Map<String, RunPlanOutcome>,
     val today: String,
     val weekOffset: Int = 0,
-)
-
-@Serializable
-private data class RunningFlagsEnvelope(
-    val runs: List<RunLogDto>,
-    val candidateDistanceM: Double,
-    val nowIso: String,
-    val priorRunningInjury: Boolean = false,
 )
 
 fun QalaCore.generateRunPlan(input: GenerateRunPlanInput): GenerateRunPlanResult = call(
@@ -248,16 +209,4 @@ fun QalaCore.evaluateRunPlan(
     RunPlanStatus.serializer(),
     EvaluateRunPlanEnvelope(plan, runs, skips, availability, outcomes, today, weekOffset),
     ::ffiEvaluateRunPlan,
-)
-
-fun QalaCore.runningFlags(
-    runs: List<RunLogDto>,
-    candidateDistanceM: Double,
-    nowIso: String,
-    priorRunningInjury: Boolean = false,
-): RunningFlags = call(
-    RunningFlagsEnvelope.serializer(),
-    RunningFlags.serializer(),
-    RunningFlagsEnvelope(runs, candidateDistanceM, nowIso, priorRunningInjury),
-    ::ffiRunningFlags,
 )

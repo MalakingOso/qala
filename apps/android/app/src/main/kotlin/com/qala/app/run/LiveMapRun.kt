@@ -258,6 +258,7 @@ fun LiveMapRun(state: RunState.Active, unit: WeightUnit) {
             val toSettings = if (missing) Modifier.clickable(role = Role.Button, onClickLabel = "Open Running settings") { push(Route.SettingsPage(SettingsSection.Running.name)) } else Modifier
             if (stopped) PausedPill("Auto-paused until you move")
             note?.let { QalaText(it, toSettings.card(RectangleShape).padding(horizontal = 14.dp, vertical = 8.dp), KitType.title(12, 1.35f), Kit.Cream, textAlign = TextAlign.Center) }
+            state.hr?.let { HeartPill(it, Modifier.align(Alignment.Start).padding(start = 4.dp, bottom = 4.dp)) }
             BottomCard(state, unit)
         }
     }

@@ -116,30 +116,5 @@ export interface SettingsModel {
   /** `@qala/core`'s plate type: the plate calculator uses its real math directly. */
   plates: PlateEntry[];
   collarWeight: number;
-  equipment: {
-    foamRoller: boolean;
-    percussion: boolean;
-    bike: boolean;
-    rower: boolean;
-    treadmill: boolean;
-  };
-  warmup: {
-    enabled: boolean;
-    softTissue: boolean;
-    preferPercussion: boolean;
-    minutes: number;
-  };
-  rest: {
-    auto: boolean;
-    learnFromTaps: boolean;
-    showNextPlates: boolean;
-    alert: string;
-  };
-  run: {
-    audioCues: boolean;
-    autoPause: boolean;
-    hrStrap: boolean;
-    offlineMaps: boolean;
-  };
   coach: { status: string; limits: string };
 }

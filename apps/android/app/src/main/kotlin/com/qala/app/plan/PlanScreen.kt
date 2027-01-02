@@ -1,7 +1,6 @@
 package com.qala.app.plan
 
 import com.qala.design.Kit
-import androidx.compose.foundation.layout.Arrangement
 import com.qala.app.today.weekdayName
 import com.qala.app.Route
 import com.qala.app.LocalPush
@@ -84,15 +83,15 @@ fun PlanScreen(
 ) {
     val input = snapshot.input
     when {
-        snapshot.error != null -> PlanShell(scroll, "Plan could not be worked out.", snapshot.error)
-        !snapshot.loaded || input == null -> PlanShell(scroll, "Getting your plan ready.", null)
+        snapshot.error != null -> PlanShell("Plan could not be worked out.", snapshot.error)
+        !snapshot.loaded || input == null -> PlanShell("Getting your plan ready.", null)
         else -> PlanContent(snapshot, today, scroll, onGo, onChangePlan, onExercise, focus, onFocused)
     }
 }
 
 /** The page with nothing to show yet: the title under [eyebrow] and, if there is one, the [note] on the sheet. */
 @Composable
-private fun PlanShell(scroll: ScrollState, eyebrow: String, note: String?) {
+private fun PlanShell(eyebrow: String, note: String?) {
     Column(Modifier.fillMaxSize()) {
         KitTitle("Plan", eyebrow)
         note?.let { QalaText(it, Modifier.padding(horizontal = 14.dp), KitType.ui(13f), Qala.colors.fgMuted) }
@@ -174,13 +173,12 @@ private fun PlanContent(
     }
     val data = week
     if (data == null) {
-        PlanShell(scroll, "Getting your plan ready.", null)
+        PlanShell("Getting your plan ready.", null)
         return
     }
     // What Today would offer next, so Plan's button on today follows Today's stage order instead of deciding it again.
     val next = remember(today) { (today as? TodayLoad.Ready)?.model?.let { todayNext(it) } }
     val model = remember(data, shown, bounds, use24h, next) { PlanModel(data, shown, bounds, use24h, next) }
-    val c = Qala.colors
 
     val secondCard = remember { BringIntoViewRequester() }
     val runRow = remember { BringIntoViewRequester() }
@@ -220,7 +218,7 @@ private fun PlanContent(
                     KitBox {
                         QalaText("No plan yet. Choose a lifting or running plan and each training day shows up here.", style = KitType.ui(13f, italic = true), color = Qala.colors.fgMuted)
                         Spacer(Modifier.height(12.dp))
-                        PrimaryButton("Choose a plan", onClick = onChangePlan, large = true)
+                        PrimaryButton("Choose a plan", onClick = onChangePlan)
                     }
                 }
                 if (showWeek) {

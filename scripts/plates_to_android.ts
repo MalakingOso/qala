@@ -1,11 +1,9 @@
 // Copy the Blender plate sprites to Android and generate the Kotlin sprite
 // table (docs/android-native.md section 8, plate calculator).
 //
-//   bun run gen:android                                         # runs this with the other generators
-//   bun scripts/plates_to_android.ts             # copy webps + write PlateSprites.kt
-//   bun scripts/plates_to_android.ts --check     # exit 1 if the table or assets are stale
+//   bun run gen:android    # copy the webps and write PlateSprites.kt, with the other generators
 //
-// The sprites are rendered once in Blender (`apps/web/public/plates/*.webp`,
+// The sprites are rendered once in Blender (`assets/sprites/plates/*.webp`,
 // geometry in `apps/web/src/shared/plateSprites.json`) and shared by the web
 // and Android. They are copied, never redrawn: hand-drawn plates were rejected
 // as fake. The generated table is committed; the webp copies live in the app
@@ -14,7 +12,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const ROOT = new URL("../", import.meta.url).pathname;
-const SRC_DIR = `${ROOT}apps/web/public/plates`;
+const SRC_DIR = `${ROOT}assets/sprites/plates`;
 const META = `${ROOT}apps/web/src/shared/plateSprites.json`;
 const ASSETS = `${ROOT}apps/android/app/src/main/assets/plates`;
 const OUT = `${ROOT}apps/android/app/src/main/kotlin/com/qala/app/plates/PlateSprites.kt`;
@@ -33,7 +31,6 @@ interface Meta {
   tile_in: number;
   end_in: number;
   sleeve_len: number;
-  face_px_per_in: number;
   sprites: Record<string, Sprite>;
 }
 
@@ -63,7 +60,6 @@ object PlateSprites {
     const val TILE_IN: Float = ${kotlinFloat(meta.tile_in)}
     const val END_IN: Float = ${kotlinFloat(meta.end_in)}
     const val SLEEVE_LEN: Float = ${kotlinFloat(meta.sleeve_len)}
-    const val FACE_PX_PER_IN: Float = ${kotlinFloat(meta.face_px_per_in)}
 
     val sprites: Map<String, PlateSprite> = mapOf(
 ${rows.join("\n")}
@@ -72,34 +68,13 @@ ${rows.join("\n")}
 `;
 }
 
-const check = process.argv.slice(2).includes("--check");
 const meta = JSON.parse(await readFile(META, "utf8")) as Meta;
-const table = render(meta);
 
-if (check) {
-  const current = await readFile(OUT, "utf8").catch(() => "");
-  if (current !== table) {
-    console.error(`${OUT} is stale; run bun run gen:android`);
-    process.exit(1);
-  }
-  for (const s of Object.values(meta.sprites)) {
-    const wanted = await readFile(`${SRC_DIR}/${s.file}`);
-    const bytes = await readFile(`${ASSETS}/${s.file}`).catch(() => null);
-    if (!bytes || !bytes.equals(wanted)) {
-      console.error(`asset plates/${s.file} is stale; run bun run gen:android`);
-      process.exit(1);
-    }
-  }
-  console.log("plate sprites up to date");
-} else {
-  await mkdir(ASSETS, { recursive: true });
-  let copied = 0;
-  for (const s of Object.values(meta.sprites)) {
-    await copyFile(`${SRC_DIR}/${s.file}`, `${ASSETS}/${s.file}`);
-    copied++;
-  }
-  // The bar and sleeve pieces are sprites too, under fixed names in the json.
-  await mkdir(OUT.slice(0, OUT.lastIndexOf("/")), { recursive: true });
-  await writeFile(OUT, table);
-  console.log(`copied ${copied} plate sprites to ${ASSETS} and wrote ${OUT}`);
+// The bar and sleeve pieces are sprites too, under fixed names in the json.
+await mkdir(ASSETS, { recursive: true });
+for (const s of Object.values(meta.sprites)) {
+  await copyFile(`${SRC_DIR}/${s.file}`, `${ASSETS}/${s.file}`);
 }
+await mkdir(OUT.slice(0, OUT.lastIndexOf("/")), { recursive: true });
+await writeFile(OUT, render(meta));
+console.log(`copied ${Object.keys(meta.sprites).length} plate sprites to ${ASSETS} and wrote ${OUT}`);

@@ -17,7 +17,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** FieldCodec round-trips for every entity type, Settings leaf merging, unknown fields, and null clearing. */
@@ -68,7 +67,6 @@ class FieldCodecsTest {
 
         val c = CheckInEntity("c1", 1, 0, 5.0, "{}", null, false)
         assertEquals(c, CheckInCodec.withField(c, "futureField", JsonPrimitive(1)))
-        assertTrue(CheckInCodec.isKnown("note") && !CheckInCodec.isKnown("futureField") && SettingsCodec.isKnown("anything"))
 
         val s = LiftSessionBundle(LiftSessionEntity("s", 1, 0, 3, false, "lift", 60.0, 7.0, "n", false), emptyList())
         val cleared = LiftSessionCodec.withField(LiftSessionCodec.withField(s, "notes", JsonNull), "programDayIndex", JsonNull)

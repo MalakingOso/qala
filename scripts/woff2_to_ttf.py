@@ -1,6 +1,6 @@
 """Convert woff2 fonts to plain TrueType, for Android (it loads TTF or OTF, not woff2).
 
-    uv run --with fonttools --with brotli scripts/woff2_to_ttf.py assets/fonts/DMMono-Regular.woff2 assets/fonts/DMMono-Medium.woff2
+    uv run --with fonttools --with brotli scripts/woff2_to_ttf.py --out assets/fonts apps/web/public/fonts/DMMono-Regular.woff2 apps/web/public/fonts/DMMono-Medium.woff2
 
 Each INPUT.woff2 is written next to itself as INPUT.ttf (or into --out DIR). The conversion only
 changes the container: the glyph data and layout tables are decoded from the woff2 transform

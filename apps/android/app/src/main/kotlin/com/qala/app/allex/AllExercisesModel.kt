@@ -1,10 +1,10 @@
 package com.qala.app.allex
 
+import com.qala.app.formatWeight
+import com.qala.app.unitName
 import com.qala.app.workout.ExerciseState
 import com.qala.app.workout.WorkoutState
-import com.qala.app.workout.formatWeight
 import com.qala.app.workout.repsTarget
-import com.qala.app.workout.unitLabel
 
 /*
  * The All exercises grid's decisions as plain data (DESIGN 7.7): what a card says, which card is current, and what the
@@ -38,7 +38,7 @@ fun detailLine(ex: ExerciseState): String {
     val first = ex.sets.firstOrNull() ?: return "no sets"
     val base = "${ex.setCount} × ${repsTarget(first.targetReps, first.minReps, first.amrap)}"
     val weight = first.targetWeight ?: return base
-    return "$base @ ${formatWeight(weight)} ${unitLabel(ex.unit)}"
+    return "$base @ ${formatWeight(weight)} ${unitName(ex.unit)}"
 }
 
 /** Cards in the day's order; the current one is the exercise the workout is on. */

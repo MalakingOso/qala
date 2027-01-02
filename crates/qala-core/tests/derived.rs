@@ -11,7 +11,7 @@
 //! ```
 //!
 //! `input` is the request object, `v` included; `expected` is the envelope's `result`. A case may
-//! carry `expectedError` (`invalid_input`, `evaluation` or `internal`) instead of `expected`.
+//! carry `expectedError` (`invalidInput`, `evaluation` or `internal`) instead of `expected`.
 //! Floats compare as `|a - e| <= tolerance * max(|a|, |e|) + 1e-12`; everything else exactly,
 //! object key order ignored. A file with `"match": "subset"` lists in `expected` only the object
 //! keys that were worked by hand (every one must be present and equal; arrays still need the

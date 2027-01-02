@@ -1,7 +1,5 @@
 package com.qala.app.workout
 
-import com.qala.design.CircleButton
-import com.qala.design.KitHeader
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,11 +31,12 @@ import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.app.exercise.ExerciseRef
 import com.qala.app.rememberAskForNotifications
-import com.qala.data.program.VacationProgram
+import com.qala.app.unitName
+import com.qala.design.CircleButton
 import com.qala.design.FlowBottomBar
 import com.qala.design.FlowIconButton
 import com.qala.design.FlowRail
-import com.qala.design.GlassButton
+import com.qala.design.KitHeader
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
@@ -78,7 +77,7 @@ fun WorkoutScreen(day: Int?, onBack: () -> Unit, onRest: () -> Unit, onAllExerci
             if (opened == Opened.Ready && store.state.value?.backdatedMs == null) askForNotifications()
         }
     }
-    val live = all?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+    val live = all.forDay(day, vacation)
     // A finished or dropped workout is gone before its screen is: it leaves showing what it had.
     val kept = remember { arrayOfNulls<WorkoutState>(1) }
     if (live != null) kept[0] = live
@@ -151,7 +150,7 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
                     ExercisePage(state, page, store, plates, gym, saved, onRest, onInfo = { ex -> onExercise(ExerciseRef(ex.exerciseId, ex.equipment)) }, onSwap = { swapOpen = true })
                 }
             }
-            FlowBottomBar(onWash = true) {
+            FlowBottomBar {
                 // Inside a superset this says for a moment where the log just went: "Now · Bicep Curl".
                 handoff?.let { QalaText(it, Modifier.padding(bottom = 6.dp).fillMaxWidth(), com.qala.design.KitType.title(13), com.qala.design.Kit.Red, TextAlign.Center, maxLines = 1) }
                 PrimaryButton(
@@ -167,7 +166,6 @@ private fun WorkoutBody(state: WorkoutState, store: WorkoutStore, onBack: () -> 
                             }
                         }
                     },
-                    large = true,
                     icon = QalaIcons.Check,
                 )
             }
@@ -207,7 +205,7 @@ private fun Header(
     val moved = state.movedWeight()
     KitHeader(
         title = headClock(state),
-        small = state.dayName + if (moved > 0) " · ${groupedWeight(moved)} ${unitLabel(state.exercises.first().unit)}" else "",
+        small = state.dayName + if (moved > 0) " · ${groupedWeight(moved)} ${unitName(state.exercises.first().unit)}" else "",
         onBack = onBack,
     ) {
         CircleButton(QalaIcons.LayoutGrid, "All exercises", onAllExercises)
@@ -241,7 +239,7 @@ private fun FinishSheet(open: Boolean, state: WorkoutState, onClose: () -> Unit,
             if (none) {
                 PrimaryButton("Leave without saving", onLeave)
             } else {
-                PrimaryButton("Finish workout", onFinish, large = true, icon = QalaIcons.Check)
+                PrimaryButton("Finish workout", onFinish, icon = QalaIcons.Check)
             }
             Spacer(Modifier.height(8.dp))
             SecondaryButton("Add exercise", onAdd)

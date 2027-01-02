@@ -1,23 +1,6 @@
 package com.qala.app.workout
 
-import com.qala.app.exercise.gearOf
-import com.qala.app.run.Stamp
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.layout.width
-import com.qala.data.model.BarKind
-import com.qala.data.model.GymSettings
-import com.qala.design.Kit
-import com.qala.design.CircleButton
-import com.qala.design.KitRule
-import com.qala.design.KitFigure
-import com.qala.design.KitBox
-import com.qala.design.KitType
-import com.qala.design.KitHeader
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,34 +23,44 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.qala.app.LocalAppContainer
+import com.qala.app.exercise.gearOf
+import com.qala.app.formatWeight
 import com.qala.app.plates.LoadedSleeve
+import com.qala.app.run.Stamp
+import com.qala.app.unitName
 import com.qala.data.core.AutoregAction
 import com.qala.data.core.AutoregWhy
 import com.qala.data.core.PlateEntry
+import com.qala.data.model.BarKind
+import com.qala.data.model.GymSettings
 import com.qala.data.model.WeightUnit
+import com.qala.design.CircleButton
 import com.qala.design.FlowBottomBar
 import com.qala.design.FlowRail
-import com.qala.design.GlassButton
-import com.qala.design.GroupLabel
+import com.qala.design.Kit
+import com.qala.design.KitBox
+import com.qala.design.KitFigure
+import com.qala.design.KitHeader
+import com.qala.design.KitLedgerRow
+import com.qala.design.KitRule
+import com.qala.design.KitType
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.QalaType
 import com.qala.design.SecondaryButton
-import com.qala.design.Stepper
-import com.qala.design.Wash
-import com.qala.design.WashCard
 import com.qala.design.fadeEdges
 
 /**
@@ -178,11 +170,11 @@ fun RestScreen(onBack: () -> Unit, onAllExercises: () -> Unit, onWarmup: () -> U
                 Ledger(rest, Modifier.padding(top = 10.dp))
             }
         }
-        FlowBottomBar(onWash = true) {
+        FlowBottomBar {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryButton("+30 s", { store.addRest(30) }, Modifier.width(110.dp).height(56.dp))
                 // The workout is already on the next set; ending the rest keeps what was taken and drops its alarm, and with no rest left this screen goes back.
-                PrimaryButton("Ready early", store::endRest, Modifier.weight(1f), large = true)
+                PrimaryButton("Ready early", store::endRest, Modifier.weight(1f))
             }
         }
     }
@@ -230,13 +222,13 @@ private fun NextSetCard(next: RestNext, plates: RestPlatesView?, lift: ExerciseS
         if (weightEditable && next.weight != null) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleButton(QalaIcons.Minus, "Less weight", { onStep(-1) }, size = 46.dp, enabled = next.weight > 0)
-                Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Weight, ${formatWeight(next.weight)} ${unitLabel(next.unit)}" }, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Weight, ${formatWeight(next.weight)} ${unitName(next.unit)}" }, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom) {
                     QalaText(
                         formatWeight(next.weight),
                         Modifier.drawBehind { drawRect(Kit.Red, Offset(0f, size.height - 3.dp.toPx()), Size(size.width, 3.dp.toPx())) }.padding(bottom = 2.dp),
                         KitType.title(56, 0.95f), Kit.Cream, maxLines = 1,
                     )
-                    QalaText(unitLabel(next.unit), Modifier.padding(bottom = 8.dp), KitType.mono(14f, FontWeight.Medium), Qala.colors.fgMuted, maxLines = 1)
+                    QalaText(unitName(next.unit), Modifier.padding(bottom = 8.dp), KitType.mono(14f, FontWeight.Medium), Qala.colors.fgMuted, maxLines = 1)
                 }
                 CircleButton(QalaIcons.Plus, "More weight", { onStep(1) }, size = 46.dp)
             }
@@ -271,7 +263,7 @@ private fun NewBestCard(name: String, best: NewBest, unit: WeightUnit) {
     KitBox(modifier = Modifier.padding(bottom = 10.dp)) {
         Stamp("New best", 19)
         QalaText(
-            "$name: estimated one-rep max ${Math.round(best.estimate)} ${unitLabel(unit)}, up from ${Math.round(best.was)}.",
+            "$name: estimated one-rep max ${Math.round(best.estimate)} ${unitName(unit)}, up from ${Math.round(best.was)}.",
             Modifier.padding(top = 10.dp), KitType.ui(13f), Qala.colors.fg,
         )
     }
@@ -279,7 +271,6 @@ private fun NewBestCard(name: String, best: NewBest, unit: WeightUnit) {
 
 @Composable
 private fun AutoregCard(note: AutoregNote, unit: WeightUnit, modifier: Modifier) {
-    val c = Qala.colors
     val words = when (note.action) {
         AutoregAction.DropRemaining -> "Dropped ${setsLeft(note.sets)} left — still a grind after lowering the weight."
         AutoregAction.Lower -> {
@@ -289,7 +280,7 @@ private fun AutoregCard(note: AutoregNote, unit: WeightUnit, modifier: Modifier)
                 "two grinds in a row"
             }
             "Lowered ${setsLeft(note.sets)} left by ${note.percent}%" +
-                (note.weight?.let { " (next: ${formatWeight(it)} ${unitLabel(unit)})" } ?: "") + " — $why."
+                (note.weight?.let { " (next: ${formatWeight(it)} ${unitName(unit)})" } ?: "") + " — $why."
         }
     }
     KitBox("Load adjusted", modifier) { QalaText(words, style = KitType.ui(13f), color = Qala.colors.fg) }
@@ -305,18 +296,10 @@ private fun Ledger(rest: RestState, modifier: Modifier) {
         val c = Qala.colors
         rest.rows.forEachIndexed { i, row ->
             // Past the cap: it asked for time that did not fit, so it counts for nothing and has no sign.
-            LedgerRow(row.label, if (row.atMax) "at max" else if (i == 0) formatClock(row.seconds) else formatSigned(row.seconds), if (row.atMax) c.fgMuted else c.fg)
+            KitLedgerRow(row.label, if (row.atMax) "at max" else if (i == 0) formatClock(row.seconds) else formatSigned(row.seconds), if (row.atMax) c.fgMuted else c.fg)
         }
-        if (added != 0) LedgerRow("Time you added", formatSigned(added), c.fg)
+        if (added != 0) KitLedgerRow("Time you added", formatSigned(added), c.fg)
         KitRule(Modifier.padding(top = 4.dp), alpha = 1f)
-        LedgerRow("Rest", formatClock(rest.seconds), c.fg, FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun LedgerRow(label: String, value: String, color: Color, weight: FontWeight = FontWeight.Normal) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        QalaText(label, Modifier.weight(1f), KitType.ui(13f, weight), color)
-        QalaText(value, style = KitType.mono(13f, FontWeight.Medium), color = color, maxLines = 1)
+        KitLedgerRow("Rest", formatClock(rest.seconds), c.fg, FontWeight.Bold)
     }
 }

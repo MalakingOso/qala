@@ -37,73 +37,14 @@ import { loadLspp } from "../lspp/load.ts";
 import { withCustomExercises } from "../logic/customExercises.ts";
 import { useCustomExercises } from "./customExercises.tsx";
 import { useQala } from "../store/qalaStore.tsx";
-import { sampleBlock, sampleLifts } from "../store/sample.ts";
+import {
+  sampleBlock,
+  sampleLifts,
+  samplePreview,
+  sampleProgram,
+} from "../store/sample.ts";
 import { ImportPanel } from "./ImportPanel.tsx";
 import { BlockBar, Bunch, PageHeader, Panel, Pill, TypeTag } from "./parts.tsx";
-
-const SAMPLE = `# Week 1
-## Day 1: Lower A
-Squat / 3x5 245lb / progress: lp(5lb)
-Deadlift / 1x5 315lb / progress: lp(10lb)
-Split Squat / 2x10 ?+
-## Day 2: Upper A
-Bench Press / 3x5 185lb / progress: lp(5lb)
-Bent Over Row / 3x8 135lb / progress: lp(5lb)
-Overhead Press / 3x8 95lb
-`;
-
-interface PreviewDay {
-  day: string;
-  kind: "lift" | "run";
-  title: string;
-  lines?: string[];
-  note?: string;
-  today?: boolean;
-}
-
-/* The week the sessions list and the ribbon show: lifts Monday, Wednesday,
- * Friday and Sunday, runs on the days between. */
-const PREVIEW: PreviewDay[] = [
-  {
-    day: "Mon",
-    kind: "lift",
-    title: "Upper A",
-    lines: [
-      "Bench 4x5 @ 225",
-      "Row 3x8 @ 135",
-      "Press 3x8 @ 95",
-      "Curl 2x12 @ 65",
-    ],
-  },
-  { day: "Tue", kind: "run", title: "Easy run", note: "4.0 mi" },
-  {
-    day: "Wed",
-    kind: "lift",
-    title: "Lower B",
-    lines: ["Deadlift 3x3 @ 315", "Front squat 3x5 @ 185"],
-  },
-  { day: "Thu", kind: "run", title: "Run", note: "planned" },
-  {
-    day: "Fri",
-    kind: "lift",
-    title: "Upper B",
-    lines: ["Press 3x5 @ 135", "Bench var 3x6 @ 205"],
-  },
-  { day: "Sat", kind: "run", title: "Long run", note: "7.0 mi" },
-  {
-    day: "Sun",
-    kind: "lift",
-    title: "Lower A",
-    lines: [
-      "Squat 3x4 @ 245",
-      "RDL 2x8 @ 205",
-      "Lunge 1x10 @ 40",
-      "Calf 2x12 @ 180",
-    ],
-    note: "then easy run, 3.0 mi, 6 PM",
-    today: true,
-  },
-];
 
 type Checks = "loading" | "ready" | "off";
 
@@ -145,7 +86,7 @@ function WeekPreview() {
   return (
     <Panel title="Week preview">
       <ul className="preview-days">
-        {PREVIEW.map((d) => (
+        {samplePreview.map((d) => (
           <li key={d.day} className={d.today ? "today" : undefined}>
             <span className="preview-day">{d.day}</span>
             <TypeTag kind={d.kind} />
@@ -169,7 +110,7 @@ export function ProgramEditorPage() {
   const view = useRef<EditorView | null>(null);
   const lspp = useRef<Lspp | null>(null);
   const { settings } = useQala();
-  const [text, setText] = useState(SAMPLE);
+  const [text, setText] = useState(sampleProgram);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
   const [generateNote, setGenerateNote] = useState("");
@@ -206,7 +147,7 @@ export function ProgramEditorPage() {
     const editor = new EditorView({
       parent: el,
       state: EditorState.create({
-        doc: SAMPLE,
+        doc: sampleProgram,
         extensions: [
           basicSetup,
           linter(check, { delay: 300 }),

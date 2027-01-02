@@ -1,6 +1,7 @@
-// Shared reader for apps/web/src/theme/tokens.css. The WCAG contrast test and
-// the Kotlin generator (scripts/tokens_to_kotlin.ts) both go through it, so
-// the web and Android shells cannot disagree about what a token means.
+// Shared reader for apps/web/src/theme/tokens.css. The WCAG contrast test
+// (apps/web/src/logic/theme.test.ts) and the Kotlin generator
+// (tokens_to_kotlin.ts) both go through it, so the web and Android shells
+// cannot disagree about what a token means.
 //
 // tokens.css has exactly two rule blocks: `:root` (light, every token) and
 // `[data-theme=dark]` (overrides only). The parser fails loudly on anything
@@ -267,12 +268,11 @@ export function parseShadow(value: string, vars: Map<string, string>): Shadow {
 
 // -- Kotlin emit -----------------------------------------------------------
 
-type Kind = "color" | "shadow" | "length" | "space" | "duration" | "ease";
+type Kind = "color" | "shadow" | "length" | "duration" | "ease";
 
 function kindOf(name: string): Kind {
   if (name.startsWith("shadow-")) return "shadow";
   if (/^radius(-|$)/.test(name) || name === "border-width") return "length";
-  if (/^space-\d+$/.test(name)) return "space";
   if (/^duration(-|$)/.test(name)) return "duration";
   if (name === "ease") return "ease";
   return "color";
@@ -300,10 +300,14 @@ function kShadow(s: Shadow): string {
   })`;
 }
 
+/** Tokens only the web draws with (or nothing does yet); Tokens.kt leaves them out. Remove a name here to use it. */
+const NOT_ON_ANDROID =
+  /^(zone-\d|rec-\d|viz-\d|int-\d|space-\d|mark-gray|low-zone|bar|bar-collar|note-border|shadow-modal|radius-lg|duration|grid|accent-hover|accent-subtle|shadow-cta)$/;
+
 /** The text of `Tokens.kt` for the given tokens.css. */
 export function emitTokensKotlin(css: string): string {
   const themes = parseThemes(css);
-  const names = [...themes.light.keys()];
+  const names = [...themes.light.keys()].filter((n) => !NOT_ON_ANDROID.test(n));
   const byKind = (kind: Kind): string[] =>
     names.filter((n) => kindOf(n) === kind);
 
@@ -394,11 +398,10 @@ ${paletteBody(themes.dark)}
     }
 }
 
-/** Theme-independent shape, spacing and motion tokens. Durations are milliseconds. */
+/** Theme-independent shape and motion tokens. Durations are milliseconds. */
 object QalaTokens {
 ${radii.map(dp).join("\n")}
 ${borders.map(dp).join("\n")}
-${byKind("space").map(dp).join("\n")}
 ${durations.join("\n")}
     val ease: Easing = CubicBezierEasing(${bez})
 }

@@ -1,14 +1,11 @@
 package com.qala.app
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import com.qala.app.allex.AllExercisesScreen
 import com.qala.app.checkin.CheckInScreen
 import com.qala.app.coach.CoachScreen
@@ -19,7 +16,6 @@ import com.qala.app.history.HistoryScreen
 import com.qala.app.history.LiftDetailScreen
 import com.qala.app.plan.PlanPickerScreen
 import com.qala.app.plan.PlanScreen
-import com.qala.app.plates.PlatesScreen
 import com.qala.app.run.RunsScreen
 import com.qala.app.run.RunDetailScreen
 import com.qala.app.run.RunRoute
@@ -39,21 +35,16 @@ import com.qala.app.workout.WorkoutState
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.GymSettings
 import com.qala.data.program.VacationProgram
+import com.qala.design.KitBox
+import com.qala.design.KitPage
 import com.qala.design.Qala
 import com.qala.design.QalaText
 import com.qala.design.QalaType
-import com.qala.design.ScreenHead
-import com.qala.design.WashCard
-import com.qala.design.WashPage
-import com.qala.design.WashScrim
-import com.qala.design.WashScrimLayer
 import kotlinx.coroutines.launch
 
 /**
- * The screen for [route], filling the shell's content box. Today brings its own scroll column and fixed layers, and so
- * do the lifting screens (a pinned bar under their own scroll); every other screen is a page frame ([com.qala.design.WashPage],
- * [com.qala.design.SheetPage] or [com.qala.design.GlassPage]) with the head inside it. [onPush] opens a screen over this one (Workout opens
- * Rest, the warm-up opens Workout, and each of the three opens All exercises, whose Back returns to it).
+ * The screen for [route], filling the shell's content box; each screen lays out its own head and scroll. [onPush] opens a screen over
+ * this one (Workout opens Rest, the warm-up opens Workout, and each of the three opens All exercises, whose Back returns to it).
  */
 @Composable
 fun Screen(
@@ -64,8 +55,6 @@ fun Screen(
     ui: TodayUiState,
     onGo: (Destination) -> Unit,
     onBack: () -> Unit,
-    onPlates: () -> Unit,
-    onEditPlates: () -> Unit,
     onPush: (Route) -> Unit,
     onFinished: () -> Unit = onBack,
     onExercise: (ExerciseRef) -> Unit = {},
@@ -85,13 +74,12 @@ fun Screen(
         Route.Runs -> RunsScreen(scroll, onBack, onRun = { onPush(Route.RunDetail(it)) })
         is Route.LiftDetail -> LiftDetailScreen(route.id, scroll, onBack, onExercise)
         is Route.RunDetail -> RunDetailScreen(route.id, scroll, onBack)
-        Route.Settings -> SettingsScreen(scroll, today, ui, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) })
-        is Route.SettingsPage -> SettingsScreen(scroll, today, ui, onBack, onPlates, onRunPlan = { onPush(Route.RunPlanPicker) }, page = SettingsSection.valueOf(route.section))
-        Route.Plates -> PlatesScreen(scroll, onBack, onEditPlates)
+        Route.Settings -> SettingsScreen(scroll, today, ui, onBack, onRunPlan = { onPush(Route.RunPlanPicker) })
+        is Route.SettingsPage -> SettingsScreen(scroll, today, ui, onBack, onRunPlan = { onPush(Route.RunPlanPicker) }, page = SettingsSection.valueOf(route.section))
         Route.PlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = false)
         Route.RunPlanPicker -> PlanPickerScreen(scroll, onBack, initialRunning = true)
         Route.CheckIn -> CheckInRoute(today, scroll, onBack)
-        Route.WarmUp -> OnSoftWash {
+        Route.WarmUp -> {
             val (day, vacation) = liftTarget(today, snapshot)
             WarmupScreen(
                 day, onBack,
@@ -99,12 +87,12 @@ fun Screen(
                 vacation = vacation,
             )
         }
-        Route.Workout -> OnSoftWash {
+        Route.Workout -> {
             // A workout picked from Plan's + Workout or an active vacation workout carries its own day and program.
             val (day, vacation) = liftTarget(today, snapshot)
             WorkoutScreen(day, onBack, onRest = { onPush(Route.Rest) }, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }, onFinished = onFinished, onExercise = onExercise, vacation = vacation)
         }
-        Route.Rest -> OnSoftWash { RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) }) }
+        Route.Rest -> RestScreen(onBack, onAllExercises = { onPush(Route.AllExercises) }, onWarmup = { onPush(Route.WarmUp) })
         Route.Run -> RunRoute(snapshot, onBack)
         is Route.Exercise -> ExerciseScreen(route.ref, scroll, onBack)
         Route.AllExercises -> {
@@ -135,15 +123,6 @@ private fun liftTarget(today: TodayLoad, snapshot: EngineSnapshot, open: Workout
     else -> null to false
 }
 
-/** The lifting screens (Warm-up, Workout, Rest) lay themselves out; this gives them the soft scrim a page frame would paint. */
-@Composable
-private fun OnSoftWash(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        WashScrimLayer(WashScrim.Soft)
-        content()
-    }
-}
-
 /** The Coach tab over the container's coach store, the day the engine snapshot describes, and the plates Settings holds. */
 @Composable
 private fun CoachTab(snapshot: EngineSnapshot, scroll: ScrollState) {
@@ -159,8 +138,8 @@ private fun CheckInRoute(today: TodayLoad, scroll: ScrollState, onBack: () -> Un
     val container = LocalAppContainer.current
     val model = (today as? TodayLoad.Ready)?.model
     if (model == null) {
-        WashPage(scroll, WashScrim.Soft, head = { ScreenHead("Check-in", onBack = onBack) }) {
-            WashCard { QalaText("Getting your day ready.", style = QalaType.hint, color = Qala.colors.fgMuted) }
+        KitPage("Check-in", null, scroll, onBack) {
+            KitBox { QalaText("Getting your day ready.", style = QalaType.hint, color = Qala.colors.fgMuted) }
         }
         return
     }

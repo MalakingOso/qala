@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use qala_lspp::program;
 use qala_lspp::runtime::{
-    self, CoreProgram, CoreSettings, EngineBindingsInput, FinishDayOpts, RunAllOpts,
+    self, CoreSettings, EngineBindingsInput, RunAllOpts,
 };
 use qala_lspp::types::{
     IDayData, IEvaluatedProgram, IHistoryEntry, IProgramState, ISettings, IStats,
@@ -83,7 +83,8 @@ pub fn envelope(r: ApiResult) -> String {
 // ---------------------------------------------------------------------------
 // plumbing
 
-fn ok<T: Serialize>(value: &T) -> ApiResult {
+/// The success envelope.
+pub fn ok<T: Serialize>(value: &T) -> ApiResult {
     let body = serde_json::to_string(value).map_err(|e| ApiError::Internal(format!("serialize: {e}")))?;
     Ok(format!("{{\"v\":{VERSION},\"result\":{body}}}"))
 }
@@ -103,7 +104,7 @@ fn guarded(f: impl FnOnce() -> ApiResult) -> ApiResult {
 }
 
 /// Parses a request, checking `"v"` first so a version mismatch reads clearly.
-fn parse_request<T: DeserializeOwned>(request: &str) -> Result<T, ApiError> {
+pub fn parse_request<T: DeserializeOwned>(request: &str) -> Result<T, ApiError> {
     let value: Value =
         serde_json::from_str(request).map_err(|e| ApiError::InvalidInput(format!("request is not valid JSON: {e}")))?;
     match value.get("v").and_then(Value::as_u64) {
@@ -181,24 +182,6 @@ pub fn change_exercise_name(request: &str) -> ApiResult {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct EvaluateQalaReq {
-    core_program: CoreProgram,
-    core_settings: CoreSettings,
-    uids: Option<Vec<String>>,
-    uid_seed: Option<u64>,
-}
-
-/// `evaluateQalaProgram`. Request: `{v, coreProgram, coreSettings, uids?, uidSeed?}`.
-pub fn evaluate_qala_program(request: &str) -> ApiResult {
-    guarded(|| {
-        let r: EvaluateQalaReq = parse_request(request)?;
-        let mut uid = RequestUid::new(r.uids, r.uid_seed);
-        ok(&runtime::evaluate_qala_program(&r.core_program, &r.core_settings, &mut uid))
-    })
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct CoreSettingsReq {
     core_settings: CoreSettings,
 }
@@ -208,20 +191,6 @@ pub fn qala_settings_to_liftoscript(request: &str) -> ApiResult {
     guarded(|| {
         let r: CoreSettingsReq = parse_request(request)?;
         ok(&runtime::qala_settings_to_liftoscript(&r.core_settings))
-    })
-}
-
-#[derive(Deserialize)]
-struct EngineBindingsReq {
-    #[serde(default)]
-    input: Option<EngineBindingsInput>,
-}
-
-/// `createEngineBindings`. Request: `{v, input?}`.
-pub fn create_engine_bindings(request: &str) -> ApiResult {
-    guarded(|| {
-        let r: EngineBindingsReq = parse_request(request)?;
-        ok(&runtime::create_engine_bindings(r.input.as_ref()))
     })
 }
 
@@ -350,50 +319,6 @@ pub fn run_update_script_for_entry(request: &str) -> ApiResult {
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct FinishDayOptsReq {
-    #[serde(default)]
-    engine: Option<EngineBindingsInput>,
-    #[serde(default)]
-    user_prompted_state_vars: Option<IProgramState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct FinishDayReq {
-    program: IEvaluatedProgram,
-    day: i64,
-    exercise_key: String,
-    entry: IHistoryEntry,
-    stats: IStats,
-    settings: ISettings,
-    #[serde(default)]
-    opts: Option<FinishDayOptsReq>,
-}
-
-/// `runFinishDayScript`. Request: `{v, program, day, exerciseKey, entry, stats, settings, opts?}`
-/// with `opts = {engine?, userPromptedStateVars?}`. Result: `{vtype/success...}` as the TS `IEither`.
-pub fn run_finish_day_script(request: &str) -> ApiResult {
-    guarded(|| {
-        let r: FinishDayReq = parse_request(request)?;
-        let dd = day_data_of(&r.program, r.day)?;
-        let pe = program::get_program_exercise_for_key_and_day(&r.program, r.day, &r.exercise_key)
-            .ok_or_else(|| ApiError::Evaluation(format!("no program exercise {}", r.exercise_key)))?;
-        let opts = r.opts.unwrap_or_default();
-        let out = runtime::run_finish_day_script(
-            &pe,
-            &r.program,
-            &dd,
-            &r.entry,
-            &r.settings,
-            &r.stats,
-            &FinishDayOpts { user_prompted_state_vars: opts.user_prompted_state_vars.as_ref(), engine: opts.engine.as_ref() },
-        );
-        ok(&out)
-    })
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
 struct RunAllOptsReq {
     #[serde(default)]
     engine_by_key: IndexMap<String, EngineBindingsInput>,
@@ -455,21 +380,11 @@ pub fn planner_diagnostics(text: &str) -> Vec<Diagnostic> {
     qala_lspp::diagnostics::planner_diagnostics(text)
 }
 
-/// Diagnostics for liftoscript source: one per outermost error node, UTF-16 offsets.
-pub fn script_diagnostics(text: &str) -> Vec<Diagnostic> {
-    qala_lspp::diagnostics::script_diagnostics(text)
-}
-
 /// `diagnose_planner(text)`: `text` is the raw program text, not a request object.
 /// Result: array of `{from, to, message, line, col, endLine, endCol, suggestion?}` (line and col
 /// are 1-based), empty when the text parses cleanly.
 pub fn diagnose_planner(text: &str) -> ApiResult {
     guarded(|| ok(&planner_diagnostics(text)))
-}
-
-/// `diagnose_script(text)`: raw liftoscript source, same result shape as `diagnose_planner`.
-pub fn diagnose_script(text: &str) -> ApiResult {
-    guarded(|| ok(&script_diagnostics(text)))
 }
 
 // ---------------------------------------------------------------------------

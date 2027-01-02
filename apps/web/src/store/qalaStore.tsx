@@ -29,7 +29,6 @@ interface QalaStore {
   sessions: SessionSummary[];
   setSessionNotes: (id: string, notes: string) => void;
   dismissSessionFlag: (id: string) => void;
-  outbox: QueuedOp[];
   online: boolean;
 }
 
@@ -98,7 +97,6 @@ export function QalaProvider({ children }: { children: ReactNode }) {
       sessions,
       setSessionNotes,
       dismissSessionFlag,
-      outbox,
       online,
     }),
     [
@@ -109,7 +107,6 @@ export function QalaProvider({ children }: { children: ReactNode }) {
       sessions,
       setSessionNotes,
       dismissSessionFlag,
-      outbox,
       online,
     ],
   );

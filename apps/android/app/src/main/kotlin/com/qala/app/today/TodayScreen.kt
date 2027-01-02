@@ -85,21 +85,15 @@ import com.qala.app.skip.SkipSheetState
 import com.qala.data.model.GymSettings
 import com.qala.data.today.StageId
 import com.qala.design.Card
-import com.qala.design.DayTimelineRow
-import com.qala.design.DayTimelineRowHeight
-import com.qala.design.DayTimelineVertical
 import com.qala.design.GroupLabel
 import com.qala.design.IconButton
-import com.qala.design.PreviewBar
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
 import com.qala.design.QalaType
-import com.qala.design.SecondaryButton
 import com.qala.design.SheetCard
 import com.qala.design.TabBarHeight
-import com.qala.design.nextStage
 import com.qala.design.sheetColor
 import com.qala.design.SheetRise
 import com.qala.design.SheetSolid
@@ -481,7 +475,6 @@ private fun Handle(drawer: DrawerState) {
 
 @Composable
 private fun PlainNote(load: TodayLoad) {
-    val c = Qala.colors
     Card {
         when (load) {
             is TodayLoad.Failed -> {

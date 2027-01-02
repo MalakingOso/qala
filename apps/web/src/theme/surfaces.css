@@ -1,4 +1,4 @@
-/* S48 to S51 mobile aesthetic surface layer (Surfaces.kt, Pages.kt, Bars.kt,
+/* S48 to S51 mobile aesthetic surface layer (Surfaces.kt, Bars.kt,
  * FlowRail.kt). Kept separate from tokens.css so Android Tokens.kt stays
  * byte-for-byte synced via scripts/tokens_to_kotlin.ts. */
 
@@ -11,33 +11,15 @@
   --wash-chart-ember: #e0652b;
   --wash-ember-ink: #1b0e05;
   --wash-teal: #2dd4bf;
-  --wash-teal-ink: #0b1b19;
   --wash-text: #ffffff;
   --wash-text-2: rgba(255, 255, 255, 0.92);
   --wash-text-muted: rgba(255, 255, 255, 0.72);
-  --wash-line: rgba(255, 255, 255, 0.34);
   --wash-glass-fill: rgba(24, 14, 8, 0.50);
   --wash-glass-fill-hover: rgba(24, 14, 8, 0.68);
   --wash-glass-border: rgba(255, 255, 255, 0.24);
-  --wash-card-shadow: 2px 4px 0 0 rgba(0, 0, 0, 0.28);
   --wash-text-shadow: 0 2px 10px rgba(0, 0, 0, 0.50);
 
-  /* Umber scrim ramps (Pages.kt:55-62) */
-  --scrim-soft: linear-gradient(
-    180deg,
-    rgba(20, 10, 4, 0.30) 0%,
-    rgba(20, 10, 4, 0.18) 40%,
-    rgba(20, 10, 4, 0.08) 75%,
-    rgba(20, 10, 4, 0) 100%
-  );
-  --scrim-board3: linear-gradient(
-    180deg,
-    rgba(20, 10, 4, 0.70) 0%,
-    rgba(20, 10, 4, 0.52) 30%,
-    rgba(20, 10, 4, 0.60) 50%,
-    rgba(20, 10, 4, 0.88) 66%,
-    rgba(20, 10, 4, 0.94) 100%
-  );
+  /* Umber scrim ramp */
   --scrim-glass: linear-gradient(
     180deg,
     rgba(20, 10, 4, 0.58) 0%,
@@ -55,7 +37,6 @@
 
   /* Theme-following Sheet & Glass carriers, Light */
   --sheet-bg: #f7f0e5;
-  --sheet-bg-95: rgba(247, 240, 229, 0.95);
   --sheet-rim: rgba(255, 255, 255, 0.70);
   --sheet-up-shadow: 0 -12px 34px rgba(20, 10, 4, 0.22);
   --sheet-recessed: #efe7d8;
@@ -82,7 +63,6 @@
 
 [data-theme="dark"] {
   --sheet-bg: #0b1020;
-  --sheet-bg-95: rgba(11, 16, 32, 0.95);
   --sheet-rim: rgba(255, 255, 255, 0.16);
   --sheet-up-shadow: 0 -14px 36px rgba(0, 0, 0, 0.48);
   --sheet-recessed: #0f1529;

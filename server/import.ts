@@ -32,13 +32,14 @@ import {
 import exercises from "../crates/qala-lspp/data/exercises.json" with {
   type: "json",
 };
-import { readTextCapped } from "./body.ts";
 import {
   jsonSchemaFormat,
   LLAMA_DEFAULTS,
   proxyChatCompletions,
+  replyText,
 } from "./llm.ts";
 import { loadLspp } from "./lspp.ts";
+import { readTextCapped } from "./upload.ts";
 
 /**
  * Request body cap. The text cap is MAX_IMPORT_CHARS; this guards the JSON,
@@ -74,10 +75,8 @@ export function llamaTransport(
       fetchFn,
     );
     if (!result.ok) throw new Error(result.error);
-    const content = (result.data as {
-      choices?: { message?: { content?: unknown } }[];
-    })?.choices?.[0]?.message?.content;
-    if (typeof content !== "string") {
+    const content = replyText(result.data);
+    if (content === null) {
       throw new Error("model reply had no content");
     }
     try {

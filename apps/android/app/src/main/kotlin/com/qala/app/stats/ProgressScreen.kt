@@ -1,6 +1,5 @@
 package com.qala.app.stats
 
-import com.qala.design.KitSwitch
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,10 +31,10 @@ import com.qala.app.charts.LedgerRows
 import com.qala.app.exercise.ExerciseRef
 import com.qala.app.exercise.liftSessions
 import com.qala.app.history.historyWeeks
-import com.qala.app.run.unitM
 import com.qala.app.today.muscleName
-import com.qala.app.today.trimNumber
-import com.qala.app.workout.unitLabel
+import com.qala.app.trimNumber
+import com.qala.app.unitMeters
+import com.qala.app.unitName
 import com.qala.data.IsoTime
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.engine.EngineSnapshot
@@ -49,6 +48,7 @@ import com.qala.design.KitBox
 import com.qala.design.KitChips
 import com.qala.design.KitLink
 import com.qala.design.KitRow
+import com.qala.design.KitSwitch
 import com.qala.design.KitTitle
 import com.qala.design.KitType
 import com.qala.design.LocalBarClearance
@@ -141,7 +141,7 @@ private fun chipName(t: LiftTrend) = t.name.replace("Bench Press", "Bench").repl
 @Composable
 private fun LiftCard(t: LiftTrend, rackLift: String?, days: List<LiftDay>, unit: WeightUnit, onDetails: () -> Unit) {
     var table by rememberSaveable { mutableStateOf(false) }
-    val word = unitLabel(unit)
+    val word = unitName(unit)
     val flip = @Composable {
         KitSwitch(
             "Chart", "Table", table,
@@ -196,7 +196,7 @@ private fun RunningCard(weeks: List<Pair<String, Double>>, unit: WeightUnit) {
     KitBox(title, trailing = { TableLink(title, table) { table = !table } }) {
         val word = if (unit == WeightUnit.Kg) "kilometres" else "miles"
         QalaText("${weeks.size} weeks · $word", Modifier.padding(bottom = 6.dp), KitType.mono(11.5f), Qala.colors.fgMuted)
-        val distances = weeks.map { it.first to it.second / unitM(unit) }
+        val distances = weeks.map { it.first to it.second / unitMeters(unit) }
         if (table) LedgerRows(distances.map { dayLabel(it.first) to trimNumber(tenth(it.second)) })
         else KitColumns(distances.map { "${LocalDate.parse(it.first).dayOfMonth}" to it.second }, { trimNumber(tenth(it)) }, hot = weeks.lastIndex)
     }

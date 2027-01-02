@@ -10,6 +10,7 @@
 //! JS truthiness is kept where the TS relies on it: an empty `since`, `until` or `muscle` string
 //! counts as absent, exactly like `""` does in `!a.since` and `a.until &&`.
 
+use crate::js::is_js_whitespace;
 use serde::{Deserialize, Serialize};
 
 /// Add calendar days to a `YYYY-MM-DD` key (UTC math, DST-safe): `addDaysKey` in TS. A malformed
@@ -190,28 +191,6 @@ pub fn injured_on(date_key: &str, availability: &Availability, skips: &[DaySkip]
         }
     }
     Vec::new()
-}
-
-/// JS `\s`: the characters `String.prototype.trim` strips. Not `char::is_whitespace`, which
-/// includes U+0085 and leaves out U+FEFF.
-fn is_js_whitespace(c: char) -> bool {
-    matches!(
-        c,
-        '\u{9}'
-            | '\u{a}'
-            | '\u{b}'
-            | '\u{c}'
-            | '\u{d}'
-            | '\u{20}'
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
-    ) || ('\u{2000}'..='\u{200a}').contains(&c)
 }
 
 /// Canonical muscle compare form: lowercase, no whitespace, underscores or hyphens, known

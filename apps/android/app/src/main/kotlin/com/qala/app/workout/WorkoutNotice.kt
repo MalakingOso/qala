@@ -1,5 +1,7 @@
 package com.qala.app.workout
 
+import com.qala.app.formatWeight
+import com.qala.app.unitName
 import com.qala.data.model.WeightUnit
 
 /**
@@ -24,4 +26,4 @@ fun WorkoutState.notice(nowMs: Long): WorkoutNotice {
 
 /** "Squat set 3 @ 225 lb": a set as the notification names it. */
 private fun setLine(name: String, number: Int, weight: Double?, unit: WeightUnit): String =
-    "$name set $number" + (weight?.let { " @ ${formatWeight(it)} ${unitLabel(unit)}" } ?: "")
+    "$name set $number" + (weight?.let { " @ ${formatWeight(it)} ${unitName(unit)}" } ?: "")

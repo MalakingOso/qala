@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -35,21 +34,22 @@ import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.app.run.elapsedText
 import com.qala.app.today.muscleName
-import com.qala.app.today.trimNumber
-import com.qala.app.today.unitName
+import com.qala.app.trimNumber
+import com.qala.app.unitName
 import com.qala.app.workout.SessionSummary
 import com.qala.app.workout.groupedWeight
 import com.qala.design.FlowBottomBar
 import com.qala.design.Kit
 import com.qala.design.KitBox
 import com.qala.design.KitHeader
+import com.qala.design.KitLedgerRow
 import com.qala.design.KitType
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
 
 /**
- * Opened after Finish workout, on the wash under [WashScrim.Board3] (S51 board Session): the figures and the charts are drawn straight
+ * Opened after Finish workout, on the wash (S51 board Session): the figures and the charts are drawn straight
  * on it, and Done is pinned. [saveError] is the message when the save failed and the workout was kept.
  */
 @Composable
@@ -68,8 +68,8 @@ fun SessionCompleteScreen(scroll: ScrollState, onDone: () -> Unit, onToday: () -
                 SummaryBody(s)
             }
         }
-        FlowBottomBar(onWash = true) {
-            PrimaryButton(if (saveError != null) "Back to Today" else "Done", if (saveError != null) onToday else onDone, large = true)
+        FlowBottomBar {
+            PrimaryButton(if (saveError != null) "Back to Today" else "Done", if (saveError != null) onToday else onDone)
         }
     }
 }
@@ -95,7 +95,7 @@ private fun SummaryBody(s: SessionSummary) {
     if (s.next.isNotEmpty()) {
         KitBox("Next time") {
             s.next.forEach { n ->
-                LedgerRow(n.name, buildAnnotatedString {
+                KitLedgerRow(n.name, buildAnnotatedString {
                     if (n.up) withStyle(SpanStyle(color = Kit.RedOnCard)) { append("▲ ") }
                     append("${trimNumber(n.weight)} $lift")
                     if (!n.up) append(" again")
@@ -153,16 +153,7 @@ private fun SummaryBody(s: SessionSummary) {
     }
     if (s.e1rms.isNotEmpty()) {
         KitBox("Estimated 1RM today") {
-            s.e1rms.forEach { e -> LedgerRow(e.name, AnnotatedString("${Math.round(e.e1rm)} $lift")) }
+            s.e1rms.forEach { e -> KitLedgerRow(e.name, "${Math.round(e.e1rm)} $lift") }
         }
-    }
-}
-
-/** `.ledger` row: a name, and its value in mono at the end. */
-@Composable
-private fun LedgerRow(label: String, value: AnnotatedString) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        QalaText(label, Modifier.weight(1f), KitType.ui(13f), Qala.colors.fg)
-        QalaText(value, style = KitType.mono(13f, FontWeight.Medium), color = Qala.colors.fg, maxLines = 1)
     }
 }

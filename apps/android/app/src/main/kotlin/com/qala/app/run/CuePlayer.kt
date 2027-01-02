@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.qala.app.unitMeters
 import com.qala.data.core.RunEvent
 import com.qala.data.core.RunExpandedStep
 import com.qala.data.core.RunStepIntensity
@@ -36,7 +37,7 @@ fun cueText(event: RunEvent, unit: WeightUnit): String? = when (event) {
 private fun marker(distM: Double, movingSec: Double, avgPaceSecPerM: Double?, unit: WeightUnit): String {
     val parts = mutableListOf(spokenDistance(distM, unit), "Time ${spokenDuration(movingSec)}.")
     if (avgPaceSecPerM != null && avgPaceSecPerM.isFinite() && avgPaceSecPerM > 0) {
-        parts += "Average pace ${spokenDuration(avgPaceSecPerM * unitM(unit))} per ${unitWord(unit)}."
+        parts += "Average pace ${spokenDuration(avgPaceSecPerM * unitMeters(unit))} per ${unitWord(unit)}."
     }
     return parts.joinToString(" ")
 }
@@ -44,7 +45,7 @@ private fun marker(distM: Double, movingSec: Double, avgPaceSecPerM: Double?, un
 private fun stepStart(step: RunExpandedStep, unit: WeightUnit): String {
     val conversational = step.intensity == RunStepIntensity.Conversational
     val amount = step.seconds?.let { spokenDuration(it) } ?: step.distanceM?.let { spokenDistanceAmount(it, unit) }
-    val target = step.targetMps?.takeIf { it > 0 }?.let { ", target pace ${spokenDuration(unitM(unit) / it)} per ${unitWord(unit)}" }
+    val target = step.targetMps?.takeIf { it > 0 }?.let { ", target pace ${spokenDuration(unitMeters(unit) / it)} per ${unitWord(unit)}" }
         ?: if (conversational && step.kind == RunStepKind.Work) ", conversational pace" else ""
     return "${stepLabel(step.kind, step.intensity)}${amount?.let { ", $it" }.orEmpty()}$target."
 }
@@ -57,7 +58,7 @@ private fun number(v: Double): String {
 }
 
 private fun spokenDistanceAmount(distM: Double, unit: WeightUnit): String {
-    val v = distM / unitM(unit)
+    val v = distM / unitMeters(unit)
     return if (v >= 0.1) "${number(v)} ${unitWord(unit)}${if (number(v) == "1") "" else "s"}" else "${distM.roundToInt()} metres"
 }
 

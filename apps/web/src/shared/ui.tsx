@@ -7,15 +7,13 @@ export { PlateChips } from "./plates.tsx";
 
 export function Card({
   title,
-  hero,
   children,
 }: {
   title?: string;
-  hero?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className={hero ? "card hero" : "card flat-rest"}>
+    <section className="card flat-rest">
       {title ? <h2 className="card-title title">{title}</h2> : null}
       {children}
     </section>
@@ -46,41 +44,18 @@ export function GroupRow({ children }: { children: ReactNode }) {
   return <div className="group-row">{children}</div>;
 }
 
-/** On/off switch: square-cornered, ember when on (DESIGN 5.5). */
-export function Toggle(
-  { on, onFlip, label }: { on: boolean; onFlip: () => void; label: string },
-) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      className="toggle"
-      onClick={onFlip}
-    >
-      <span className="knob" aria-hidden="true" />
-    </button>
-  );
-}
-
-/** One way to pick a value on a scale: recovery, soreness, RPE, effort,
- * theme. A single bordered strip; the picked cell fills with ink. Anchors
- * name the ends of the scale. */
+/** One way to pick a value: a single bordered strip; the picked cell fills
+ * with ink. */
 export function ScalePicker<T extends string | number>({
   label,
   options,
   value,
   onPick,
-  anchors,
-  describe,
 }: {
   label: string;
   options: readonly T[] | { value: T; label: string }[];
   value: T | null | undefined;
   onPick: (v: T) => void;
-  anchors?: [string, string] | [string, string, string];
-  describe?: (v: T) => string | undefined;
 }) {
   const opts = (options as readonly unknown[]).map((o) =>
     typeof o === "object" && o !== null
@@ -96,20 +71,12 @@ export function ScalePicker<T extends string | number>({
             type="button"
             role="radio"
             aria-checked={o.value === value}
-            title={describe?.(o.value)}
             onClick={() => onPick(o.value)}
           >
             {o.label}
           </button>
         ))}
       </div>
-      {anchors
-        ? (
-          <div className="scale-anchors" aria-hidden="true">
-            {anchors.map((a) => <span key={a}>{a}</span>)}
-          </div>
-        )
-        : null}
     </div>
   );
 }
@@ -206,9 +173,7 @@ export function DataTable(
   );
 }
 
-export function OfflineBadge(
-  { online, pending }: { online: boolean; pending: number },
-) {
+export function OfflineBadge({ online }: { online: boolean }) {
   return (
     <span className="kbd-hint" role="status">
       <span
@@ -216,7 +181,6 @@ export function OfflineBadge(
         aria-hidden="true"
       />
       {online ? "live" : "offline"}
-      {pending > 0 ? ` · ${pending} queued` : ""}
     </span>
   );
 }

@@ -1,5 +1,8 @@
 package com.qala.app.today
 
+import com.qala.app.distanceIn
+import com.qala.app.distanceUnit
+import com.qala.data.model.LbPerKg
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.RunZone
 import com.qala.data.model.SkipReason
@@ -17,8 +20,6 @@ import kotlin.math.roundToInt
  * Plain-text helpers for the Today copy. No Compose and no Rust: these are unit tested on the JVM. Names are
  * English on purpose (the app's copy is English), so nothing here reads the device locale.
  */
-
-private const val LbPerKg = 2.2046226218
 
 /**
  * The clock time of a record, read at the record's own UTC offset (not the device's): "7:12 a.m.", or "07:12" when
@@ -62,17 +63,8 @@ fun dayWord(today: String, date: String): String {
 
 fun String.capitalized(): String = replaceFirstChar { it.uppercase() }
 
-/** A number without a trailing ".0": 150.0 is "150", 112.5 stays "112.5". */
-fun trimNumber(x: Double): String {
-    val rounded = (x * 100).roundToInt() / 100.0
-    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else "%.2f".format(Locale.US, rounded).trimEnd('0').trimEnd('.')
-}
-
 /** A whole number of load units with a thousands separator. */
 fun loadUnits(x: Double): String = "%,d".format(Locale.US, x.roundToInt())
-
-/** Kilograms in the user's unit. */
-fun weightValue(unit: WeightUnit, kg: Double): Double = if (unit == WeightUnit.Lb) kg * LbPerKg else kg
 
 /** What the weigh-in field holds, in the user's unit, as kilograms; null for text that is not a plausible body weight (20 to 500 kg). */
 fun parseBodyWeightKg(text: String, unit: WeightUnit): Double? {
@@ -80,22 +72,6 @@ fun parseBodyWeightKg(text: String, unit: WeightUnit): Double? {
     val kg = if (unit == WeightUnit.Lb) value / LbPerKg else value
     return kg.takeIf { it in 20.0..500.0 }
 }
-
-fun oneDecimal(x: Double): String = "%.1f".format(Locale.US, x)
-
-/** Kilograms in the user's unit, to one decimal: "178.2". */
-fun weightIn(unit: WeightUnit, kg: Double): String = oneDecimal(weightValue(unit, kg))
-
-fun unitName(unit: WeightUnit): String = if (unit == WeightUnit.Lb) "lb" else "kg"
-
-/** The distance unit that goes with the weight unit, as the program settings pair them. */
-fun distanceUnit(unit: WeightUnit): String = if (unit == WeightUnit.Lb) "mi" else "km"
-
-/** Meters in the user's distance unit, to one decimal: "4.0". */
-fun distanceIn(unit: WeightUnit, meters: Double): String = oneDecimal(meters / unitMeters(unit))
-
-/** The meters in one of the user's distance unit. */
-fun unitMeters(unit: WeightUnit): Double = if (unit == WeightUnit.Lb) 1609.344 else 1000.0
 
 /** The minutes of a run planned by time (a walk-run); null for one planned by distance. */
 fun timedMinutes(run: RunPlanDay): Int? = run.targetSec?.takeIf { run.isWalkRun }?.let { (it / 60).coerceAtLeast(1) }

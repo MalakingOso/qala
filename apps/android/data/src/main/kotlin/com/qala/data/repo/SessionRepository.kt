@@ -60,9 +60,6 @@ class SessionRepository(
     /** Sessions with their entries and sets, oldest first. */
     val liftSessions: Flow<List<LiftSessionWithEntries>> = db.liftSessionDao().observeAll()
 
-    /** Session rows alone (dates, flags, program day), for callers that do not need the sets. */
-    val liftSessionRows: Flow<List<LiftSessionEntity>> = db.liftSessionDao().observeRows()
-
     /**
      * Records a real session and returns its id. With [advance] the program's new text (and 1RMs) are written in the
      * same transaction, so a session never lands without the progression that goes with it, or the other way round.
@@ -95,14 +92,6 @@ class SessionRepository(
             writer.write(listOf(sessionWrite(id, atMs, programDayIndex, stub = true, stage = stage.column, emptyList(), null, null, null, programId = programId)))
             id
         }
-
-    suspend fun setNotes(id: String, notes: String?) = withContext(env.work) {
-        writer.update(RecordType.LIFT_SESSION, id, mapOf("notes" to JsonPrimitive(notes)))
-    }
-
-    suspend fun delete(id: String) = writer.delete(RecordType.LIFT_SESSION, id)
-
-    suspend fun restore(id: String) = writer.restore(RecordType.LIFT_SESSION, id)
 
     private fun sessionWrite(
         id: String,

@@ -15,6 +15,6 @@
   {"name": "no weights", "reason": "Empty list: null.", "input": {"v": 1, "weights": [], "today": "2026-10-14"}, "expected": null, "tolerance": 1e-09},
   {"name": "today that is not a date", "reason": "2026-10-32 does not exist.", "input": {"v": 1, "weights": [{"id": "w0", "date": "2026-10-01", "kg": 80.0}, {"id": "w1", "date": "2026-10-02", "kg": 80.0}, {"id": "w2", "date": "2026-10-03", "kg": 80.0}, {"id": "w3", "date": "2026-10-04", "kg": 80.0}, {"id": "w4", "date": "2026-10-05", "kg": 80.0}], "today": "2026-10-32"}, "expectedError": "evaluation"},
   {"name": "weight record with a bad date", "reason": "'yesterday' is not a date key.", "input": {"v": 1, "weights": [{"id": "a", "date": "yesterday", "kg": 80.0}], "today": "2026-10-14"}, "expectedError": "evaluation"},
-  {"name": "weight record without kg", "reason": "kg is required.", "input": {"v": 1, "weights": [{"id": "a", "date": "2026-10-01"}], "today": "2026-10-14"}, "expectedError": "invalid_input"}
+  {"name": "weight record without kg", "reason": "kg is required.", "input": {"v": 1, "weights": [{"id": "a", "date": "2026-10-01"}], "today": "2026-10-14"}, "expectedError": "invalidInput"}
  ]
 }

@@ -8,7 +8,7 @@ export function DesktopSettingsPage() {
   return (
     <div>
       <PageHeader
-        kicker="Units, equipment, timers and the coach"
+        kicker="Units, plates, appearance and the coach"
         title="Settings"
         ruleless
       />

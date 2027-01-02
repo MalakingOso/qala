@@ -28,10 +28,6 @@ use crate::types::{
 use crate::util::math;
 use crate::weight::{self, UnitOrPct};
 
-pub use crate::script_fns::EvalValue as Value;
-
-/// The TS `NodeName` enum is the parser's `NodeKind`.
-pub type NodeName = NodeKind;
 
 pub type SyntaxResult<T> = Result<T, LiftoscriptSyntaxError>;
 
@@ -546,13 +542,6 @@ impl<'a> LiftoscriptEvaluator<'a> {
         ))
     }
 
-    /// `hasKeyword`
-    pub fn has_keyword(&self, expr: &Node, name: &str) -> bool {
-        expr.descendants()
-            .iter()
-            .any(|n| n.kind == NodeKind::Keyword && self.value_of(n) == name)
-    }
-
     fn get_weight(&mut self, expr: Option<&Node>) -> SyntaxResult<Option<IWeight>> {
         let Some(expr) = expr else { return Ok(None) };
         if expr.kind != NodeKind::WeightExpression {
@@ -579,33 +568,6 @@ impl<'a> LiftoscriptEvaluator<'a> {
             IUnit::Lb
         };
         Ok(Some(weight::build(num, unit)))
-    }
-
-    /// `switchWeightsToUnit`
-    pub fn switch_weights_to_unit(&mut self, program_node: &Node, to_unit: IUnit) -> SyntaxResult<String> {
-        let mut script: Vec<u16> = self.script.encode_utf16().collect();
-        let mut shift: i64 = 0;
-        for node in program_node.descendants() {
-            if node.kind != NodeKind::WeightExpression {
-                continue;
-            }
-            if let Some(w) = self.get_weight(Some(node))? {
-                if w.unit != to_unit {
-                    let old_str: Vec<u16> = weight::print(w).encode_utf16().collect();
-                    let new_str: Vec<u16> = weight::print(weight::smart_convert(w, to_unit))
-                        .encode_utf16()
-                        .collect();
-                    let head = ((node.from as i64 + shift).max(0) as usize).min(script.len());
-                    let tail = ((node.to as i64 + shift).max(0) as usize).min(script.len());
-                    let mut next: Vec<u16> = script[..head].to_vec();
-                    next.extend_from_slice(&new_str);
-                    next.extend_from_slice(&script[tail..]);
-                    script = next;
-                    shift += new_str.len() as i64 - old_str.len() as i64;
-                }
-            }
-        }
-        Ok(String::from_utf16_lossy(&script))
     }
 
     /// `getStateVariableKeys`
@@ -817,43 +779,6 @@ impl<'a> LiftoscriptEvaluator<'a> {
             ));
         }
         Ok(())
-    }
-
-    /// `LiftoscriptEvaluator.changeWeightsToCompleteWeights`
-    pub fn change_weights_to_complete_weights(old_script: &str) -> String {
-        let tree = script_parse::parse(old_script);
-        let mut script: Vec<u16> = old_script.encode_utf16().collect();
-        let mut shift: i64 = 0;
-        for (node, parent) in tree.descendants_with_parent() {
-            if node.kind != NodeKind::VariableExpression {
-                continue;
-            }
-            let Some(keyword_node) = node.child(NodeKind::Keyword) else {
-                continue;
-            };
-            if Self::get_value(old_script, keyword_node) != "weights" {
-                continue;
-            }
-            let Some(parent) = parent else { continue };
-            let is_target = matches!(
-                parent.kind,
-                NodeKind::AssignmentExpression | NodeKind::IncAssignmentExpression
-            ) && parent
-                .first_child()
-                .is_some_and(|f| f.from == node.from && f.to == node.to);
-            if is_target {
-                continue;
-            }
-            let new_str: Vec<u16> = "completedWeights".encode_utf16().collect();
-            let head = ((keyword_node.from as i64 + shift).max(0) as usize).min(script.len());
-            let tail = ((keyword_node.to as i64 + shift).max(0) as usize).min(script.len());
-            let mut next: Vec<u16> = script[..head].to_vec();
-            next.extend_from_slice(&new_str);
-            next.extend_from_slice(&script[tail..]);
-            script = next;
-            shift += new_str.len() as i64 - "weights".len() as i64;
-        }
-        String::from_utf16_lossy(&script)
     }
 
     fn evaluate_to_number(&mut self, expr: &Node) -> SyntaxResult<f64> {

@@ -1,5 +1,6 @@
 package com.qala.app.workout
 
+import com.qala.app.formatWeight
 import com.qala.data.core.AutoregDto
 import com.qala.data.core.QalaCore
 import com.qala.data.core.RestCode

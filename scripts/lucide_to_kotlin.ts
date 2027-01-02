@@ -1,10 +1,7 @@
-// Generate the Android icon set from Lucide (docs/android-native.md section 4).
-// The icons are the ones docs/DESIGN.md section 4 lists, as 24 dp ImageVectors.
+// Generate the Android icon set from Lucide (docs/android-native.md section 4):
+// the icons the app draws, as 24 dp ImageVectors.
 //
-//   bun run gen:android                                         # this script plus tokens_to_kotlin.ts
-//   bun scripts/lucide_to_kotlin.ts              # write Icons.kt
-//   bun scripts/lucide_to_kotlin.ts --check      # exit 1 if Icons.kt is stale
-//   bun scripts/lucide_to_kotlin.ts --out FILE   # write somewhere else
+//   bun run gen:android    # this script plus the token and plate generators
 //
 // Needs `npm install` in apps/web first: the paths come from
 // apps/web/node_modules/lucide-react/dist/esm/icons/*.mjs. Those files are
@@ -31,14 +28,13 @@ const LUCIDE = new URL(
   "../apps/web/node_modules/lucide-react/",
   import.meta.url,
 ).pathname;
-const DEFAULT_OUT = new URL(
+const OUT = new URL(
   "../apps/android/design/src/main/kotlin/com/qala/design/Icons.kt",
   import.meta.url,
 ).pathname;
 
-// docs/DESIGN.md section 4, in table order, repeats dropped. `table-2` (the week
-// strip's table view) is not listed there and waits for the stats screens.
-export const ICONS = [
+// docs/DESIGN.md section 4, in table order, repeats dropped. Add a name here when a screen needs it.
+const ICONS = [
   "sun",
   "calendar-range",
   "activity",
@@ -48,37 +44,22 @@ export const ICONS = [
   "settings",
   "chevron-left",
   "chevron-down",
-  "ellipsis-vertical",
   "dumbbell",
   "sport-shoe",
   "bed",
   "circle-check",
   "flame",
   "hourglass",
-  "moon",
   "info",
   "arrow-left-right",
-  "sticky-note",
-  "pin",
   "check",
   "layout-grid",
-  "calculator",
   "minus",
   "plus",
   "triangle-alert",
   "play",
-  "pause",
-  "route",
-  "signal-high",
   "volume-2",
-  "zap",
   "heart-pulse",
-  "mountain",
-  "timer",
-  "gauge",
-  "list-checks",
-  "clock",
-  "x",
   // Skip and status (M4): the five reasons, Undo, and the chevron of a sheet row.
   "sunset",
   "tree-palm",
@@ -88,10 +69,8 @@ export const ICONS = [
   "undo-2",
   "chevron-right",
   // Settings (A1): the "training as usual" status.
-  "person-standing",
   "volume-x",
   "locate-fixed",
-  "flag",
   "skip-forward",
   "footprints",
 ];
@@ -125,7 +104,7 @@ function sliceBalanced(src: string, start: number): string {
   throw new Error("unbalanced literal");
 }
 
-export async function readIcon(
+async function readIcon(
   name: string,
   seen = new Set<string>(),
 ): Promise<IconData> {
@@ -336,7 +315,7 @@ const pascal = (name: string): string =>
 const kString = (s: string): string =>
   `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$")}"`;
 
-export async function emitIconsKotlin(): Promise<string> {
+async function emitIconsKotlin(): Promise<string> {
   const feather = await featherNames();
   const fromFeather: string[] = [];
   const members: string[] = [];
@@ -396,7 +375,7 @@ private fun qalaIcon(name: String, vararg paths: String): ImageVector =
         }
     }.build()
 
-/** The icons docs/DESIGN.md section 4 lists. Built on first use. */
+/** The icons the app draws (docs/DESIGN.md section 4). Built on first use. */
 object QalaIcons {
 ${members.join("\n\n")}
 }
@@ -405,42 +384,13 @@ ${members.join("\n\n")}
 
 // -- CLI ---------------------------------------------------------------------
 
-function arg(name: string, def?: string): string | undefined {
-  const i = process.argv.slice(2).findIndex((a) => a === `--${name}`);
-  if (i >= 0) return process.argv.slice(2)[i + 1] ?? def;
-  const kv = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
-  return kv ? kv.slice(name.length + 3) : def;
+let kotlin: string;
+try {
+  kotlin = await emitIconsKotlin();
+} catch (e) {
+  console.error(`lucide_to_kotlin: ${(e as Error).message}`);
+  process.exit(1);
 }
-const flag = (name: string): boolean => process.argv.slice(2).includes(`--${name}`);
-
-if (import.meta.main) {
-  const out = arg("out", DEFAULT_OUT) ?? DEFAULT_OUT;
-  let kotlin: string;
-  try {
-    kotlin = await emitIconsKotlin();
-  } catch (e) {
-    console.error(`lucide_to_kotlin: ${(e as Error).message}`);
-    process.exit(1);
-  }
-  if (flag("check")) {
-    let current = "";
-    try {
-      current = await readFile(out, "utf8");
-    } catch {
-      // a missing file is stale
-    }
-    if (current !== kotlin) {
-      console.error(
-        `icons check: ${out} is stale; run \`bun run gen:android\``,
-      );
-      process.exit(1);
-    }
-    console.log(
-      `icons check: Icons.kt matches lucide-react (${ICONS.length} icons)`,
-    );
-    process.exit(0);
-  }
-  await mkdir(new URL(".", `file://${out}`).pathname, { recursive: true });
-  await writeFile(out, kotlin);
-  console.log(`wrote ${ICONS.length} icons to ${out}`);
-}
+await mkdir(new URL(".", `file://${OUT}`).pathname, { recursive: true });
+await writeFile(OUT, kotlin);
+console.log(`wrote ${ICONS.length} icons to ${OUT}`);

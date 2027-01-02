@@ -28,12 +28,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.text.font.FontWeight
 import com.qala.app.LocalAppContainer
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceUnit
+import com.qala.app.unitMeters
 import com.qala.data.core.RunStepKind
 import com.qala.data.core.RunWorkoutStep
 import com.qala.data.model.WeightUnit
@@ -106,7 +107,7 @@ internal fun Banner(state: RunState.Active, unit: WeightUnit, past: List<PastRun
             }
         } else {
             // From the distance as the card shows it, so the two always add up.
-            val done = ((live?.distM ?: 0.0) / unitM(unit) * 100).roundToInt() / 100.0
+            val done = ((live?.distM ?: 0.0) / unitMeters(unit) * 100).roundToInt() / 100.0
             val whole = done.toInt()
             val word = if (unit == WeightUnit.Kg) "km" else "mile"
             val part = (done - whole).toFloat()
@@ -205,7 +206,6 @@ internal fun BottomCard(state: RunState.Active, unit: WeightUnit) {
                 "time" to elapsedText(live?.movingSec ?: 0.0),
                 ("pace now" to paceText(live?.current?.paceSecPerM.takeUnless { live?.paused == true }, unit)).takeUnless { state.run.isWalkRun },
                 ("average" to paceText(live?.avg?.paceSecPerM, unit)).takeUnless { state.run.isWalkRun },
-                state.hr?.let { "heart rate" to it.toString() },
             )
             Row(Modifier.fillMaxWidth()) {
                 figures.forEach { (label, value) ->

@@ -23,8 +23,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
-import com.qala.app.today.distanceIn
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceIn
+import com.qala.app.distanceUnit
+import com.qala.app.unitMeters
 import com.qala.data.IsoTime
 import com.qala.data.db.RunSessionEntity
 import com.qala.data.engine.EngineSnapshot
@@ -104,7 +105,7 @@ private fun Odometer(doneM: Double, plannedM: Double, unit: WeightUnit) {
             QalaText("${if (unit == WeightUnit.Kg) "km" else "miles"} this week", Modifier.alignByBaseline(), KitType.title(13, 1.35f), c.fg)
         }
         if (plannedM > 0) {
-            val segments = (plannedM / unitM(unit)).roundToInt().coerceIn(1, 24)
+            val segments = (plannedM / unitMeters(unit)).roundToInt().coerceIn(1, 24)
             val lit = doneM / plannedM * segments
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 repeat(segments) { Box(Modifier.weight(1f).height(14.dp).background(if (it < lit) Kit.Red else c.fg.copy(alpha = 0.18f))) }

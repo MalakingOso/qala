@@ -1,29 +1,21 @@
 package com.qala.app.plan
 
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.fillMaxSize
-import com.qala.design.KitType
-import com.qala.design.KitChips
-import com.qala.design.KitHeader
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
-import com.qala.design.Kit
-import com.qala.design.kitCard
-import com.qala.design.OnCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,20 +25,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
+import com.qala.app.formatWeight
 import com.qala.app.settings.WeekdayLabels
 import com.qala.app.settings.WeekdayNames
 import com.qala.app.settings.toggleWeekday
 import com.qala.app.settings.weekdayCount
 import com.qala.app.settings.weekdayNames
-import com.qala.app.workout.formatWeight
-import com.qala.app.workout.unitLabel
+import com.qala.app.unitName
 import com.qala.data.core.RunPlanTrack
 import com.qala.data.model.SettingsRecord
 import com.qala.data.program.BuiltinPlan
@@ -55,17 +48,18 @@ import com.qala.data.program.StartResult
 import com.qala.data.program.StartingWeights
 import com.qala.design.DayStrip
 import com.qala.design.Group
-import com.qala.design.GroupLabel
 import com.qala.design.GroupRow
+import com.qala.design.Kit
+import com.qala.design.KitChips
+import com.qala.design.KitHeader
+import com.qala.design.KitType
+import com.qala.design.OnCard
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
-import com.qala.design.QalaIcon
-import com.qala.design.QalaIcons
 import com.qala.design.QalaText
 import com.qala.design.QalaTextField
-import com.qala.design.QalaTokens
 import com.qala.design.QalaType
-import com.qala.design.beamerSurface
+import com.qala.design.kitCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -195,11 +189,11 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
                     value = texts[i],
                     onValueChange = { v -> texts = texts.toMutableList().also { it[i] = v.replace(',', '.').filter { ch -> ch.isDigit() || ch == '.' } } },
                     placeholder = "0",
-                    label = "${lift.title} weight in ${unitLabel(unit)}",
+                    label = "${lift.title} weight in ${unitName(unit)}",
                     modifier = Modifier.width(96.dp),
                     keyboardType = KeyboardType.Decimal,
                 )
-                QalaText(unitLabel(unit), Modifier.width(24.dp), QalaType.hint, Qala.colors.fgMuted)
+                QalaText(unitName(unit), Modifier.width(24.dp), QalaType.hint, Qala.colors.fgMuted)
             }
         }
     }
@@ -257,7 +251,6 @@ private fun StartingWeightsStep(plan: BuiltinPlan, current: Boolean, settings: S
                 starting = false
             }
         },
-        large = true,
         enabled = ready && !starting,
     )
 }

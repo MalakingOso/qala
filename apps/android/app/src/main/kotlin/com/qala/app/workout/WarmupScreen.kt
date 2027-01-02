@@ -94,7 +94,7 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
         if (day != null) load = container.workout.warmup(day, vacation)?.let { WarmupLoad.Ready(it) } ?: WarmupLoad.Empty
     }
     val state by container.workout.state.collectAsState()
-    val draft = state?.takeIf { it.day == day && (it.programId == VacationProgram.ID) == vacation }
+    val draft = state.forDay(day, vacation)
     val ticked = remember(draft?.warmupTicked) { draft?.warmupTicked.orEmpty().toSet() }
     // The container's scope, not the screen's: a tick that opens the draft must not be cancelled by leaving the screen.
     val flip = { id: String -> if (day != null) container.scope.launch { container.workout.flipWarmup(day, id, vacation) } }
@@ -138,11 +138,10 @@ fun WarmupScreen(day: Int?, onBack: () -> Unit, onStart: () -> Unit, onSkip: () 
             }
         }
         if (load is WarmupLoad.Ready) {
-            FlowBottomBar(onWash = true) {
+            FlowBottomBar {
                 PrimaryButton(
                     "Start workout",
                     onClick = start,
-                    large = true,
                     icon = QalaIcons.Dumbbell,
                 )
             }
@@ -270,7 +269,6 @@ private fun CardioChoice() {
 /** A white card on the wash for a step with rows to tick: its title, the time it takes, then the rows. */
 @Composable
 private fun WarmupCard(title: String, time: String, content: @Composable () -> Unit) {
-    val c = Qala.colors
     WashCard {
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             QalaText(title, Modifier.weight(1f).semantics { heading() }, QalaType.cardTitle, Qala.colors.fg)

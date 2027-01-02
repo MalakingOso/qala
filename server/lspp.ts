@@ -3,14 +3,7 @@
 // files the desktop editor ships. Nothing here runs until a caller asks, so a
 // server started before the build still serves every other route.
 
-import {
-  createLspp,
-  type Lspp,
-  type LsppDiagnostic,
-  type LsppFormatResult,
-  type LsppResult,
-  type LsppWasm,
-} from "../packages/lspp/mod.ts";
+import { createLspp, type Lspp, type LsppWasm } from "../packages/lspp/mod.ts";
 
 /** Where `scripts/build_wasm.sh` puts the build. */
 export const WASM_DIR = new URL("../target/wasm-out/web/", import.meta.url);
@@ -55,34 +48,4 @@ export function loadLspp(): Promise<Lspp> {
     throw e;
   });
   return loading;
-}
-
-function unavailable<T>(e: unknown): LsppResult<T> {
-  return {
-    ok: false,
-    kind: "unavailable",
-    message: e instanceof Error ? e.message : String(e),
-  };
-}
-
-/** Syntax errors in planner text, each with line, column and a fix suggestion where there is one. */
-export async function diagnostics(
-  text: string,
-): Promise<LsppResult<LsppDiagnostic[]>> {
-  try {
-    return (await loadLspp()).diagnose(text);
-  } catch (e) {
-    return unavailable(e);
-  }
-}
-
-/** The canonical form of planner text, or why it was left alone. */
-export async function fmt(
-  text: string,
-): Promise<LsppResult<LsppFormatResult>> {
-  try {
-    return (await loadLspp()).format(text);
-  } catch (e) {
-    return unavailable(e);
-  }
 }

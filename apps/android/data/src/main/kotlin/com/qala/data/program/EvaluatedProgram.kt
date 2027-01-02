@@ -56,15 +56,24 @@ class EvaluatedProgram(
     /** The days that are the second session of the training day before them ([afternoonDays]). Empty for a one-a-day program. */
     val afternoons: Set<Int> by lazy { afternoonDays((1..dayCount).map { QalaCore.dayName(program, it).orEmpty() }) }
 
-    /** The days of the program week that holds [day]; the first week for a day the program lacks. */
-    fun weekOf(day: Int): IntRange {
+    /** The number of days in each week of the program. */
+    val weekSizes: List<Int> by lazy { program["weeks"]?.jsonArray?.map { it.jsonObject["days"]?.jsonArray?.size ?: 0 }.orEmpty() }
+
+    /** Which week of the program holds [day], from 0; null for a day past its end. */
+    fun weekIndexOf(day: Int): Int? {
         var first = 1
-        val weeks = program.getValue("weeks").jsonArray.map { it.jsonObject.getValue("days").jsonArray.size }
-        for (size in weeks) {
-            if (day < first + size) return first until first + size
+        weekSizes.forEachIndexed { week, size ->
+            if (day < first + size) return week
             first += size
         }
-        return 1..(weeks.firstOrNull() ?: 0)
+        return null
+    }
+
+    /** The days of the program week that holds [day]; the first week for a day the program lacks. */
+    fun weekOf(day: Int): IntRange {
+        val week = weekIndexOf(day) ?: return 1..(weekSizes.firstOrNull() ?: 0)
+        val first = 1 + weekSizes.take(week).sum()
+        return first until first + weekSizes[week]
     }
 }
 

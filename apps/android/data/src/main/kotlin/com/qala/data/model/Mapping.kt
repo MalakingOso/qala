@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonObject
 
 internal fun LiftSetEntity.toRecord() = LiftSetRecord(
     weight = weight,
-    unit = if (unit == "kg") WeightUnit.Kg else WeightUnit.Lb,
+    unit = unitNamed(unit),
     reps = reps,
     rpe = rpe,
     targetRpe = targetRpe,

@@ -13,8 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import com.qala.app.workout.PlateHint
-import com.qala.app.workout.PlateMath
 import com.qala.data.core.PlateEntry
 import com.qala.data.model.BarLoad
 import com.qala.data.model.PlateSettings
@@ -47,7 +45,7 @@ fun rememberPerSide(loads: List<BarLoad>, setup: PlateSettings, enabled: Boolean
         value = if (!enabled || loads.isEmpty()) {
             emptyMap()
         } else {
-            withContext(Dispatchers.Default) { loads.distinct().mapNotNull { l -> PlateMath.hint(l.weight, setup, l.bar)?.let { l to it.perSide } }.toMap() }
+            withContext(Dispatchers.Default) { loads.distinct().mapNotNull { l -> lookUp(l, setup)?.let { l to it.perSide } }.toMap() }
         }
     }
     return answers
@@ -65,13 +63,17 @@ fun rememberPlateHint(load: BarLoad?, setup: PlateSettings, enabled: Boolean): P
         value = if (!enabled || load == null) {
             null
         } else {
-            Hints.get(load to setup) ?: withContext(Dispatchers.Default) { PlateMath.hint(load.weight, setup, load.bar) }?.also { Hints.put(load to setup, it) }
+            Hints.get(load to setup) ?: withContext(Dispatchers.Default) { lookUp(load, setup) }
         }
     }
     return hint
 }
 
 private val Hints = LruCache<Pair<BarLoad, PlateSettings>, PlateHint>(64)
+
+/** The hint for [load] on [setup], worked out once and kept. Working one out is Rust plate math, so call it off the main thread. */
+private fun lookUp(load: BarLoad, setup: PlateSettings): PlateHint? =
+    Hints.get(load to setup) ?: PlateMath.hint(load.weight, setup, load.bar)?.also { Hints.put(load to setup, it) }
 
 /** One plate face at inventory-row size, whatever its weight, in the colour [inventory] gives it. */
 @Composable

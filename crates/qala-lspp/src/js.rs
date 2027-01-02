@@ -355,25 +355,6 @@ pub fn js_max(a: f64, b: f64) -> f64 {
     }
 }
 
-/// `Math.min(...values)`; `Infinity` for an empty slice.
-pub fn js_min_all(values: &[f64]) -> f64 {
-    values.iter().fold(f64::INFINITY, |m, v| js_min(m, *v))
-}
-
-/// `Math.max(...values)`; `-Infinity` for an empty slice.
-pub fn js_max_all(values: &[f64]) -> f64 {
-    values.iter().fold(f64::NEG_INFINITY, |m, v| js_max(m, *v))
-}
-
-/// `ToInt32` (what `x | 0` does).
-pub fn js_to_int32(x: f64) -> i32 {
-    if !x.is_finite() {
-        return 0;
-    }
-    let m = x.trunc().rem_euclid(4294967296.0);
-    (m as u64 as u32) as i32
-}
-
 /// Is this string a canonical array index ("0", "17", not "01", not "-1").
 /// JS objects enumerate such keys first, in ascending numeric order.
 pub fn is_array_index(s: &str) -> bool {
@@ -453,25 +434,6 @@ pub fn js_trunc_len(n: f64, len: usize) -> usize {
     } else {
         t.min(len as f64) as usize
     }
-}
-
-/// Approximation of `localeCompare` for the ICU root collation: compares
-/// case-insensitively first, then lowercase before uppercase. Not a full
-/// UCA implementation. Returns -1, 0 or 1.
-pub fn js_locale_compare(a: &str, b: &str) -> f64 {
-    let la: Vec<char> = a.to_lowercase().chars().collect();
-    let lb: Vec<char> = b.to_lowercase().chars().collect();
-    match la.cmp(&lb) {
-        std::cmp::Ordering::Less => return -1.0,
-        std::cmp::Ordering::Greater => return 1.0,
-        std::cmp::Ordering::Equal => {}
-    }
-    for (x, y) in a.chars().zip(b.chars()) {
-        if x != y {
-            return if x.is_lowercase() { -1.0 } else { 1.0 };
-        }
-    }
-    0.0
 }
 
 /// `Array.prototype.sort` with a numeric comparator, returning a new vector.
@@ -605,54 +567,6 @@ pub mod num_opt {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
         Option::<f64>::deserialize(d)
-    }
-}
-
-/// See [`num`]. For `Vec<f64>`.
-pub mod num_vec {
-    use serde::ser::SerializeSeq;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    struct W(f64);
-    impl Serialize for W {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            super::num::write(self.0, s)
-        }
-    }
-
-    pub fn serialize<S: Serializer>(x: &[f64], s: S) -> Result<S::Ok, S::Error> {
-        let mut seq = s.serialize_seq(Some(x.len()))?;
-        for v in x {
-            seq.serialize_element(&W(*v))?;
-        }
-        seq.end()
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
-        Vec::<f64>::deserialize(d)
-    }
-}
-
-/// See [`num`]. For `Option<Vec<f64>>`.
-pub mod num_vec_opt {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    struct W<'a>(&'a [f64]);
-    impl Serialize for W<'_> {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            super::num_vec::serialize(self.0, s)
-        }
-    }
-
-    pub fn serialize<S: Serializer>(x: &Option<Vec<f64>>, s: S) -> Result<S::Ok, S::Error> {
-        match x {
-            Some(v) => W(v).serialize(s),
-            None => s.serialize_none(),
-        }
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<f64>>, D::Error> {
-        Option::<Vec<f64>>::deserialize(d)
     }
 }
 
@@ -798,8 +712,6 @@ mod tests {
     fn math_int32_truthy_keys_and_slices() {
         assert!(js_min(f64::NAN, 1.0).is_nan() && js_max(1.0, f64::NAN).is_nan());
         assert!(js_min(0.0, -0.0).is_sign_negative() && js_max(0.0, -0.0).is_sign_positive());
-        assert_eq!((js_max_all(&[]), js_min_all(&[]), js_max_all(&[-1.0, 3.0, 2.0])), (f64::NEG_INFINITY, f64::INFINITY, 3.0));
-        assert_eq!((js_to_int32(4294967296.0 + 5.0), js_to_int32(2147483648.0), js_to_int32(-1.5), js_to_int32(f64::NAN)), (5, -2147483648, -1, 0));
         assert!(!js_truthy_num(0.0) && !js_truthy_num(f64::NAN) && js_truthy_num(-1.0) && !js_truthy_str("") && js_truthy_str("0"));
 
         let mut m = IndexMap::new();
@@ -831,12 +743,10 @@ mod tests {
             a: f64,
             #[serde(with = "crate::js::num_opt", skip_serializing_if = "Option::is_none", default)]
             b: Option<f64>,
-            #[serde(with = "crate::js::num_vec")]
-            c: Vec<f64>,
         }
-        let j = serde_json::to_string(&S { a: 2.0, b: Some(-0.0), c: vec![1.0, 2.5, 3e21] }).unwrap();
-        assert_eq!(j, r#"{"a":2,"b":0,"c":[1,2.5,3e+21]}"#);
+        let j = serde_json::to_string(&S { a: 2.0, b: Some(-0.0) }).unwrap();
+        assert_eq!(j, r#"{"a":2,"b":0}"#);
         assert_eq!(serde_json::from_str::<S>(&j).unwrap().a, 2.0);
-        assert_eq!(serde_json::to_string(&S { a: 1.0, b: None, c: vec![] }).unwrap(), r#"{"a":1,"c":[]}"#);
+        assert_eq!(serde_json::to_string(&S { a: 1.0, b: None }).unwrap(), r#"{"a":1}"#);
     }
 }

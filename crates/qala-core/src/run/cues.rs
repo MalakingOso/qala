@@ -11,10 +11,11 @@
 
 use super::pace::average_pace;
 use crate::js::{ser_num, ser_opt_num};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Which periodic cues are on. `None` is off.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct CueConfig {
     /// A distance cue at every multiple of this many metres.
     pub every_dist_m: Option<f64>,

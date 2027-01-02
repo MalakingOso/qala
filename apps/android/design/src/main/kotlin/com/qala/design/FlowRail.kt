@@ -59,6 +59,9 @@ import kotlinx.coroutines.delay
 val RailWidth = 68.dp
 private val RailCentre = 42.dp
 
+/** How one stage of the day reads on the rail. [Skipped] is a hollow ring; it has no other look. */
+enum class StageDotState { Done, Now, Later, Skipped }
+
 /** The size of a node: the open one is the big one. */
 fun railDotSize(state: StageDotState): Dp = when (state) {
     StageDotState.Now -> 40.dp

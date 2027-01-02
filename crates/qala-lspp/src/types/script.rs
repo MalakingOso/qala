@@ -144,13 +144,6 @@ pub struct IScriptFnContext {
     pub exercise_type: Option<IExerciseType>,
 }
 
-/// `IScriptUpdateContext`
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct IScriptUpdateContext {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub equipment: Option<String>,
-}
-
 /// `IScriptStaticType`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

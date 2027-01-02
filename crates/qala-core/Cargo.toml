@@ -7,5 +7,6 @@ description = "Pure Qala logic shared by phone, web and server: engine, availabi
 
 [dependencies]
 qala-lspp = { path = "../qala-lspp" }
+qala-lspp-json = { path = "../qala-lspp-json" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

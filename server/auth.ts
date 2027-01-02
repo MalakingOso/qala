@@ -36,6 +36,15 @@ export function requireUser(req: Request): string {
   return userId;
 }
 
+/**
+ * True when a browser says another site's page made the request (the phone sends no header).
+ * The identity header alone would let any page open on the tailnet in.
+ */
+export function isCrossSite(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  return site !== null && site !== "same-origin" && site !== "none";
+}
+
 /** True for loopback hosts: 127.0.0.0/8, ::1, localhost. */
 export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");

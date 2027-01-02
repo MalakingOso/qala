@@ -4,15 +4,14 @@ import com.qala.app.checkin.CheckInPlan
 import com.qala.app.checkin.checkInPlan
 import com.qala.app.skip.SkipRequest
 import com.qala.app.skip.skipRequest
+import com.qala.app.trimNumber
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.program.trainingDayName
 import com.qala.data.today.DayStatus
 import com.qala.data.today.StageId
 import com.qala.data.today.StageState
 import com.qala.data.today.TodayPlan
-import com.qala.design.RailStage
 import com.qala.design.StageDotState
-import com.qala.design.nowIndex
 import java.util.Locale
 import kotlin.math.roundToLong
 

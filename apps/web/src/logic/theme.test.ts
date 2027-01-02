@@ -7,7 +7,7 @@ import {
   parseShadow,
   parseThemes,
   ratio,
-} from "./themeTokens.ts";
+} from "../../../../scripts/themeTokens.ts";
 
 const CSS_URL = new URL("../theme/tokens.css", import.meta.url);
 const KT_URL = new URL(

@@ -1,9 +1,7 @@
 package com.qala.app.plates
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -22,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
+import com.qala.app.trimNumber
 import com.qala.data.core.PlatePlan
 import com.qala.data.core.QalaCore
 import com.qala.data.core.nearestLoadable
@@ -69,7 +68,7 @@ fun PlateCalculatorSheet(open: Boolean, onClose: () -> Unit, onEditPlates: () ->
         val line = KitType.mono(11.5f, FontWeight.Medium, 1.5f)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             KitMiniStepper(
-                "${fmtWeight(target)} lb",
+                "${trimNumber(target)} lb",
                 onLess = { target = stepTarget(target, -1, bar.weight) },
                 onMore = { target = stepTarget(target, 1, bar.weight) },
                 lessLabel = "Less weight",
@@ -84,7 +83,7 @@ fun PlateCalculatorSheet(open: Boolean, onClose: () -> Unit, onEditPlates: () ->
                 description = calcCaption(bar, perSide, load?.perSideTotal ?: 0.0), floorColor = Color.Transparent,
             )
         }
-        val side = if (perSide.isEmpty()) "empty bar" else "per side ${perSide.joinToString(" · ") { fmtWeight(it) }}"
+        val side = if (perSide.isEmpty()) "empty bar" else "per side ${perSide.joinToString(" · ") { trimNumber(it) }}"
         QalaText(side, Modifier.fillMaxWidth(), line, c.fgMuted, textAlign = TextAlign.Center)
         calcSummary(bar, load, target).hint?.let { QalaText(it, Modifier.fillMaxWidth(), line, c.fgMuted, textAlign = TextAlign.Center) }
         Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
@@ -100,8 +99,3 @@ fun PlateCalculatorSheet(open: Boolean, onClose: () -> Unit, onEditPlates: () ->
         Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { KitLink("Edit plates", onEditPlates, go = true) }
     }
 }
-
-/** The calculator's route. Settings opens the sheet over Bars and plates itself, so this only shows the same sheet. */
-@Composable
-fun PlatesScreen(@Suppress("UNUSED_PARAMETER") scroll: ScrollState, onBack: () -> Unit, onEditPlates: () -> Unit) =
-    PlateCalculatorSheet(open = true, onClose = onBack, onEditPlates = onEditPlates)

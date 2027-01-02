@@ -1,6 +1,5 @@
 package com.qala.app.plan
 
-import com.qala.design.KitLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -24,19 +22,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
+import com.qala.app.distanceIn
+import com.qala.app.distanceUnit
 import com.qala.app.settings.WeekdayLabels
 import com.qala.app.settings.WeekdayNames
 import com.qala.app.settings.toggleWeekday
 import com.qala.app.settings.weekdayCount
 import com.qala.app.settings.weekdayNames
-import com.qala.app.today.distanceIn
-import com.qala.app.today.distanceUnit
-import com.qala.app.today.oneDecimal
 import com.qala.app.today.shortDate
-import com.qala.app.today.unitMeters
 import com.qala.data.IsoTime
 import com.qala.data.core.BeginnerAbility
-import com.qala.data.core.GenerateRunPlanInput
 import com.qala.data.core.GenerateRunPlanResult
 import com.qala.data.core.QalaCore
 import com.qala.data.core.RunPlanTrack
@@ -50,6 +45,7 @@ import com.qala.design.DayStrip
 import com.qala.design.Group
 import com.qala.design.GroupLabel
 import com.qala.design.GroupRow
+import com.qala.design.KitLink
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaText
@@ -57,7 +53,6 @@ import com.qala.design.QalaTextField
 import com.qala.design.QalaType
 import com.qala.design.RowStepper
 import com.qala.design.SheetCard
-import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -100,7 +95,6 @@ fun RunPlanCatalogStep(
     onPick: (RunPlanTrack) -> Unit,
     onClear: () -> Unit,
 ) {
-    val c = Qala.colors
     QalaText(
         "Runs sit beside your lifting plan and feed the same fatigue engine.",
         Modifier.padding(bottom = 12.dp),
@@ -135,87 +129,17 @@ fun RunPlanConfigStep(
     val container = LocalAppContainer.current
     val ui = rememberCoroutineScope()
     val unit = settings.unit
-    val unitM = unitMeters(unit)
     val unitWord = distanceUnit(unit)
+    val lifting = settings.trainingWeekdays
     val today = snapshot.date.ifEmpty {
         val now = container.env.clock.nowMs()
         IsoTime.localDateKey(now, IsoTime.offsetMinAt(container.env.clock.zone, now))
     }
-
-    val beginner = track == RunPlanTrack.BeginnerWalkRun
-    val marathon = track == RunPlanTrack.RaceMarathon
-
-    // Track 1 state
-    var ability by rememberSaveable(track.name) { mutableStateOf(BeginnerAbility.Fresh) }
-    var runsPerWeek by rememberSaveable(track.name) {
-        mutableIntStateOf(if (marathon) 4 else 3)
+    var form by rememberSaveable(track.name) {
+        val runs = snapshot.input?.runs.orEmpty().filter { !it.stub && it.distanceM > 0 }.map { PastRun(it.startedAtMs, it.distanceM) }
+        mutableStateOf(RunPlanForm.start(track, unit, lifting, runs, container.env.clock.nowMs()))
     }
-    var runDays by rememberSaveable(track.name) {
-        mutableStateOf(defaultRunWeekdays(runsPerWeek, settings.trainingWeekdays))
-    }
-
-    fun runs(count: Int) {
-        runsPerWeek = count
-        runDays = defaultRunWeekdays(count, settings.trainingWeekdays)
-    }
-
-    // Track 2 state
-    val minWeeks = if (marathon) 12 else 6
-    val maxWeeks = if (marathon) 16 else 10
-    var weeksOut by rememberSaveable(track.name) {
-        mutableIntStateOf(if (marathon) 14 else 8)
-    }
-    var raceSunday by rememberSaveable(track.name) { mutableStateOf(true) }
-    val raceDate = remember(today, weeksOut, raceSunday) {
-        val thisMon = LocalDate.parse(IsoTime.weekStart(today))
-        val targetMon = thisMon.plusWeeks((weeksOut - 1).toLong())
-        targetMon.plusDays(if (raceSunday) 6L else 5L).toString()
-    }
-
-    var useRecentRace by rememberSaveable(track.name) { mutableStateOf(false) }
-    var recentRace by rememberSaveable(track.name) { mutableStateOf(if (unit == WeightUnit.Kg) "5" else "3.1") }
-    var recentRaceMin by rememberSaveable(track.name) { mutableStateOf("28") }
-    var easyPaceMin by rememberSaveable(track.name) { mutableStateOf(if (unit == WeightUnit.Kg) "6.5" else "10.5") }
-
-    // The running base starts from the logged runs, else from a usual one for the track.
-    var longestText by rememberSaveable(track.name) {
-        val longest = loggedRuns(snapshot).maxOfOrNull { it.distanceM }
-        mutableStateOf(longest?.let { oneDecimal(it / unitM) } ?: usualBase(marathon, unit, longest = true))
-    }
-    var weeklyText by rememberSaveable(track.name) {
-        // The last four weeks only: all of history over four would grow without end.
-        val since = System.currentTimeMillis() - 28L * 24 * 60 * 60 * 1000
-        val weekly = loggedRuns(snapshot).filter { it.startedAtMs >= since }.sumOf { it.distanceM } / 4.0
-        mutableStateOf(weekly.takeIf { it > 0 }?.let { oneDecimal(it / unitM) } ?: usualBase(marathon, unit, longest = false))
-    }
-    var hybridPriority by rememberSaveable(track.name) { mutableStateOf("lifting") }
-
-    val input = remember(
-        track, today, runsPerWeek, runDays, settings.trainingWeekdays, hybridPriority,
-        ability, raceDate, useRecentRace, recentRace, recentRaceMin, easyPaceMin, longestText, weeklyText, unitM,
-    ) {
-        val recentDistM = recentRace.toDoubleOrNull()?.takeIf { it > 0 }?.times(unitM)
-        val recentSec = recentRaceMin.toDoubleOrNull()?.takeIf { it > 0 }?.times(60.0)
-        val easyMps = easyPaceMin.toDoubleOrNull()?.takeIf { it > 0 }?.let { unitM / (it * 60.0) }
-        val longM = longestText.toDoubleOrNull()?.takeIf { it >= 0 }?.times(unitM)
-        val weekM = weeklyText.toDoubleOrNull()?.takeIf { it >= 0 }?.times(unitM)
-        GenerateRunPlanInput(
-            track = track,
-            startDate = today,
-            runsPerWeek = runsPerWeek,
-            runWeekdays = runDays.takeIf { it.size == runsPerWeek },
-            liftingWeekdays = settings.trainingWeekdays,
-            hybridPriority = hybridPriority,
-            beginnerAbility = if (beginner) ability else null,
-            raceDate = if (!beginner) raceDate else null,
-            recentRaceDistanceM = if (!beginner && useRecentRace) recentDistM else null,
-            recentRaceSec = if (!beginner && useRecentRace) recentSec else null,
-            comfortableEasyMps = if (!beginner && !useRecentRace) easyMps else null,
-            currentWeeklyM = if (!beginner) weekM else null,
-            currentLongestM = if (!beginner) longM else null,
-            canRunContinuousMin = if (track == RunPlanTrack.Race10k) 30 else null,
-        )
-    }
+    val input = remember(form, today, lifting, unit) { form.toInput(today, lifting, unit) }
 
     val preview by produceState<GenerateRunPlanResult?>(null, input) {
         value = withContext(Dispatchers.Default) {
@@ -226,71 +150,59 @@ fun RunPlanConfigStep(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    if (beginner) {
+    if (form.beginner) {
         Group("Starting point") {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip("New to running (1 min / 1:30)", ability == BeginnerAbility.Fresh, { ability = BeginnerAbility.Fresh }, Modifier.fillMaxWidth())
-                ChoiceChip("Can jog 3-5 min already", ability == BeginnerAbility.SomeJogging, { ability = BeginnerAbility.SomeJogging }, Modifier.fillMaxWidth())
-                ChoiceChip("Can jog 10 min continuously", ability == BeginnerAbility.TenMin, { ability = BeginnerAbility.TenMin }, Modifier.fillMaxWidth())
+                ChoiceChip("New to running (1 min / 1:30)", form.ability == BeginnerAbility.Fresh, { form = form.copy(ability = BeginnerAbility.Fresh) }, Modifier.fillMaxWidth())
+                ChoiceChip("Can jog 3-5 min already", form.ability == BeginnerAbility.SomeJogging, { form = form.copy(ability = BeginnerAbility.SomeJogging) }, Modifier.fillMaxWidth())
+                ChoiceChip("Can jog 10 min continuously", form.ability == BeginnerAbility.TenMin, { form = form.copy(ability = BeginnerAbility.TenMin) }, Modifier.fillMaxWidth())
             }
         }
-        Group("Runs per week", Modifier.padding(top = 12.dp)) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip("2 days", runsPerWeek == 2, { runs(2) }, Modifier.weight(1f))
-                ChoiceChip("3 days", runsPerWeek == 3, { runs(3) }, Modifier.weight(1f))
-            }
-        }
+        RunsPerWeek(form) { form = form.withRuns(it, lifting) }
     } else {
         Group("Race target") {
             GroupRow(vertical = 8.dp) {
                 Column(Modifier.weight(1f)) {
                     QalaText("Plan length", style = QalaType.bodyStrong, color = Qala.colors.fg)
-                    QalaText("Race day: ${shortDate(raceDate)}", style = QalaType.hint, color = Qala.colors.fgMuted)
+                    QalaText("Race day: ${shortDate(form.raceDate(today))}", style = QalaType.hint, color = Qala.colors.fgMuted)
                 }
                 RowStepper(
-                    value = "$weeksOut wk",
-                    onStep = { d -> weeksOut = (weeksOut + d).coerceIn(minWeeks, maxWeeks) },
+                    value = "${form.weeksOut} wk",
+                    onStep = { d -> form = form.copy(weeksOut = (form.weeksOut + d).coerceIn(form.weekChoices)) },
                     decreaseDescription = "Fewer weeks",
                     increaseDescription = "More weeks",
-                    canDecrease = weeksOut > minWeeks,
-                    canIncrease = weeksOut < maxWeeks,
+                    canDecrease = form.weeksOut > form.weekChoices.first,
+                    canIncrease = form.weeksOut < form.weekChoices.last,
                     valueWidth = 64.dp,
                 )
             }
             GroupRow(last = true, vertical = 8.dp) {
                 QalaText("Race day", Modifier.weight(1f), QalaType.body)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoiceChip("Sat", !raceSunday, { raceSunday = false })
-                    ChoiceChip("Sun", raceSunday, { raceSunday = true })
+                    ChoiceChip("Sat", !form.raceSunday, { form = form.copy(raceSunday = false) })
+                    ChoiceChip("Sun", form.raceSunday, { form = form.copy(raceSunday = true) })
                 }
             }
         }
 
-        Group("Runs per week", Modifier.padding(top = 12.dp)) {
-            val lo = if (marathon) 4 else 3
-            val hi = lo + 1
-            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip("$lo days", runsPerWeek == lo, { runs(lo) }, Modifier.weight(1f))
-                ChoiceChip("$hi days", runsPerWeek == hi, { runs(hi) }, Modifier.weight(1f))
-            }
-        }
+        RunsPerWeek(form) { form = form.withRuns(it, lifting) }
 
         Group("Starting pace", Modifier.padding(top = 12.dp)) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoiceChip("Easy pace", !useRecentRace, { useRecentRace = false }, Modifier.weight(1f))
-                    ChoiceChip("Recent race", useRecentRace, { useRecentRace = true }, Modifier.weight(1f))
+                    ChoiceChip("Easy pace", !form.useRecentRace, { form = form.copy(useRecentRace = false) }, Modifier.weight(1f))
+                    ChoiceChip("Recent race", form.useRecentRace, { form = form.copy(useRecentRace = true) }, Modifier.weight(1f))
                 }
-                if (!useRecentRace) {
+                if (!form.useRecentRace) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField("Comfortable pace (min/$unitWord)", easyPaceMin, { easyPaceMin = it }, "10.5", "Easy pace")
+                        NumberField("Comfortable pace (min/$unitWord)", form.easyPace, { form = form.copy(easyPace = it) }, "10.5", "Easy pace")
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField("Race distance ($unitWord)", recentRace, { recentRace = it }, if (unit == WeightUnit.Kg) "5" else "3.1", "Race distance")
+                        NumberField("Race distance ($unitWord)", form.recentRace, { form = form.copy(recentRace = it) }, if (unit == WeightUnit.Kg) "5" else "3.1", "Race distance")
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField("Finish time (min)", recentRaceMin, { recentRaceMin = it }, "28", "Race minutes")
+                        NumberField("Finish time (min)", form.recentRaceMin, { form = form.copy(recentRaceMin = it) }, "28", "Race minutes")
                     }
                 }
             }
@@ -298,17 +210,17 @@ fun RunPlanConfigStep(
 
         Group("Current running base", Modifier.padding(top = 12.dp)) {
             GroupRow {
-                NumberField("Longest recent run ($unitWord)", longestText, { longestText = it }, "0", "Longest run")
+                NumberField("Longest recent run ($unitWord)", form.longest, { form = form.copy(longest = it) }, "0", "Longest run")
             }
             GroupRow(last = true) {
-                NumberField("Current weekly total ($unitWord)", weeklyText, { weeklyText = it }, "0", "Weekly distance")
+                NumberField("Current weekly total ($unitWord)", form.weekly, { form = form.copy(weekly = it) }, "0", "Weekly distance")
             }
         }
 
         Group("Hybrid priority", Modifier.padding(top = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip("Lifting first", hybridPriority == "lifting", { hybridPriority = "lifting" }, Modifier.weight(1f))
-                ChoiceChip("Running first", hybridPriority == "running", { hybridPriority = "running" }, Modifier.weight(1f))
+                ChoiceChip("Lifting first", form.hybridPriority == "lifting", { form = form.copy(hybridPriority = "lifting") }, Modifier.weight(1f))
+                ChoiceChip("Running first", form.hybridPriority == "running", { form = form.copy(hybridPriority = "running") }, Modifier.weight(1f))
             }
         }
     }
@@ -318,13 +230,13 @@ fun RunPlanConfigStep(
             DayStrip(
                 labels = WeekdayLabels,
                 names = WeekdayNames,
-                picked = runDays.toSet(),
-                onToggle = { day -> runDays = toggleWeekday(runDays, day) },
+                picked = form.runDays.toSet(),
+                onToggle = { day -> form = form.copy(runDays = toggleWeekday(form.runDays, day)) },
                 groupLabel = "Run days",
             )
             QalaText(
-                "${weekdayCount(runDays)}: ${weekdayNames(runDays)}." +
-                    if (runDays.size != runsPerWeek) " Pick $runsPerWeek days (or defaults will be spaced automatically)." else "",
+                "${weekdayCount(form.runDays)}: ${weekdayNames(form.runDays)}." +
+                    if (form.runDays.size != form.runsPerWeek) " Pick ${form.runsPerWeek} days (or defaults will be spaced automatically)." else "",
                 Modifier.padding(top = 10.dp),
                 BodyStyle,
                 Qala.colors.fgSecondary,
@@ -355,7 +267,6 @@ fun RunPlanConfigStep(
                 saving = false
             }
         },
-        large = true,
         enabled = generated != null && !saving,
     )
 }
@@ -395,6 +306,15 @@ private fun PlanPreview(result: GenerateRunPlanResult?, unit: WeightUnit) {
     }
 }
 
+@Composable
+private fun RunsPerWeek(form: RunPlanForm, onPick: (Int) -> Unit) {
+    Group("Runs per week", Modifier.padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (n in form.runChoices) ChoiceChip("$n days", form.runsPerWeek == n, { onPick(n) }, Modifier.weight(1f))
+        }
+    }
+}
+
 /** A label and a decimal field at the end of its row. */
 @Composable
 private fun RowScope.NumberField(label: String, value: String, onChange: (String) -> Unit, placeholder: String, description: String) {
@@ -402,25 +322,4 @@ private fun RowScope.NumberField(label: String, value: String, onChange: (String
     QalaTextField(value, { onChange(filterNum(it)) }, placeholder, description, Modifier.width(88.dp), keyboardType = KeyboardType.Decimal)
 }
 
-private fun loggedRuns(snapshot: EngineSnapshot) = snapshot.input?.runs.orEmpty().filter { !it.stub && it.distanceM > 0 }
-
-/** The [longest] run or the weekly total the form starts with when no run is logged, in the lifter's distance unit. */
-private fun usualBase(marathon: Boolean, unit: WeightUnit, longest: Boolean): String {
-    val (km, miles) = when {
-        marathon -> if (longest) "14" to "8" else "32" to "20"
-        else -> if (longest) "5" to "3" else "15" to "10"
-    }
-    return if (unit == WeightUnit.Kg) km else miles
-}
-
 private fun filterNum(v: String): String = v.replace(',', '.').filter { it.isDigit() || it == '.' }
-
-private fun defaultRunWeekdays(count: Int, lifting: List<Int>): List<Int> {
-    val candidates = when (count) {
-        2 -> listOf(listOf(1, 4), listOf(0, 3), listOf(2, 5), listOf(1, 6))
-        3 -> listOf(listOf(1, 3, 6), listOf(0, 2, 4), listOf(1, 3, 5))
-        4 -> listOf(listOf(1, 3, 5, 6), listOf(0, 2, 4, 6))
-        else -> listOf(listOf(1, 2, 3, 5, 6), listOf(0, 1, 3, 4, 6))
-    }
-    return candidates.maxBy { c -> c.count { it !in lifting } }
-}

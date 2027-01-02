@@ -109,7 +109,7 @@ qala/
 ├── deploy/             # systemd unit and Tailscale notes
 ├── docs/               # Start at ROADMAP.md; README.md there indexes the rest
 ├── mockups/            # Hand-drawn review canvas. Not app code.
-└── scripts/            # Wasm build, safe cargo runner, tile and elevation fetchers, Android token, icon and gear generators
+└── scripts/            # Wasm build, safe cargo runner, tile extractor, Android token, icon and gear generators
 ```
 
 **Flow.** `server/` and the web app load the LS++ wasm client from

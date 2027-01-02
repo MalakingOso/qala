@@ -51,8 +51,8 @@ import {
   validateCoachReply,
 } from "../packages/llm/mod.ts";
 import type { AdjustmentResult } from "../packages/llm/mod.ts";
-import { readTextCapped } from "./body.ts";
-import { jsonSchemaFormat, proxyChatCompletions } from "./llm.ts";
+import { jsonSchemaFormat, proxyChatCompletions, replyText } from "./llm.ts";
+import { readTextCapped } from "./upload.ts";
 
 /** Request body cap in bytes. The text caps are in COACH_LIMITS; this guards the JSON. */
 export const MAX_COACH_BODY_BYTES = 32 * 1024;
@@ -316,10 +316,8 @@ export async function serveCoachAsk(
       extra: { max_tokens: 700 },
     }, deps.fetchFn);
     if (!result.ok) return degraded(result.error);
-    const content = (result.data as {
-      choices?: { message?: { content?: unknown } }[];
-    })?.choices?.[0]?.message?.content;
-    if (typeof content !== "string") {
+    const content = replyText(result.data);
+    if (content === null) {
       return degraded("model reply had no content");
     }
     const reply = validateCoachReply(content, {

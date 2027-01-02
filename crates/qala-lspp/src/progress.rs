@@ -19,8 +19,8 @@ use crate::script_fns::{EvalValue, IScriptFnName, IScriptFunctions};
 use crate::script_runner::ScriptRunner;
 use crate::stats::get_current_moving_average_bodyweight;
 use crate::types::{
-    IDayData, IExerciseType, IHistoryEntry, IHistoryRecord, IProgramMode,
-    IProgramState, IProgressMode, IScriptBindings, IScriptFnContext, ISet, ISettings, IStats, IUnit, IWeight,
+    IDayData, IExerciseType, IHistoryEntry, IProgramMode,
+    IProgramState, IScriptBindings, IScriptFnContext, ISet, ISettings, IStats, IUnit, IWeight,
     ScriptValue, SetVtype, WeightOrPct,
 };
 use crate::util::collection::find_index_reverse;
@@ -44,7 +44,8 @@ pub struct EngineBindingDefaults {
 pub fn default_engine_bindings() -> EngineBindingDefaults {
     EngineBindingDefaults {
         readiness: 1.0,
-        prs: 0.0,
+        // No check-in reads as the best score, so `if (prs <= 4)` does not fire on skipped days.
+        prs: 10.0,
         soreness: 1.0,
         fatigue_local: 0.0,
         deload: 0.0,
@@ -427,123 +428,6 @@ impl IScriptFunctions<'_> {
     }
 }
 
-/// `Reps_isEmptyOrFinished`: no sets, or every set completed.
-fn is_empty_or_finished(sets: &[ISet]) -> bool {
-    sets.iter().all(|s| s.is_completed == Some(true))
-}
-
-/// `Progress_isFullyEmptyOrFinishedSet`
-pub fn is_fully_empty_or_finished_set(progress: &IHistoryRecord) -> bool {
-    progress.entries.iter().all(is_empty_or_finished_set)
-}
-
-/// `Progress_isEmptyOrFinishedSet`
-pub fn is_empty_or_finished_set(entry: &IHistoryEntry) -> bool {
-    is_empty_or_finished(&entry.sets)
-}
-
-/// `Progress_getSupersetGroups`
-pub fn get_superset_groups(entries: &[IHistoryEntry]) -> IndexMap<String, Vec<&IHistoryEntry>> {
-    let mut groups: IndexMap<String, Vec<&IHistoryEntry>> = IndexMap::new();
-    for entry in entries {
-        if let Some(s) = &entry.superset {
-            groups.entry(s.clone()).or_default().push(entry);
-        }
-    }
-    groups
-}
-
-fn find_entry_index(progress: &IHistoryRecord, entry: &IHistoryEntry) -> Option<usize> {
-    progress
-        .entries
-        .iter()
-        .position(|e| e.id == entry.id)
-        .or_else(|| progress.entries.iter().position(|e| std::ptr::eq(e, entry)))
-}
-
-fn entry_addr(e: &IHistoryEntry) -> usize {
-    e as *const IHistoryEntry as usize
-}
-
-/// `Progress_getNextEntry`
-pub fn get_next_entry<'a>(
-    progress: &'a IHistoryRecord,
-    entry: &'a IHistoryEntry,
-    mode: IProgressMode,
-    should_go_to_next_entry: bool,
-) -> Option<&'a IHistoryEntry> {
-    if is_fully_empty_or_finished_set(progress) {
-        return None;
-    }
-    let mut visited_and_finished: Vec<usize> = Vec::new();
-    let mut current: Option<&'a IHistoryEntry> = Some(entry);
-    let mut is_initial = true;
-    let superset_groups = get_superset_groups(&progress.entries);
-    let len = progress.entries.len();
-    while let Some(cur) = current {
-        let index: i64 = find_entry_index(progress, cur).map(|i| i as i64).unwrap_or(-1);
-        let next_by_index = |i: i64| -> Option<&'a IHistoryEntry> { progress.entries.get(((i + 1) as usize) % len) };
-        let mut next = Some(cur);
-        if mode == IProgressMode::Workout && cur.superset.is_some() && !visited_and_finished.contains(&entry_addr(cur))
-        {
-            let group: Vec<&'a IHistoryEntry> = cur
-                .superset
-                .as_ref()
-                .and_then(|s| superset_groups.get(s))
-                .cloned()
-                .unwrap_or_default();
-            if group.len() > 1 {
-                let superset_index = group
-                    .iter()
-                    .position(|e| e.id == cur.id)
-                    .map(|i| i as i64)
-                    .unwrap_or(-1);
-                next = group.get(((superset_index + 1) as usize) % group.len()).copied();
-            } else if should_go_to_next_entry {
-                next = next_by_index(index);
-            } else {
-                return Some(cur);
-            }
-        } else if is_empty_or_finished(&cur.sets) {
-            if should_go_to_next_entry {
-                next = next_by_index(index);
-                if next.is_some_and(|n| std::ptr::eq(n, cur)) {
-                    return None;
-                }
-            } else {
-                return None;
-            }
-        }
-        let n = next?;
-        if !is_empty_or_finished(&n.sets) {
-            return Some(n);
-        } else if !is_initial {
-            visited_and_finished.push(entry_addr(n));
-        }
-        is_initial = false;
-        current = Some(n);
-    }
-    None
-}
-
-/// Index in `progress.entries` (by identity, like `entries.indexOf`) of what
-/// `get_next_entry` returns. This is what `Reps_findNextEntryAndSetIndex` needs.
-pub fn get_next_entry_position(
-    progress: &IHistoryRecord,
-    entry: &IHistoryEntry,
-    mode: IProgressMode,
-    should_go_to_next_entry: bool,
-) -> Option<usize> {
-    let next = get_next_entry(progress, entry, mode, should_go_to_next_entry)?;
-    progress.entries.iter().position(|e| std::ptr::eq(e, next))
-}
-
-/// `Progress_getNextEntryIndex`
-pub fn get_next_entry_index(progress: &IHistoryRecord, entry: &IHistoryEntry, mode: IProgressMode) -> Option<usize> {
-    let next = get_next_entry(progress, entry, mode, false)?;
-    find_entry_index(progress, next)
-}
-
 fn truthy_opt(v: Option<f64>) -> bool {
     v.is_some_and(|n| n != 0.0 && !n.is_nan())
 }
@@ -602,10 +486,7 @@ pub fn apply_bindings(
         for i in 0..len {
             while entry.sets.len() <= i {
                 let idx = entry.sets.len();
-                let is_unilateral = {
-                    let view = settings.exercise_view();
-                    crate::exercise::exercise_get_is_unilateral(&(&entry.exercise).into(), &view)
-                };
+                let is_unilateral = crate::exercise::exercise_get_is_unilateral(&entry.exercise, settings);
                 entry.sets.push(ISet {
                     vtype: SetVtype,
                     id: uid.generate_uid(6),
@@ -659,15 +540,6 @@ pub fn get_entry_id(exercise_type: &IExerciseType, label: Option<&str>) -> Strin
         parts.push(key);
     }
     parts.join("_")
-}
-
-/// `Progress_getDayData`
-pub fn get_day_data(progress: &IHistoryRecord) -> IDayData {
-    IDayData {
-        day: progress.day,
-        week: progress.week,
-        day_in_week: progress.day_in_week,
-    }
 }
 
 /// The parts of an `IPlannerProgramExercise` that `Progress_runUpdateScriptForEntry` reads.
@@ -742,7 +614,7 @@ pub fn run_update_script_for_entry(
             &mut fn_context,
             IProgramMode::Update,
         );
-        runner.execute(None)?;
+        runner.execute()?;
     }
     let mut new_entry = apply_bindings(entry, &bindings, settings, uid);
     let mut merged = new_entry.state.clone().unwrap_or_default();

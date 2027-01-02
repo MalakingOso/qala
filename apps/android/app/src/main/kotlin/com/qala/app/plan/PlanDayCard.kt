@@ -125,7 +125,7 @@ internal fun DayCardView(
             card.note?.let { QalaText("Note: $it", Modifier.padding(top = 6.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
             card.cta?.takeUnless { bare }?.let {
                 Spacer(Modifier.height(10.dp))
-                PrimaryButton(it.label, onClick = { onGo(it.to) }, large = true, icon = it.icon.vector())
+                PrimaryButton(it.label, onClick = { onGo(it.to) }, icon = it.icon.vector())
                 card.ctaNote?.let { note -> QalaText(note, Modifier.padding(top = 6.dp), KitType.ui(12.5f, italic = true), Kit.Sand) }
             }
             card.secondary?.takeUnless { bare }?.let {

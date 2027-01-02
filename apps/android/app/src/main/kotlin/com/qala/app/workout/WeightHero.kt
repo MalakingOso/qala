@@ -1,17 +1,9 @@
 package com.qala.app.workout
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.text.font.FontWeight
-import com.qala.data.model.BarKind
-import com.qala.data.model.BarLoad
-import com.qala.design.GearImage
-import com.qala.design.Qala
-import com.qala.design.Kit
-import com.qala.design.CircleButton
-import com.qala.design.KitType
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -45,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -52,18 +45,26 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.qala.app.exercise.dumbbellsOf
 import com.qala.app.exercise.rackShare
+import com.qala.app.formatWeight
 import com.qala.app.plates.LoadedSleeve
+import com.qala.app.plates.PlateHint
+import com.qala.app.plates.plateLoadsNote
+import com.qala.app.unitName
 import com.qala.data.core.PlateEntry
+import com.qala.data.model.BarKind
+import com.qala.data.model.BarLoad
 import com.qala.data.model.WeightUnit
-import com.qala.design.GlassButton
+import com.qala.design.CircleButton
+import com.qala.design.GearImage
+import com.qala.design.Kit
+import com.qala.design.KitType
+import com.qala.design.Qala
 import com.qala.design.QalaGear
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.QalaType
 import com.qala.design.Wash
 
 /** The plates under a weight: the answer for [weight] when there is one, else the last answer for it, so the sleeve never blanks as the weight moves. Null when plates are off or the lift has no bar. [empty] is a warm-up on the bar alone. */
@@ -95,14 +96,14 @@ internal fun WeightHero(weight: Double, unit: WeightUnit, onStep: (Int) -> Unit,
                 val style = KitType.title(figure, 0.95f).copy(fontFeatureSettings = "tnum, lnum")
                 val unitStyle = KitType.mono(14f, FontWeight.Medium)
                 val full = measurer.measure(formatWeight(weight), style, maxLines = 1).size.width
-                val room = constraints.maxWidth - measurer.measure(unitLabel(unit), unitStyle, maxLines = 1).size.width - with(LocalDensity.current) { 8.dp.toPx() }
+                val room = constraints.maxWidth - measurer.measure(unitName(unit), unitStyle, maxLines = 1).size.width - with(LocalDensity.current) { 8.dp.toPx() }
                 Row(
-                    Modifier.semantics(mergeDescendants = true) { contentDescription = "Weight, ${formatWeight(weight)} ${unitLabel(unit)}" },
+                    Modifier.semantics(mergeDescendants = true) { contentDescription = "Weight, ${formatWeight(weight)} ${unitName(unit)}" },
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     WeightFigure(weight, style.copy(fontSize = style.fontSize * (room / full).coerceAtMost(1f)), enabled = interactive && !fixed, onSet = onSet)
-                    QalaText(unitLabel(unit), Modifier.padding(bottom = 8.dp), unitStyle, Qala.colors.fgMuted, maxLines = 1)
+                    QalaText(unitName(unit), Modifier.padding(bottom = 8.dp), unitStyle, Qala.colors.fgMuted, maxLines = 1)
                 }
             }
             if (fixed) Spacer(Modifier.size(46.dp)) else CircleButton(QalaIcons.Plus, "More weight", { onStep(1) }, size = 46.dp, enabled = interactive)

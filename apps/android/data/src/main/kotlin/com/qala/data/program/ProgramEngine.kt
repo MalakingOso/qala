@@ -9,6 +9,7 @@ import com.qala.data.core.liftoscriptSettings
 import com.qala.data.core.loadableFor
 import com.qala.data.model.PlateSettings
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.unitNamed
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -199,7 +200,7 @@ class ProgramEngine(private val uidSeed: Long = 0, private val cacheSize: Int = 
     private fun weightOf(set: JsonObject): Double? = (set["weight"] as? JsonObject)?.get("value")?.jsonPrimitive?.doubleOrNull
 
     private fun unitOf(set: JsonObject): WeightUnit =
-        if ((set["weight"] as? JsonObject)?.get("unit")?.jsonPrimitive?.content == "kg") WeightUnit.Kg else WeightUnit.Lb
+        unitNamed((set["weight"] as? JsonObject)?.get("unit")?.jsonPrimitive?.content)
 
     /**
      * The Today hero for a lift day: the day's heading, the day's main lift (the first used exercise that is one of

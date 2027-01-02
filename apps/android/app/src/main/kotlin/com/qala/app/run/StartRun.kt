@@ -1,8 +1,5 @@
 package com.qala.app.run
 
-import com.qala.design.CircleButton
-import org.maplibre.spatialk.geojson.Position
-import androidx.compose.foundation.layout.RowScope
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -18,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,8 +44,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.qala.app.LocalAppContainer
 import com.qala.app.LocalPush
 import com.qala.app.Route
-import com.qala.app.today.distanceIn
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceIn
+import com.qala.app.distanceUnit
 import com.qala.app.today.effortText
 import com.qala.app.today.timedMinutes
 import com.qala.data.core.RunStepKind
@@ -58,20 +56,22 @@ import com.qala.data.model.RunPlanDay
 import com.qala.data.model.RunZone
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
+import com.qala.design.CircleButton
 import com.qala.design.Kit
 import com.qala.design.KitBox
 import com.qala.design.KitChips
 import com.qala.design.KitLink
 import com.qala.design.KitType
 import com.qala.design.PrimaryButton
-import com.qala.design.SecondaryButton
 import com.qala.design.Qala
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaSwitch
 import com.qala.design.QalaText
+import com.qala.design.SecondaryButton
 import com.qala.design.rule
 import kotlinx.coroutines.launch
+import org.maplibre.spatialk.geojson.Position
 
 @Composable
 internal fun StartRun(snapshot: EngineSnapshot, gym: GymSettings, onBack: () -> Unit) {
@@ -359,8 +359,8 @@ private fun cueLabel(gym: GymSettings, unit: WeightUnit): String {
     }
 }
 
-/** What the Start screen says about the GPS: a line, and whether it is good enough to start on. */
-private class GpsStatus(val text: String, val good: Boolean)
+/** What the Start screen says about the GPS, as one line. */
+private class GpsStatus(val text: String)
 
 /**
  * Listens for a position while the Start screen is on show, so "GPS good" is a fact and not a hope. Not for a treadmill run, and not while
@@ -369,7 +369,7 @@ private class GpsStatus(val text: String, val good: Boolean)
 @Composable
 private fun rememberGpsStatus(indoor: Boolean, onFix: (RawFix) -> Unit): GpsStatus {
     val context = LocalContext.current
-    var status by remember { mutableStateOf(GpsStatus(if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) "Looking for GPS" else "Allow location to record", false)) }
+    var status by remember { mutableStateOf(GpsStatus(if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) "Looking for GPS" else "Allow location to record")) }
     LifecycleResumeEffect(indoor) {
         val source = LocationFixSource(context)
         if (!indoor && granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) {
@@ -378,13 +378,13 @@ private fun rememberGpsStatus(indoor: Boolean, onFix: (RawFix) -> Unit): GpsStat
                     if (fix.acc <= 500) onFix(fix)
                     val m = fix.acc.toInt()
                     status = when {
-                        fix.acc <= 15 -> GpsStatus("GPS good, within $m m", true)
-                        fix.acc <= 25 -> GpsStatus("GPS fair, within $m m", true)
-                        else -> GpsStatus("GPS weak, within $m m", false)
+                        fix.acc <= 15 -> GpsStatus("GPS good, within $m m")
+                        fix.acc <= 25 -> GpsStatus("GPS fair, within $m m")
+                        else -> GpsStatus("GPS weak, within $m m")
                     }
                 }
             } catch (e: SecurityException) {
-                status = GpsStatus("Allow location to record", false)
+                status = GpsStatus("Allow location to record")
             }
         }
         onPauseOrDispose { source.stop() }

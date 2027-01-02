@@ -84,12 +84,11 @@ class HistoryFlowTest {
     fun aMarkedDoneStageReadsAsMarkedDoneNotAsAnEmptyWorkout() = runBlocking {
         val container = showSeededApp()
         val day = withTimeout(60_000) { container.engine.snapshot.first { it.today?.programDay != null }.today!!.programDay!! }
-        // The records a stage's Mark done leaves: a warm-up and a lift with no sets, and a run with no distance.
+        // The records a stage's Mark done leaves: a warm-up and a lift with no sets.
         container.sessions.markStageDone(StubStage.WARM_UP, day)
         container.sessions.markStageDone(StubStage.LIFT, day)
-        container.runs.markDone()
 
         rule.onNodeWithContentDescription("History").performClick()
-        waitFor { showsText("Marked done · nothing logged") && showsText("Marked done · no sets logged") && showsText("Marked done · no distance logged") }
+        waitFor { showsText("Marked done · nothing logged") && showsText("Marked done · no sets logged") }
     }
 }

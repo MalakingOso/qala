@@ -10,33 +10,24 @@ import android.os.SystemClock
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** Where raw positions come from. One stream only (PLAN 8a rule 2). */
-interface FixSource {
-    /** The provider behind it, for the log and the status line. */
-    val provider: String
-
-    /** Starts delivering fixes to [onFix] on a background thread. Throws `SecurityException` without the location permission. */
-    fun start(onFix: (RawFix) -> Unit)
-
-    fun stop()
-}
-
 /**
  * `LocationManager`'s fused provider when the phone has one (it is part of the platform from Android 12, and on a phone with
  * Google's services it is Google's fused location behind it), the GPS chip otherwise. An emulator image without Play services
  * has the platform one too; `adb shell dumpsys location` names the package that backs it. A request every second at the
- * highest accuracy, no batching.
+ * highest accuracy, no batching. One stream only (PLAN 8a rule 2).
  */
-class LocationFixSource(context: Context) : FixSource {
+class LocationFixSource(context: Context) {
     private val manager = context.applicationContext.getSystemService(LocationManager::class.java)
     private var executor: ExecutorService? = null
     private var listener: LocationListener? = null
 
-    override val provider: String =
+    /** The provider behind it, for the log and the status line. */
+    val provider: String =
         if (manager.hasProvider(LocationManager.FUSED_PROVIDER)) LocationManager.FUSED_PROVIDER else LocationManager.GPS_PROVIDER
 
+    /** Starts delivering fixes to [onFix] on a background thread. Throws `SecurityException` without the location permission. */
     @SuppressLint("MissingPermission")
-    override fun start(onFix: (RawFix) -> Unit) {
+    fun start(onFix: (RawFix) -> Unit) {
         stop()
         val run = Executors.newSingleThreadExecutor()
         val l = LocationListener { location -> onFix(location.toRawFix()) }
@@ -49,7 +40,7 @@ class LocationFixSource(context: Context) : FixSource {
         manager.requestLocationUpdates(provider, request, run, l)
     }
 
-    override fun stop() {
+    fun stop() {
         listener?.let { manager.removeUpdates(it) }
         listener = null
         executor?.shutdown()
@@ -69,6 +60,5 @@ fun Location.toRawFix(): RawFix {
         lat = latitude,
         lon = longitude,
         acc = if (hasAccuracy()) accuracy.toDouble() else 99.0,
-        ele = if (hasAltitude()) altitude else null,
     )
 }

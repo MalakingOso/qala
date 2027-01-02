@@ -15,9 +15,6 @@ pub enum IEither<T, U> {
 }
 
 impl<T, U> IEither<T, U> {
-    pub fn is_success(&self) -> bool {
-        matches!(self, IEither::Success(_))
-    }
     pub fn data(&self) -> Option<&T> {
         match self {
             IEither::Success(d) => Some(d),
@@ -28,12 +25,6 @@ impl<T, U> IEither<T, U> {
         match self {
             IEither::Success(_) => None,
             IEither::Failure(e) => Some(e),
-        }
-    }
-    pub fn into_result(self) -> Result<T, U> {
-        match self {
-            IEither::Success(d) => Ok(d),
-            IEither::Failure(e) => Err(e),
         }
     }
 }
@@ -263,7 +254,6 @@ macro_rules! syntax_error {
             }
         }
 
-        impl std::error::Error for $name {}
     };
 }
 

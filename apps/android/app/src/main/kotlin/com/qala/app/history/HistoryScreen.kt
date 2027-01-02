@@ -1,17 +1,8 @@
 package com.qala.app.history
 
-import com.qala.data.db.RunSessionEntity
-import com.qala.data.db.LiftSessionWithEntries
-import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -23,12 +14,13 @@ import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
+import com.qala.data.db.LiftSessionWithEntries
+import com.qala.data.db.RunSessionEntity
 import com.qala.data.repo.ActiveProgram
 import com.qala.design.KitBox
-import com.qala.design.KitHeader
+import com.qala.design.KitPage
 import com.qala.design.KitRow
 import com.qala.design.KitType
-import com.qala.design.LocalBarClearance
 import com.qala.design.Qala
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
@@ -104,23 +96,5 @@ fun HistoryScreen(scroll: ScrollState, onBack: () -> Unit, onRun: (String) -> Un
                 color = Qala.colors.fgMuted,
             )
         }
-    }
-}
-
-/** A pushed page of this folder's screens and a lift's own: `.q-head` over `.q-full`, its cards 10 dp apart. */
-@Composable
-internal fun KitPage(title: String, small: String?, scroll: ScrollState, onBack: () -> Unit, titleLines: Int = 1, content: @Composable ColumnScope.() -> Unit) {
-    val clear = LocalBarClearance.current
-    Column(Modifier.fillMaxSize()) {
-        KitHeader(title, small, onBack = onBack, titleLines = titleLines)
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(scroll)
-                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = clear + 30.dp)
-                .then(if (clear == 0.dp) Modifier.navigationBarsPadding() else Modifier),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            content = content,
-        )
     }
 }

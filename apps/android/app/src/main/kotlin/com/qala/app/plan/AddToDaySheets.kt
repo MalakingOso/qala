@@ -1,11 +1,5 @@
 package com.qala.app.plan
 
-import com.qala.design.KitLink
-import com.qala.design.rule
-import com.qala.design.kitSurface
-import com.qala.design.QalaIcon
-import com.qala.design.KitType
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,27 +20,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
+import com.qala.app.distanceUnit
 import com.qala.app.today.Destination
-import com.qala.app.today.distanceUnit
-import com.qala.app.today.unitMeters
+import com.qala.app.unitMeters
 import com.qala.app.workout.Opened
 import com.qala.data.core.QalaCore
 import com.qala.data.core.dayName
-import com.qala.data.program.dayTitle
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.EvaluatedProgram
+import com.qala.data.program.dayTitle
 import com.qala.data.repo.NewRun
+import com.qala.design.KitLink
+import com.qala.design.KitType
 import com.qala.design.PrimaryButton
 import com.qala.design.Qala
+import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaSheet
 import com.qala.design.QalaText
 import com.qala.design.QalaTextField
 import com.qala.design.QalaType
+import com.qala.design.kitSurface
+import com.qala.design.rule
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -167,7 +167,6 @@ private const val BusyMessage = "Finish or discard the workout in progress first
 @Composable
 private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () -> Unit, noonMs: Long) {
     val container = LocalAppContainer.current
-    val c = Qala.colors
     var distance by rememberSaveable(date) { mutableStateOf("") }
     var minutes by rememberSaveable(date) { mutableStateOf("") }
     val meters = distance.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { it * unitMeters(unit) }
@@ -189,7 +188,6 @@ private fun RunSheet(open: Boolean, date: String, unit: WeightUnit, onClose: () 
                     minutes = ""
                     onClose()
                 },
-                large = true,
                 enabled = meters != null && mins != null,
             )
         },

@@ -1,10 +1,10 @@
 // Qala server (docs/PLAN.md section 7): one Bun process on 127.0.0.1:8500.
 // /api/llm proxy to llama-server, the import and coach routes,
-// self-hosted map tiles, DEM elevation, and the built PWA.
+// self-hosted map tiles, ground elevation for runs, and the built PWA.
 
 import { assertLoopbackBind, AuthError, authErrorResponse } from "./auth.ts";
 import { serveCoachAsk } from "./coach.ts";
-import { lookupElevation } from "./elevation.ts";
+import { createElevationHandler } from "./elevation.ts";
 import { importDepsOnce, serveImportText } from "./import.ts";
 import { serveImportPdf } from "./importPdf.ts";
 import { llmBaseUrl, serveLlmChat } from "./llm.ts";
@@ -16,7 +16,6 @@ export const BIND_HOSTNAME = "127.0.0.1";
 export const BIND_PORT = 8500;
 
 export interface ServerOptions {
-  dataRoot: string;
   distDir: string;
   tilesDir: string;
   demDir: string;
@@ -26,7 +25,6 @@ export interface ServerOptions {
 export function defaultOptions(): ServerOptions {
   const here = import.meta.dir;
   return {
-    dataRoot: `${here}/data`,
     distDir: `${here}/../apps/web/dist`,
     tilesDir: `${here}/../tiles`,
     demDir: `${here}/data/dem`,
@@ -42,30 +40,12 @@ export function createState(options: ServerOptions): ServerState {
   return { options };
 }
 
-async function handleElevation(
-  req: Request,
-  demDir: string,
-): Promise<Response> {
-  if (req.method !== "GET") {
-    return Response.json({ error: "method not allowed" }, { status: 405 });
-  }
-  const url = new URL(req.url);
-  const lat = Number(url.searchParams.get("lat"));
-  const lon = Number(url.searchParams.get("lon"));
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    return Response.json({ error: "lat and lon are required" }, {
-      status: 400,
-    });
-  }
-  const elevationM = await lookupElevation(lat, lon, demDir);
-  return Response.json({ lat, lon, elevationM });
-}
-
 /** Build the request handler. Exported for tests; see `startServer` to run. */
 export function createHandler(
   state: ServerState,
 ): (req: Request) => Promise<Response> {
   const handleTiles = createTilesHandler(state.options.tilesDir);
+  const handleElevation = createElevationHandler(state.options.demDir);
   return async function handler(req: Request): Promise<Response> {
     try {
       const url = new URL(req.url);
@@ -87,9 +67,7 @@ export function createHandler(
       }
       if (path === "/api/import/pdf") return await serveImportPdf(req, state);
       if (path === "/api/transcribe") return await serveTranscribe(req);
-      if (path === "/api/elevation") {
-        return await handleElevation(req, state.options.demDir);
-      }
+      if (path === "/api/elevation") return await handleElevation(req);
       if (path === "/tiles" || path.startsWith("/tiles/")) {
         return await handleTiles(req);
       }

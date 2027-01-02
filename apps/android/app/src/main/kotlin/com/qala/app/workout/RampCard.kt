@@ -1,17 +1,5 @@
 package com.qala.app.workout
 
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
-import com.qala.app.exercise.gearOf
-import com.qala.data.model.BarLoad
-import com.qala.design.CapsText
-import com.qala.design.KitType
-import com.qala.design.kitCard
-import com.qala.design.OnCard
-import com.qala.design.Kit
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -35,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,24 +32,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.qala.app.exercise.gearOf
+import com.qala.app.formatWeight
 import com.qala.app.plates.PlateFace
+import com.qala.app.plates.PlateHint
+import com.qala.app.unitName
 import com.qala.data.core.PlateEntry
+import com.qala.data.model.BarLoad
 import com.qala.data.model.WeightUnit
-import com.qala.design.Qala
+import com.qala.design.CapsText
+import com.qala.design.Kit
+import com.qala.design.KitType
+import com.qala.design.OnCard
 import com.qala.design.QalaIcon
 import com.qala.design.QalaIcons
 import com.qala.design.QalaText
-import com.qala.design.QalaTokens
-import com.qala.design.QalaType
-import com.qala.design.Wash
+import com.qala.design.kitCard
 
 
 /**
@@ -148,8 +144,7 @@ private fun RampRow(
     onPick: () -> Unit,
     detail: @Composable () -> Unit,
 ) {
-    val c = Qala.colors
-    val load = if (step.bar) "Bar" else "${formatWeight(step.load)} ${unitLabel(unit)}"
+    val load = if (step.bar) "Bar" else "${formatWeight(step.load)} ${unitName(unit)}"
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(open) { if (open) bring.bringIntoView() }
     val shape = RoundedCornerShape(18.dp)

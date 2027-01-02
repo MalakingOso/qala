@@ -16,10 +16,11 @@ import com.qala.app.today.reasonWord
 import com.qala.app.today.runSize
 import com.qala.app.today.shortDate
 import com.qala.app.today.statusCard
-import com.qala.app.today.trimNumber
-import com.qala.app.today.unitName
 import com.qala.app.today.weekdayName
-import com.qala.app.workout.PlateMath
+import com.qala.app.trimNumber
+import com.qala.app.unitMeters
+import com.qala.app.unitName
+import com.qala.app.plates.PlateMath
 import com.qala.data.model.BarLoad
 import com.qala.data.model.RunPlanDay
 import com.qala.data.model.SkipReason
@@ -105,16 +106,15 @@ class DayTab(
 )
 
 /**
- * A button on the day. [primary] is the ember one: only today's carries it, and only where there is something to start.
- * A done day offers "Review" as a quiet one.
+ * A button on the day. A done day offers "Review".
  *
  * TODO: the web page also has "Do this today instead" on a later day (needs a program-day argument Route.Workout does
  * not carry yet) and "Skip this day" / "Undo skip" (the skip sheet is built around today). Neither is built here.
  */
-class PlanCta(val label: String, val to: Destination, val icon: CtaIcon, val primary: Boolean = true)
+class PlanCta(val label: String, val to: Destination, val icon: CtaIcon)
 
 /** On a done day: that session (the card's ids), or History if it has none. */
-private val SeeWhatYouDid = PlanCta("Review", Destination.History, CtaIcon.None, primary = false)
+private val SeeWhatYouDid = PlanCta("Review", Destination.History, CtaIcon.None)
 
 /**
  * What Today would do next on today's lift day: the stage the day is on and the live button Today's hero offers for it
@@ -230,7 +230,7 @@ class PlanModel(
         val done = sets(lifts.filter { it.source == LiftSource.LOGGED })
         if (planned > 0) add(MeterRow("Sets", (done.toFloat() / planned).coerceAtMost(1f), "$done of $planned"))
         if (data.runPlannedM > 0) {
-            val per = if (data.unit == WeightUnit.Kg) 1000.0 else 1609.344
+            val per = unitMeters(data.unit)
             fun whole(m: Double) = trimNumber(Math.round(m / per * 10) / 10.0)
             add(MeterRow(if (data.unit == WeightUnit.Kg) "Km" else "Miles", (data.runDoneM / data.runPlannedM).toFloat().coerceAtMost(1f), "${whole(data.runDoneM)} of ${whole(data.runPlannedM)}"))
         }

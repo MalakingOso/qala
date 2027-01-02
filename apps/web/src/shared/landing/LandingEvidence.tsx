@@ -91,7 +91,6 @@ interface Shot {
   img: string;
   alt: string;
   /** Android shell finish for the phone capture. */
-  tone?: "dark" | "light";
 }
 
 interface Tab {
@@ -120,7 +119,6 @@ const TABS: Tab[] = [
     ],
     phone: {
       img: phoneWorkout,
-      tone: "dark",
       alt:
         "Qala workout screen on an Android phone, on a dark brown frosted " +
         "background: a GZCLP day 4 header, Deadlift at 205 lb with a loaded " +
@@ -153,7 +151,6 @@ const TABS: Tab[] = [
     ],
     phone: {
       img: phoneRun,
-      tone: "dark",
       alt:
         "Qala live run screen on an Android phone, on a dark brown frosted " +
         "background: an easy run with 0.75 miles recorded in 4:46 at a " +
@@ -186,7 +183,6 @@ const TABS: Tab[] = [
     ],
     phone: {
       img: phoneCoach,
-      tone: "dark",
       alt:
         "Qala Coach screen on an Android phone: a dark header with the " +
         "status Runs on your server and two context chips, a cream sheet " +
@@ -206,14 +202,10 @@ const TABS: Tab[] = [
 ];
 
 /** A phone capture inside an Android shell: a dark umber titanium bezel, a
- * centred punch-hole camera, side keys, and the Android gesture bar. The
- * tone says what the capture's bottom edge looks like, so the gesture bar
- * can be seen against it. */
+ * centred punch-hole camera, side keys, and the Android gesture bar. */
 function PhoneFrame({ shot }: { shot: Shot }) {
   return (
-    <figure
-      className={`evidence-device is-android tone-${shot.tone ?? "dark"}`}
-    >
+    <figure className="evidence-device is-android">
       <div className="device-body">
         <div className="device-screen">
           <img src={shot.img} alt={shot.alt} loading="lazy" />

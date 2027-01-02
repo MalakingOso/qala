@@ -95,7 +95,7 @@ fn assert_same(file: &str, what: &str, got: &Value, want: &Value) {
 }
 
 fn eval_json(text: &str, name: &str, settings: &ISettings) -> Value {
-    let mut uid = SequentialUid::new();
+    let mut uid = SequentialUid::starting_at(0);
     let p = runtime::force_evaluate_text(text, name, settings, &mut uid);
     let mut v = serde_json::to_value(&p).unwrap();
     strip(&mut v);
@@ -164,11 +164,11 @@ fn every_builtin_dry_runs_without_changing_its_input() {
     let mut script_errors = vec![];
     let mut known_seen = 0;
     for p in progs {
-        let mut uid = SequentialUid::new();
+        let mut uid = SequentialUid::starting_at(0);
         let program = runtime::force_evaluate_text(&p.text, &p.name, &p.settings, &mut uid);
         let before = serde_json::to_string(&program).unwrap();
         let opts = DryRunOpts { through_week: Some(1), ..Default::default() };
-        let mut uid = SequentialUid::new();
+        let mut uid = SequentialUid::starting_at(0);
         let res = dry_run(&program, &p.settings, &opts, &mut uid).unwrap_or_else(|e| panic!("{}: {e}", p.file));
         assert_eq!(serde_json::to_string(&program).unwrap(), before, "{}: input changed", p.file);
         assert!(!res.sessions.is_empty(), "{}: no sessions", p.file);

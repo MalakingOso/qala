@@ -1,0 +1,1204 @@
+/* The landing page's rules, loaded after index.css (main.tsx). */
+
+/* The landing page is three surfaces, top to bottom: the frosted wash (hero),
+ * the cream sheet that rises over it (day to day, the literature) and a
+ * second band of wash (the app tabs), then a wash-grounded footer. Tokens are
+ * in theme/surfaces.css. Everything is full bleed; each band keeps its own
+ * 1280 px measure. */
+.landing-page {
+  /* Active pills, the primary button and "now" marks: one ember, with the
+   * wash's ink on it. White on #e0652b is 3.5:1, the ink is 5.4:1. */
+  --landing-ember: var(--island-ember);
+  --landing-on-ember: var(--wash-ember-ink);
+  --landing-gutter: clamp(20px, 4vw, 48px);
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+/* The nav bar fades in as the plate docks, so its Q mark holds still and
+ * the plate can aim at it. It does not slide: the mark is measured before the
+ * fade starts. The header is only a positioning layer; the dark island inside
+ * it takes the clicks. */
+.landing-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  padding: 14px 16px 0;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+}
+.landing-page[data-docking] .landing-topbar,
+.landing-page[data-phase="content"] .landing-topbar {
+  opacity: 1;
+}
+.landing-topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 10px 14px 10px 18px;
+  border: 1px solid var(--island-rule);
+  border-radius: 999px;
+  background: var(--island-fill);
+  box-shadow: var(--island-shadow);
+}
+.landing-page[data-docking] .landing-topbar-inner,
+.landing-page[data-phase="content"] .landing-topbar-inner {
+  pointer-events: auto;
+}
+.landing-topbar .brand {
+  color: var(--wash-text);
+  gap: 12px;
+}
+.landing-topbar .brand img {
+  display: block;
+  width: 40px;
+  height: 40px;
+}
+.landing-topbar .brand-name {
+  font-size: 28px;
+}
+.landing-topbar .brand-name em {
+  font-style: normal;
+  color: var(--island-ember);
+}
+.landing-topbar .toolbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--landing-ember);
+  color: var(--landing-on-ember);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background var(--duration-fast) var(--ease);
+}
+.landing-topbar .toolbar-link:hover {
+  background: var(--wash-ember);
+  color: var(--landing-on-ember);
+  text-decoration: none;
+}
+.landing-topbar :focus-visible {
+  outline-color: var(--wash-text);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-topbar {
+    transition: none;
+  }
+  .landing-page[data-phase="content"] .landing-intro-wrap {
+    display: none;
+  }
+}
+/* The intro is the first full view, not a section you can scroll back to.
+ * It is a fixed overlay over the content; a downward scroll fades it out
+ * while the nav bar fades in, then it unmounts and never returns. The clip is
+ * rendered on the page colour (--bg), so the overlay keeps that colour. */
+.landing-intro-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+  transition: opacity 0.7s ease;
+}
+/* A definite width so the figure's aspect-ratio can size it inside the
+ * flex overlay. The 1080 px cap keeps it at its native resolution. */
+.landing-intro-wrap .intro-hero {
+  width: 100%;
+  max-width: min(1080px, 100%);
+  max-height: 100%;
+  margin: 0;
+  /* Covers the whole figure; the dock closes it onto the plate (below). */
+  clip-path: ellipse(85% 85% at 50% 65.5%);
+}
+/* The dock: the overlay's page colour fades to show the wash, the plate
+ * shrinks and travels onto the nav mark, and the wordmark and hint slip away
+ * first. The clip is a render on the page colour, so over the wash it would
+ * show as a pale rectangle: it closes onto the plate (an ellipse round the
+ * plate and its floor, from intro.json), then the figure dissolves into the
+ * real mark as it arrives. */
+.landing-page[data-docking] .landing-intro-wrap {
+  background: transparent;
+  pointer-events: none;
+  transition: background 0.5s ease;
+}
+.landing-page[data-docking] .intro-hero {
+  clip-path: ellipse(23.5% 24% at 50% 65.5%);
+  opacity: 0;
+  transform:
+    translate(var(--dock-x, 0), var(--dock-y, 0))
+    scale(var(--dock-s, 0.1));
+  transition:
+    transform 0.9s cubic-bezier(0.45, 0.02, 0.25, 1),
+    clip-path 0.32s cubic-bezier(0.3, 0, 0.2, 1),
+    opacity 0.25s ease 0.65s;
+}
+/* Scrolled before the plate settled: it is not where the clip is aimed, so
+ * the figure just flies and dissolves. */
+.landing-page[data-docking] .intro-hero:not(.is-settled) {
+  clip-path: ellipse(85% 85% at 50% 65.5%);
+  transition:
+    transform 0.9s cubic-bezier(0.45, 0.02, 0.25, 1),
+    opacity 0.3s ease;
+}
+.landing-page[data-docking] .intro-hero .intro-wordmark,
+.landing-page[data-docking] .intro-scroll {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+/* Freeze the wordmark's settled transform so it only fades, never slides. */
+.landing-page[data-docking] .intro-hero.is-settled .intro-wordmark {
+  opacity: 0;
+}
+.landing-page[data-phase="content"] .landing-intro-wrap {
+  display: none;
+}
+/* The hero copy rises into place as the overlay fades. It starts with the
+ * dock and not with the content phase: the hero is already on screen by then,
+ * and restarting a fade at that point would flash the page colour between the
+ * wash and the sheet. */
+.landing-page[data-docking] .landing-hero-inner {
+  animation: landing-rise 0.7s ease both;
+}
+@keyframes landing-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* The hint under the plate; the only affordance on the intro view. */
+.intro-scroll {
+  position: absolute;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  animation: intro-bob 2.4s ease-in-out infinite;
+}
+.intro-scroll:hover,
+.intro-scroll:focus-visible {
+  color: var(--fg);
+}
+@keyframes intro-bob {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+  50% {
+    transform: translate(-50%, 6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-intro-wrap {
+    transition: none;
+  }
+  .landing-page[data-docking] .landing-hero-inner {
+    animation: none;
+  }
+  .intro-scroll {
+    animation: none;
+  }
+}
+/* A band of the frosted wash: the dark ground, the baked wash image, an
+ * umber scrim for the text, and a faint static grain. The scrim and where the
+ * image sits are set per band. Nothing here blurs live: the image is already
+ * blurred. */
+.landing-wash {
+  --landing-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.2 -.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  position: relative;
+  isolation: isolate;
+  background-color: var(--wash-ground);
+  background-image: var(--landing-scrim, var(--scrim-glass)),
+    url("../wash/flow-wash.webp");
+  background-size: cover, cover;
+  background-position: center, var(--landing-wash-pos, 50% 30%);
+  color: var(--wash-text);
+}
+.landing-wash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--landing-noise);
+  opacity: 0.07;
+  pointer-events: none;
+}
+.landing-wash :focus-visible {
+  outline-color: var(--wash-ember);
+}
+/* Board3's ramp with a slightly deeper head, so the ember eyebrow keeps 4.5:1
+ * where the bright part of the image lands behind it on narrow screens. */
+.landing-hero {
+  --landing-scrim: linear-gradient(
+    180deg,
+    rgba(20, 10, 4, 0.78) 0%,
+    rgba(20, 10, 4, 0.58) 30%,
+    rgba(20, 10, 4, 0.60) 50%,
+    rgba(20, 10, 4, 0.88) 66%,
+    rgba(20, 10, 4, 0.94) 100%
+  );
+  --landing-wash-pos: 50% 28%;
+}
+.landing-hero-inner {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: clamp(32px, 6vw, 96px);
+  align-items: center;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 132px var(--landing-gutter) 112px;
+}
+.landing-hero .page-eyebrow {
+  color: var(--wash-ember);
+  text-shadow: var(--wash-text-shadow);
+}
+.landing-hero h1 {
+  font-size: clamp(40px, 5.3vw, 72px);
+  line-height: 1.06;
+  margin: 24px 0;
+  color: var(--wash-text);
+  text-shadow: var(--wash-text-shadow);
+}
+.landing-intro {
+  color: var(--wash-text-2);
+  max-width: 48ch;
+  font-size: 16px;
+  line-height: 1.7;
+}
+/* The literature note under the intro copy: a rule of ember marks it as the
+ * "why", separate from the marketing line above. */
+.landing-evidence {
+  max-width: 48ch;
+  margin-top: 20px;
+  padding-left: 16px;
+  border-left: 2px solid var(--wash-ember);
+  color: var(--wash-text-muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.landing-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 32px;
+}
+.landing-page .landing-actions .btn-primary {
+  width: auto;
+  min-width: 180px;
+  background: var(--landing-ember);
+  color: var(--landing-on-ember);
+  box-shadow: 2px 4px 0 0 rgba(0, 0, 0, 0.45);
+  font-weight: 600;
+}
+.landing-page .landing-actions .btn-primary:hover {
+  background: var(--wash-ember);
+}
+.landing-page .landing-actions .btn-primary:active {
+  box-shadow: none;
+}
+/* "How it decides": the wash's glass button. */
+.landing-actions .toolbar-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 1px solid var(--wash-glass-border);
+  border-radius: 8px;
+  background: var(--wash-glass-fill);
+  color: var(--wash-text);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease);
+}
+.landing-actions .toolbar-link:hover {
+  background: var(--wash-glass-fill-hover);
+  color: var(--wash-text);
+  text-decoration: none;
+}
+.landing-footnote {
+  margin-top: 24px;
+  color: var(--wash-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+/* The intro (U26, shared/intro/IntroHero.tsx): the clip is 1080 x 720 rendered on
+ * the page colour, so it is capped at its own width, never upscaled, and has no
+ * edge. The wordmark sits in the band above the plate (intro.json) and fades in
+ * once the plate has settled; sized in cqw so it follows the clip. */
+.intro-hero {
+  container-type: inline-size;
+  position: relative;
+  max-width: 1080px;
+  margin: 24px auto 0;
+  aspect-ratio: 3 / 2;
+  background: var(--bg);
+  overflow: hidden;
+}
+.intro-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* the decoded clip can land a level off the page colour: feather its edges */
+  mask-image:
+    linear-gradient(to right, transparent, #000 8%, #000 92%, transparent),
+    linear-gradient(to bottom, transparent, #000 10%, #000 92%, transparent);
+  mask-composite: intersect;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, #000 8%, #000 92%, transparent),
+    linear-gradient(to bottom, transparent, #000 10%, #000 92%, transparent);
+  -webkit-mask-composite: source-in;
+}
+.intro-cal {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.intro-wordmark {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -100%) translateY(4cqw);
+  font-size: 12cqw;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--fg);
+  opacity: 0;
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.intro-wordmark em {
+  font-style: normal;
+  color: var(--accent);
+}
+.intro-hero.is-settled .intro-wordmark {
+  opacity: 1;
+  transform: translate(-50%, -100%);
+}
+.intro-hero.is-static .intro-wordmark {
+  transition: none;
+}
+/* Device morph (shared/DeviceMorph.tsx). Sizes are in a 450 x 400 box scaled
+ * by --u, so the whole drawing follows the column width. The static look
+ * (reduced motion) is the laptop. 15s loop: phone, laptop, desktop, app only.
+ * It sits on the wash, so it is drawn as a small night screen: dark umber
+ * bodies with a pale stroke, white figures, teal for done, ember for today. */
+.dm {
+  margin: 0;
+  min-width: 0;
+}
+.dm-stage {
+  --u: calc(100cqw / 450);
+  --dm-ease: cubic-bezier(.65, .05, .35, 1);
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 450 / 400;
+}
+.dm-stage > * {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+}
+.dm-frame {
+  top: calc(var(--u) * 185);
+  translate: -50% -50%;
+  width: calc(var(--u) * 300);
+  height: calc(var(--u) * 190);
+  box-sizing: border-box;
+  border: calc(var(--u) * 5) solid #1c120c;
+  border-radius: calc(var(--u) * 12);
+  background: var(--wash-ground);
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.22),
+    calc(var(--u) * 4) calc(var(--u) * 6) 0 2px rgba(0, 0, 0, 0.42);
+  animation: dm-frame 15s var(--dm-ease) infinite;
+}
+.dm-pill {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 8);
+  translate: -50% 0;
+  width: calc(var(--u) * 44);
+  height: calc(var(--u) * 5);
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.42);
+  opacity: 0;
+  animation: dm-pill 15s linear infinite;
+}
+.dm-base {
+  top: calc(var(--u) * 280);
+  width: calc(var(--u) * 380);
+  height: calc(var(--u) * 16);
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0 0 calc(var(--u) * 16) calc(var(--u) * 16);
+  background: #1c120c;
+  animation: dm-base 15s var(--dm-ease) infinite;
+}
+.dm-stand {
+  top: calc(var(--u) * 292);
+  width: calc(var(--u) * 44);
+  height: calc(var(--u) * 50);
+  opacity: 0;
+  transform-origin: top;
+  animation: dm-stand 15s var(--dm-ease) infinite;
+}
+.dm-stand::before,
+.dm-stand::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: #1c120c;
+}
+.dm-stand::before {
+  top: 0;
+  width: calc(var(--u) * 44);
+  height: calc(var(--u) * 40);
+  border-top: 0;
+}
+.dm-stand::after {
+  bottom: 0;
+  width: calc(var(--u) * 130);
+  height: calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 8);
+}
+.dm-content {
+  top: calc(var(--u) * 185);
+  translate: -50% -50%;
+  width: calc(var(--u) * 118);
+  font-size: calc(var(--u) * 10);
+  display: grid;
+  gap: 0.7em;
+  color: var(--wash-text);
+}
+.dm-eyebrow {
+  font-size: 1em;
+  color: var(--wash-ember);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.dm-figure {
+  font-size: 2.6em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dm-figure small {
+  font-size: .4em;
+  margin-left: .2em;
+  color: var(--wash-text-muted);
+}
+.dm-note {
+  font-size: 1em;
+  color: var(--wash-text-muted);
+}
+.dm-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5em;
+  height: 5em;
+  margin-top: 0.4em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+}
+.dm-bars i {
+  flex: 1;
+  border-radius: 2px 2px 0 0;
+  background: rgba(255, 255, 255, 0.22);
+}
+.dm-bars i.done {
+  background: var(--wash-teal);
+}
+.dm-bars i.today {
+  background: var(--wash-chart-ember);
+}
+.dm-caption {
+  position: relative;
+  display: grid;
+  height: 1.6em;
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--wash-text-muted);
+}
+.dm-caption span {
+  grid-area: 1 / 1;
+  opacity: 0;
+  animation: dm-label 15s linear infinite;
+}
+.dm-caption span:nth-child(1) {
+  animation-name: dm-label-1;
+}
+.dm-caption span:nth-child(2) {
+  animation-name: dm-label-2;
+}
+.dm-caption span:nth-child(3) {
+  animation-name: dm-label-3;
+}
+.dm-caption span:nth-child(4) {
+  animation-name: dm-label-4;
+}
+@keyframes dm-frame {
+  0%,
+  16% {
+    width: calc(var(--u) * 150);
+    height: calc(var(--u) * 270);
+    border-radius: calc(var(--u) * 30);
+    opacity: 1;
+    scale: 1;
+  }
+  25%,
+  40% {
+    width: calc(var(--u) * 300);
+    height: calc(var(--u) * 190);
+    border-radius: calc(var(--u) * 12);
+    opacity: 1;
+    scale: 1;
+  }
+  49%,
+  64% {
+    width: calc(var(--u) * 340);
+    height: calc(var(--u) * 215);
+    border-radius: calc(var(--u) * 12);
+    opacity: 1;
+    scale: 1;
+  }
+  72%,
+  90% {
+    width: calc(var(--u) * 340);
+    height: calc(var(--u) * 215);
+    border-radius: calc(var(--u) * 12);
+    opacity: 0;
+    scale: .9;
+  }
+  100% {
+    width: calc(var(--u) * 150);
+    height: calc(var(--u) * 270);
+    border-radius: calc(var(--u) * 30);
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes dm-pill {
+  0%,
+  14% {
+    opacity: 1;
+  }
+  20%,
+  94% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes dm-base {
+  0%,
+  18% {
+    transform: scaleX(0);
+  }
+  26%,
+  40% {
+    transform: scaleX(1);
+  }
+  46%,
+  100% {
+    transform: scaleX(0);
+  }
+}
+@keyframes dm-stand {
+  0%,
+  46% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  54%,
+  64% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+}
+@keyframes dm-label-1 {
+  0%,
+  18% {
+    opacity: 1;
+  }
+  22%,
+  96% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes dm-label-2 {
+  0%,
+  22% {
+    opacity: 0;
+  }
+  26%,
+  40% {
+    opacity: 1;
+  }
+  44%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes dm-label-3 {
+  0%,
+  46% {
+    opacity: 0;
+  }
+  50%,
+  64% {
+    opacity: 1;
+  }
+  68%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes dm-label-4 {
+  0%,
+  70% {
+    opacity: 0;
+  }
+  76%,
+  90% {
+    opacity: 1;
+  }
+  94%,
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm-frame,
+  .dm-pill,
+  .dm-base,
+  .dm-stand,
+  .dm-caption span {
+    animation: none;
+  }
+  .dm-caption span:nth-child(2) {
+    opacity: 1;
+  }
+}
+/* Band 2: the cream sheet. It rises 24 px over the bottom of the hero, with
+ * a 20 px top, a pale rim and an upward shadow, as on the phone. It follows the
+ * theme (cream in light, the navy in dark). */
+.landing-sheet {
+  position: relative;
+  z-index: 2;
+  margin-top: -24px;
+  padding: 64px 0 80px;
+  border-radius: 20px 20px 0 0;
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  box-shadow:
+    inset 0 2px 0 var(--sheet-rim),
+    var(--sheet-up-shadow);
+}
+.landing-sheet-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 var(--landing-gutter);
+}
+.landing-sheet .group-label {
+  color: var(--sheet-ink-muted);
+}
+.landing-sheet .title {
+  color: var(--sheet-ink);
+}
+.landing-features {
+  scroll-margin-top: 96px;
+}
+.landing-section-head h2 {
+  font-size: 36px;
+  line-height: 1.2;
+  margin: 12px 0 40px;
+}
+/* The "day to day" section (shared/landing/LandingLife.tsx): six short cards
+ * in the same plain voice as the literature cards below it. No icons and no
+ * cards inside cards. The cards are the sheet's own: a 2 px border, 8 px
+ * corners and a hard offset shadow, as in the app. */
+/* Specific enough to beat `p:last-child`, which would zero the gap to the
+ * cards. */
+.landing-section-head .life-lede {
+  max-width: 68ch;
+  margin: -20px 0 40px;
+  color: var(--sheet-ink-secondary);
+  font-size: 15px;
+  line-height: 1.8;
+}
+.life-cards,
+.evidence-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+.life-card,
+.evidence-card {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 24px;
+  border: var(--border-width) solid var(--sheet-border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  box-shadow: var(--sheet-shadow-card);
+}
+.life-tag,
+.evidence-tag {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.life-card h4,
+.evidence-card h4 {
+  font-size: 19px;
+  margin: 10px 0;
+  line-height: 1.25;
+}
+.life-card p,
+.evidence-card p {
+  color: var(--sheet-ink-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 0 0 10px;
+}
+.life-card p:last-child {
+  margin-bottom: 0;
+}
+.evidence-card .evidence-cite {
+  margin: auto 0 0;
+  padding-top: 6px;
+  color: var(--sheet-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: .01em;
+  line-height: 1.5;
+}
+/* The literature head and the "01" cards, set off from the day-to-day cards
+ * by a strong rule. */
+.landing-sheet .evidence {
+  margin-top: 72px;
+  padding-top: 56px;
+  border-top: var(--border-width) solid var(--sheet-border-strong);
+}
+.evidence-lede {
+  max-width: 68ch;
+  margin: -20px 0 8px;
+  color: var(--sheet-ink-secondary);
+  font-size: 15px;
+  line-height: 1.8;
+}
+.evidence-subhead {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 48px 0 24px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.evidence-no {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .08em;
+  color: var(--accent);
+}
+/* Band 3: the app tabs, glass on a second band of wash. Three tabs (Lifting,
+ * Running, Coach); each panel pairs a glass card of copy with a stage, the
+ * desktop window behind and the Android phone overlapping its corner, like a
+ * real device on a desk. */
+/* The glass ramp with a deeper head, for the ember "02" and the white
+ * heading, which sit at the top where the bright part of the image can land
+ * on narrow screens. Below the head it is the glass ramp. */
+.landing-showcase {
+  --landing-scrim: linear-gradient(
+    180deg,
+    rgba(20, 10, 4, 0.80) 0%,
+    rgba(20, 10, 4, 0.64) 8%,
+    rgba(20, 10, 4, 0.34) 28%,
+    rgba(20, 10, 4, 0.26) 60%,
+    rgba(20, 10, 4, 0.42) 100%
+  );
+  --landing-wash-pos: 50% 60%;
+}
+.landing-showcase-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 88px var(--landing-gutter) 96px;
+}
+.landing-showcase .evidence-subhead {
+  margin: 0 0 28px;
+  font-size: clamp(28px, 3.4vw, 40px);
+  line-height: 1.15;
+  color: var(--wash-text);
+  text-shadow: var(--wash-text-shadow);
+}
+.landing-showcase .evidence-no {
+  font-size: 13px;
+  color: var(--wash-ember);
+  text-shadow: none;
+}
+/* The tabs are a dark island, like the phone's tab bar: the open one is an
+ * ember pill. */
+.evidence-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  margin: 0 0 40px;
+  padding: 6px;
+  border: 1px solid var(--island-rule);
+  border-radius: 999px;
+  background: var(--island-fill);
+  box-shadow: var(--island-shadow);
+}
+.evidence-tab {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 40px;
+  padding: 0 22px;
+  color: var(--island-inactive);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.evidence-tab:hover {
+  color: var(--wash-text);
+}
+.evidence-tab[aria-selected="true"] {
+  color: var(--landing-on-ember);
+  background: var(--landing-ember);
+}
+.landing-showcase .evidence-tab:focus-visible {
+  outline: 2px solid var(--wash-text);
+  outline-offset: 2px;
+}
+.evidence-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+  animation: evidence-fade 0.4s ease both;
+}
+@keyframes evidence-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* The copy is a warm glass card: a flat translucent fill and a hairline, no
+ * blur, because the wash behind it is already blurred. */
+.evidence-copy {
+  padding: 28px;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  background: var(--glass-fill);
+  color: var(--glass-ink);
+}
+.evidence-copy h4 {
+  font-size: 28px;
+  margin: 0 0 14px;
+  line-height: 1.15;
+  color: var(--glass-ink);
+}
+.evidence-copy p {
+  color: var(--glass-muted);
+  font-size: 15px;
+  line-height: 1.75;
+  margin: 0 0 20px;
+  max-width: 46ch;
+}
+.evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 48ch;
+}
+.evidence-list li {
+  position: relative;
+  padding-left: 24px;
+  color: var(--glass-ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.evidence-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+/* The stage: a desktop window with the phone overlapping its lower corner. */
+.evidence-stage {
+  position: relative;
+  padding-bottom: 44px;
+}
+.evidence-stage .evidence-device {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: min(190px, 42%);
+  filter: drop-shadow(-14px 22px 30px rgb(0 0 0 / 0.5));
+}
+/* Desktop capture in a dark window frame. */
+.evidence-shot {
+  margin: 0;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--wash-night);
+  box-shadow: 0 20px 44px -24px rgb(0 0 0 / 0.65);
+}
+.evidence-shot.is-window .window-bar {
+  display: flex;
+  gap: 7px;
+  padding: 11px 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  background: var(--wash-night);
+}
+.window-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.28);
+}
+.evidence-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A phone capture inside an Android shell: a dark umber titanium bezel, a
+ * thin even edge, a centred punch-hole camera, and the Android gesture bar.
+ * The bezel is the same for every capture; the tone (dark or light) only sets
+ * the gesture bar, so it shows against the capture's bottom edge. */
+.evidence-device {
+  margin: 0;
+}
+.evidence-device .device-body {
+  position: relative;
+  padding: 3.4%;
+  border-radius: 8.5% / 4.4%;
+  background: linear-gradient(150deg, #2d241e, #140e0b 48%, #261e19);
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 0.1),
+    0 26px 54px -24px rgb(0 0 0 / 0.55);
+}
+/* Side buttons, drawn as part of the body. */
+.device-key {
+  position: absolute;
+  right: -1.6%;
+  width: 1.6%;
+  border-radius: 0 3px 3px 0;
+  background: #261e19;
+}
+.device-key-power {
+  top: 20%;
+  height: 12%;
+}
+.device-key-volume {
+  top: 9%;
+  height: 8%;
+  right: auto;
+  left: -1.6%;
+  border-radius: 3px 0 0 3px;
+}
+.evidence-device .device-screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6% / 3.1%;
+  background: #000;
+  aspect-ratio: 390 / 844;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.65);
+}
+.evidence-device .device-screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+/* Android: small centred punch-hole camera. */
+.evidence-device .device-camera {
+  position: absolute;
+  top: 1.7%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4.2%;
+  height: 1.9%;
+  border-radius: 50%;
+  background: #05070a;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.14),
+    0 0 0 1.5px rgb(0 0 0 / 0.35);
+}
+/* Android gesture bar (a short pill) at the bottom. */
+.device-home {
+  position: absolute;
+  bottom: 1.4%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 30%;
+  height: 0.65%;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.42);
+}
+@media (max-width: 900px) {
+  .landing-hero-inner {
+    grid-template-columns: 1fr;
+    padding-top: 116px;
+    padding-bottom: 96px;
+  }
+  .landing-hero .dm {
+    width: 100%;
+    max-width: 460px;
+    justify-self: center;
+  }
+  .life-cards,
+  .evidence-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .evidence-panel {
+    grid-template-columns: 1fr;
+  }
+  .evidence-stage {
+    padding-bottom: 40px;
+  }
+  .evidence-stage .evidence-device {
+    width: min(170px, 38%);
+  }
+}
+@media (max-width: 760px) {
+  .landing-topbar {
+    padding: 10px 10px 0;
+  }
+  .landing-topbar-inner {
+    gap: 8px;
+    padding: 8px 10px 8px 14px;
+  }
+  .landing-topbar .brand {
+    gap: 10px;
+  }
+  .landing-topbar .brand-name {
+    font-size: 26px;
+  }
+  .landing-topbar .toolbar-link {
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 12px;
+  }
+  .landing-hero h1 {
+    font-size: clamp(42px, 9vw, 64px);
+  }
+  .landing-sheet {
+    padding: 48px 0 64px;
+  }
+  .landing-section-head h2 {
+    font-size: 30px;
+  }
+  .life-cards,
+  .evidence-cards {
+    grid-template-columns: 1fr;
+  }
+  .landing-sheet .evidence {
+    margin-top: 56px;
+    padding-top: 44px;
+  }
+  .landing-showcase-inner {
+    padding-top: 64px;
+    padding-bottom: 72px;
+  }
+  .evidence-copy {
+    padding: 22px;
+  }
+  .evidence-copy h4 {
+    font-size: 22px;
+  }
+  .evidence-stage .evidence-device {
+    width: min(150px, 46%);
+  }
+}
+@media (max-width: 360px) {
+  .landing-topbar .toolbar-link svg {
+    display: none;
+  }
+}
+/* The footer is grounded on the wash colour, with a hairline on top. */
+.landing-footer {
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  background: var(--wash-ground);
+  color: var(--wash-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.landing-footer p {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 28px var(--landing-gutter);
+}
+
+@media (max-width: 760px) {
+  .intro-hero {
+    margin-top: 8px;
+  }
+}

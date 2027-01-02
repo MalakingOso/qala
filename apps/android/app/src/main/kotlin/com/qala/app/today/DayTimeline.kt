@@ -1,6 +1,5 @@
-package com.qala.design
+package com.qala.app.today
 
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,6 +33,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qala.design.Kit
+import com.qala.design.Qala
+import com.qala.design.QalaText
+import com.qala.design.QalaType
+import com.qala.design.StageDotState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -256,8 +261,6 @@ fun DayTimelineRow(
         }
     }
 }
-
-private fun smooth(x: Float): Float = x.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
 /** Where stage [i]'s dot is in the column, from the row's top left corner. */
 private fun stacked(i: Int, density: Float): Offset = Offset(StackX.value * density, (StackY.value + RowPitch.value * i) * density)

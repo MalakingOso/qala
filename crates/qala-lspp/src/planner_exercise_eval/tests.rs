@@ -9,10 +9,10 @@ fn uid(_: usize) -> String {
     "<uid>".to_string()
 }
 
-fn eval_err(script: &str, mode: PlannerExerciseEvaluatorMode) -> PlannerSyntaxError {
+fn eval_err(script: &str) -> PlannerSyntaxError {
     let s = settings("lb");
     let tree = planner_parse::parse(script);
-    let mut ev = PlannerExerciseEvaluator::new(script, &s, mode, None);
+    let mut ev = PlannerExerciseEvaluator::new(script, &s, None);
     let mut u = uid;
     match ev.evaluate(&tree, &mut u) {
         IEither::Failure(e) => e,
@@ -23,7 +23,7 @@ fn eval_err(script: &str, mode: PlannerExerciseEvaluatorMode) -> PlannerSyntaxEr
 fn first_exercise(script: &str) -> IPlannerProgramExercise {
     let s = settings("lb");
     let tree = planner_parse::parse(script);
-    let mut ev = PlannerExerciseEvaluator::new(script, &s, PlannerExerciseEvaluatorMode::PerDay, None);
+    let mut ev = PlannerExerciseEvaluator::new(script, &s, None);
     let mut u = uid;
     let IEither::Success(weeks) = ev.evaluate(&tree, &mut u) else {
         panic!("should evaluate {:?}", script)
@@ -33,41 +33,37 @@ fn first_exercise(script: &str) -> IPlannerProgramExercise {
 
 #[test]
 fn error_messages_and_ranges() {
-    use PlannerExerciseEvaluatorMode::*;
-    let e = eval_err("Squat / 3x5 (waytoolong1)", PerDay);
+    let e = eval_err("Squat / 3x5 (waytoolong1)");
     assert_eq!(e.message, "Label length should be 8 chars max (1:12)");
     assert_eq!((e.line, e.offset, e.from, e.to), (1, 12, 12, 25));
     assert!(matches!(e.details.kind, IErrorKind::LabelTooLong { max: 8 }));
 
-    let cases: &[(&str, PlannerExerciseEvaluatorMode, &str)] = &[
-        ("Squat / 3x5\nBench Press / unknownprop: 1", PerDay, "There's no such property exists - 'unknownprop' (2:14)"),
-        ("Squat / progress: nope(1)", PerDay, "There's no such progression exists - 'nope'"),
-        ("Squat / progress: lp(1lb, 2, 3, 4lb, 5, 6, 7)", PerDay, "Linear Progression 'lp' only has 6 arguments max"),
-        ("Squat / progress: lp(5)", PerDay, "1st argument of 'lp' should be weight"),
-        ("Squat / progress: custom(a: 1)", PerDay, "'custom' progression requires either"),
-        ("Squat / progress: custom(a: 1, 5) {~ weights += 1lb ~}", PerDay, "Invalid argument 5"),
-        ("Squat / update: custom(a: 1) {~ state.a = 1 ~}", PerDay, "State variables for the update script are taken from \"progress\" block"),
-        ("Squat / update: nope() {~ ~}", PerDay, "There's no such update progression exists - 'nope'"),
-        ("Squat / id: nope(1)", PerDay, "There's no such id type - 'nope'"),
-        ("Squat / id: tags()", PerDay, "You should provide the list of numbers in \"tags\""),
-        ("# Week 1\nSquat / 3x5", PerDay, "You cannot specify weeks in the per-day exercise lists."),
-        ("## Day 1\nSquat / 3x5", PerDay, "You cannot specify days in the per-day exercise lists."),
-        ("## Day 1\nSquat / 3x5", Full, "You need to specify a week before a day"),
-        ("Squat / 3x5", Full, "You should first define a week and a day before listing exercises."),
+    let cases: &[(&str, &str)] = &[
+        ("Squat / 3x5\nBench Press / unknownprop: 1", "There's no such property exists - 'unknownprop' (2:14)"),
+        ("Squat / progress: nope(1)", "There's no such progression exists - 'nope'"),
+        ("Squat / progress: lp(1lb, 2, 3, 4lb, 5, 6, 7)", "Linear Progression 'lp' only has 6 arguments max"),
+        ("Squat / progress: lp(5)", "1st argument of 'lp' should be weight"),
+        ("Squat / progress: custom(a: 1)", "'custom' progression requires either"),
+        ("Squat / progress: custom(a: 1, 5) {~ weights += 1lb ~}", "Invalid argument 5"),
+        ("Squat / update: custom(a: 1) {~ state.a = 1 ~}", "State variables for the update script are taken from \"progress\" block"),
+        ("Squat / update: nope() {~ ~}", "There's no such update progression exists - 'nope'"),
+        ("Squat / id: nope(1)", "There's no such id type - 'nope'"),
+        ("Squat / id: tags()", "You should provide the list of numbers in \"tags\""),
+        ("# Week 1\nSquat / 3x5", "You cannot specify weeks in the per-day exercise lists."),
+        ("## Day 1\nSquat / 3x5", "You cannot specify days in the per-day exercise lists."),
     ];
-    for &(script, mode, prefix) in cases {
-        let e = eval_err(script, mode);
+    for &(script, prefix) in cases {
+        let e = eval_err(script);
         assert!(e.message.starts_with(prefix), "{script:?}: got {:?}", e.message);
     }
-    let e = eval_err("Squat / progress: lp(1lb, 2, 3, 4lb, 5, 6, 7)", PerDay);
+    let e = eval_err("Squat / progress: lp(1lb, 2, 3, 4lb, 5, 6, 7)");
     assert!(matches!(&e.details.kind, IErrorKind::ProgressionArity { max: 6, .. }));
-    let e = eval_err("Squat / progress: custom(a: 1, 5) {~ weights += 1lb ~}", PerDay);
+    let e = eval_err("Squat / progress: custom(a: 1, 5) {~ weights += 1lb ~}");
     assert!(matches!(&e.details.kind, IErrorKind::InvalidStateVariable { value } if value == "5"));
 }
 
 #[test]
 fn line_offsets_odd_input_and_text_eval_edges() {
-    use PlannerExerciseEvaluatorMode::*;
     for &(s, off, want) in &[
         ("ab\ncd", 0, (1, 0)),
         ("ab\ncd", 2, (1, 2)),
@@ -83,14 +79,11 @@ fn line_offsets_odd_input_and_text_eval_edges() {
 
     let s = settings("lb");
     for script in ["", "{", "/", "///", "[", "Squat[", "Squat / (", "# \n## \n", "\u{1F642}", "Squat / 3x5 @", "Squat / ...", "Squat / warmup:"] {
-        for mode in [PerDay, Full, OnSet] {
-            let tree = planner_parse::parse(script);
-            let mut ev = PlannerExerciseEvaluator::new(script, &s, mode, None);
-            let mut u = uid;
-            let _ = ev.evaluate(&tree, &mut u);
-            let _ = ev.top_line_map(&tree);
-            let _ = ev.has_weight_in_unit(&tree, IUnit::Kg);
-        }
+        let tree = planner_parse::parse(script);
+        let mut ev = PlannerExerciseEvaluator::new(script, &s, None);
+        let mut u = uid;
+        let _ = ev.evaluate(&tree, &mut u);
+        let _ = ev.top_line_map(&tree);
     }
 
     let w = planner_program_evaluate_text("");
@@ -115,14 +108,6 @@ fn equality_helpers_and_meta_state_keys() {
     assert!(!PlannerExerciseEvaluator::is_equal_update(x, y));
     let keys: Vec<&String> = x.meta.as_ref().and_then(|m| m.state_keys.as_ref()).unwrap().iter().collect();
     assert_eq!(keys, vec!["n"]);
-
-    let p = |args: &[&str]| IPlannerProgramProperty {
-        name: "progress".into(), fn_name: "lp".into(), fn_args: args.iter().map(|s| s.to_string()).collect(),
-        script: None, body: None, reuse: None, liftoscript_node: None, exercise_type: None,
-        exercise_label: None, exercise_key: None, label: None, meta: None,
-    };
-    assert!(PlannerExerciseEvaluator::is_equal_property(&p(&["a,b"]), &p(&["a", "b"])));
-    assert!(!PlannerExerciseEvaluator::is_equal_property(&p(&["a"]), &p(&["b"])));
 }
 
 #[test]

@@ -47,7 +47,7 @@ fun WorkoutState.summary(finishedAtMs: Long, muscles: Map<String, ExerciseMuscle
         for (m in muscles[ex.exerciseId]?.targets.orEmpty()) perMuscle.merge(m, ex.doneCount, Int::plus)
     }
     val lifts = exercises.mapNotNull { ex ->
-        val best = ex.sets.filter { it.done && it.weight != null }.mapNotNull { e1rmOf(it.weight!!, it.reps) }.maxOrNull()
+        val best = ex.sets.filter { it.done && it.weight != null }.mapNotNull { e1rmOf(it.weight!!, it.reps, it.rpe) }.maxOrNull()
         best?.let { LiftE1rm(ex.name, it) }
     }
     return SessionSummary(

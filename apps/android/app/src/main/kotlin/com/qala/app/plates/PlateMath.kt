@@ -1,5 +1,6 @@
-package com.qala.app.workout
+package com.qala.app.plates
 
+import com.qala.app.formatWeight
 import com.qala.data.core.NextPlateChoice
 import com.qala.data.core.QalaCore
 import com.qala.data.core.chooseNextPlates
@@ -14,7 +15,7 @@ import com.qala.data.model.WeightUnit
  * What goes on the bar, from the Rust plate math (qala-core plates.rs through QalaCorePlates.kt), on the bar and the
  * inventory Settings holds ([PlateSettings]; its defaults are the 45 lb bar and the default pounds set). Hints exist for
  * pounds on a straight, EZ or trap bar only: a dumbbell, a cable and a machine have no plates, and kilograms have no inventory. Every call
- * is synchronous Rust: the store computes them off the main thread and the screens only read.
+ * is synchronous Rust: the workout store computes them off the main thread and the screens only read.
  */
 
 /** The plates for one total. [perSide] is the nearest loadable load (heaviest first), [total] what it adds up to. */
@@ -55,17 +56,3 @@ fun plateLoadsNote(weight: Double?, total: Double?): String? =
 /** The change between two sets as a sentence: "Take off 5, add 25 each side." and, for the same plates, the usual line. */
 fun plateChangeLine(instruction: String): String =
     if (instruction == "no change") "Same as last set" else instruction.replaceFirstChar { it.uppercase() } + "."
-
-/** What Rest says about the plates of the next set: what goes on each side, a note when the weight cannot be made, and the change from the set before. */
-data class RestPlatesView(val perSide: List<Double>?, val loadsNote: String?, val changeLine: String?)
-
-/** The Rest screen's plate lines for [next], or null when plates are hidden in Settings ([show] false). */
-fun restPlatesView(show: Boolean, rest: RestState, next: RestNext): RestPlatesView? {
-    if (!show) return null
-    val change = when {
-        rest.plateInstruction != null -> plateChangeLine(rest.plateInstruction)
-        next.sameWeight && rest.perSide != null -> plateChangeLine("no change")
-        else -> null
-    }
-    return RestPlatesView(rest.perSide, plateLoadsNote(next.weight, rest.plateTotal), change)
-}

@@ -1,7 +1,6 @@
-package com.qala.design
+package com.qala.app.today
 
-/** How one stage of the day reads on the rail. [Skipped] is a hollow ring; it has no other look. */
-enum class StageDotState { Done, Now, Later, Skipped }
+import com.qala.design.StageDotState
 
 /**
  * One stage of Today's day rail, as the timeline sees it. The list is never a fixed length: a lift day with a run

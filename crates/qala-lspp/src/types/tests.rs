@@ -10,8 +10,8 @@ fn serde_shapes_numbers_values_vtypes_and_timers() {
     assert_eq!(serde_json::to_string(&IWeight { value: -0.0, unit: IUnit::Kg }).unwrap(), r#"{"value":0,"unit":"kg"}"#);
 
     assert_eq!(serde_json::from_value::<ScriptValue>(json!(5)).unwrap(), ScriptValue::Number(5.0));
-    assert!(serde_json::from_value::<ScriptValue>(json!({"value": 100, "unit": "lb"})).unwrap().is_weight());
-    assert!(serde_json::from_value::<ScriptValue>(json!({"value": 85, "unit": "%"})).unwrap().is_percentage());
+    assert!(serde_json::from_value::<ScriptValue>(json!({"value": 100, "unit": "lb"})).unwrap().eq(&ScriptValue::Weight(IWeight { value: 100.0, unit: IUnit::Lb })));
+    assert!(matches!(serde_json::from_value::<ScriptValue>(json!({"value": 85, "unit": "%"})).unwrap(), ScriptValue::Percentage(_)));
     assert!(serde_json::from_value::<ScriptValue>(json!({"value": 1, "unit": "stone"})).is_err());
 
     assert!(serde_json::from_value::<ISet>(json!({"vtype": "history_entry", "id": "x", "index": 0})).is_err());
@@ -23,10 +23,6 @@ fn serde_shapes_numbers_values_vtypes_and_timers() {
     assert_eq!(serde_json::to_value(&t).unwrap(), json!({"warmup": null, "workout": 90}));
     assert_eq!(serde_json::to_value(&serde_json::from_value::<ISettingsTimers>(json!({})).unwrap()).unwrap(), json!({}));
 
-    let iv = json!([[1700000000000i64, null], [5, 7]]);
-    let i: IIntervals = serde_json::from_value(iv.clone()).unwrap();
-    assert_eq!(i[0].1, None);
-    assert_eq!(serde_json::to_value(&i).unwrap(), iv);
 }
 
 #[test]

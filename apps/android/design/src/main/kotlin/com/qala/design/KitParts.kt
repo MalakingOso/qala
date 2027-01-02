@@ -1,5 +1,6 @@
 package com.qala.design
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,39 +10,56 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /*
  * Real Kit's parts, one for one with the mock's classes (mockups/gym-punk/screens.css, the k-kit skin). A CSS px is a dp. The class
@@ -383,6 +401,75 @@ fun KitMiniStepper(
 fun KitRule(modifier: Modifier = Modifier, alpha: Float = 0.16f) =
     Box(modifier.fillMaxWidth().height(2.dp).background(Qala.colors.fg.copy(alpha = alpha)))
 
+/** A pushed page: `.q-head` over `.q-full`, its cards 10 dp apart and scrolling under the head. */
 @Composable
-fun KitHeadingText(text: String, size: Int, modifier: Modifier = Modifier) =
-    CapsText(text, modifier.semantics { heading() }, KitType.title(size, 0.95f).pressed(), Qala.colors.fg)
+fun KitPage(title: String, small: String?, scroll: ScrollState, onBack: () -> Unit, titleLines: Int = 1, content: @Composable ColumnScope.() -> Unit) {
+    val clear = LocalBarClearance.current
+    Column(Modifier.fillMaxSize()) {
+        KitHeader(title, small, onBack = onBack, titleLines = titleLines)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = clear + 30.dp)
+                .then(if (clear == 0.dp) Modifier.navigationBarsPadding() else Modifier),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
+    }
+}
+
+/** `.q-search`: an outlined one-line field. [label] is what TalkBack calls it; the keyboard's Done calls [onDone]. */
+@Composable
+fun KitField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onDone: () -> Unit,
+) {
+    val c = Qala.colors
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    val style = KitType.ui(14f)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoView)
+            // The keyboard slides in after focus lands and shrinks the scroll area; once it has, show the whole field.
+            .onFocusChanged { if (it.isFocused) scope.launch { delay(350); bringIntoView.bringIntoView() } }
+            .border(2.dp, c.fg, RoundedCornerShape(22.dp))
+            .semantics { contentDescription = label }
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        textStyle = style.copy(color = c.fg),
+        singleLine = true,
+        cursorBrush = SolidColor(c.fg),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) QalaText(placeholder, style = style, color = c.fgMuted, maxLines = 1)
+                inner()
+            }
+        },
+    )
+}
+
+/** `.ledger` row: a name at one end and its figure in mono at the other. */
+@Composable
+fun KitLedgerRow(label: String, value: AnnotatedString, color: Color = Qala.colors.fg, weight: FontWeight = FontWeight.Normal) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        QalaText(label, Modifier.weight(1f), KitType.ui(13f, weight), color)
+        QalaText(value, style = KitType.mono(13f, FontWeight.Medium), color = color, maxLines = 1)
+    }
+}
+
+@Composable
+fun KitLedgerRow(label: String, value: String, color: Color = Qala.colors.fg, weight: FontWeight = FontWeight.Normal) =
+    KitLedgerRow(label, AnnotatedString(value), color, weight)

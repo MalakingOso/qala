@@ -8,16 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.unit.Dp
 
 /**
  * The rail chrome's own colours. They are not in tokens.css (it is generated from the web app, which has no rail),
@@ -25,7 +18,7 @@ import androidx.compose.ui.unit.Dp
  * does have a token (surface, fg, accent, the teal) is read from the palette instead.
  */
 @Immutable
-internal class RailColors(
+class RailColors(
     val scrim: Color,
     val glass: Color,
     val onInk: Color,          // text on the ink and teal fills
@@ -46,10 +39,9 @@ internal class RailColors(
 }
 
 @Composable
-internal fun railColors(): RailColors = if (Qala.dark) RailColors.Dark else RailColors.Light
+fun railColors(): RailColors = if (Qala.dark) RailColors.Dark else RailColors.Light
 
-/** CSS `ease` and `ease-in`, for the motion the web prototype writes with those keywords. */
-internal val EaseCss = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+/** CSS `ease-in`, for the motion the web prototype writes with that keyword. */
 internal val EaseIn = CubicBezierEasing(0.42f, 0f, 1f, 1f)
 
 /**
@@ -71,23 +63,3 @@ fun animationsEnabled(context: Context): Boolean =
  * can replace it later without touching either. Today it is a tint only; native has no cheap backdrop blur.
  */
 fun Modifier.glass(tint: Color, shape: Shape = RectangleShape): Modifier = background(tint, shape)
-
-/**
- * The Beamer hard shadow for a translucent box: CSS paints box-shadow outside the border box only, so the shadow is
- * clipped away where the box is, and shows through nothing. (The opaque [beamerSurface] needs no clip.)
- */
-internal fun Modifier.outsideShadow(shape: Shape, color: Color, dx: Dp, dy: Dp): Modifier = drawWithCache {
-    val box = Path()
-    when (val outline = shape.createOutline(size, layoutDirection, this)) {
-        is Outline.Rectangle -> box.addRect(outline.rect)
-        is Outline.Rounded -> box.addRoundRect(outline.roundRect)
-        is Outline.Generic -> box.addPath(outline.path)
-    }
-    val offsetX = dx.toPx()
-    val offsetY = dy.toPx()
-    onDrawBehind {
-        clipPath(box, ClipOp.Difference) {
-            translate(offsetX, offsetY) { drawPath(box, color) }
-        }
-    }
-}

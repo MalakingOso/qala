@@ -84,7 +84,6 @@ internal fun PeekTile(card: InfoCard, modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun StatusContent(card: StatusCard, model: TodayModel, ui: TodayUiState, onGo: (Destination) -> Unit) {
-    val c = Qala.colors
     val container = LocalAppContainer.current
     val status = model.dayStatus ?: return
     val date = model.plan.date
@@ -193,7 +192,6 @@ internal fun ReadinessTile(card: InfoCard, onGo: (Destination) -> Unit, modifier
 
 @Composable
 internal fun InfoContent(card: InfoCard, onGo: (Destination) -> Unit) {
-    val c = Qala.colors
     GroupLabel(card.kicker)
     QalaText(unbroken(card.title), Modifier.padding(top = 4.dp).semantics { heading() }, QalaType.cardTitle)
     card.lines.forEach { QalaText(it, Modifier.padding(top = 6.dp), BodyStyle, Qala.colors.fgSecondary) }
@@ -202,7 +200,6 @@ internal fun InfoContent(card: InfoCard, onGo: (Destination) -> Unit) {
 
 @Composable
 internal fun WeekContent(card: WeekCard, onGo: (Destination) -> Unit) {
-    val c = Qala.colors
     GroupLabel(card.kicker)
     QalaText(card.title, Modifier.padding(top = 4.dp).semantics { heading() }, QalaType.cardTitle)
     val scale = card.cells.maxOf { maxOf(it.planned, it.done) }

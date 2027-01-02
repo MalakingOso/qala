@@ -36,16 +36,11 @@ data class WireLift(
     val rpe: Double? = null,
 )
 
-/** A fact the athlete accepted. The phone has none yet (there is no memory record), so [CoachRequestContext.memory] stays empty. */
-@Serializable
-data class WireMemory(val date: String, val source: String, val text: String)
-
 @Serializable
 data class CoachRequestContext(
     val today: String? = null,
     val checkIn: String? = null,
     val lift: WireLift? = null,
-    val memory: List<WireMemory> = emptyList(),
 )
 
 @Serializable

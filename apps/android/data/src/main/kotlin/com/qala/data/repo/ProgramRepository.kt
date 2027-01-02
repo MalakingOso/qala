@@ -34,11 +34,6 @@ class ProgramRepository(
         writer.put(RecordType.PROGRAM, id, ProgramCodec.toFields(ProgramEntity(id, name, text, deleted = false)))
     }
 
-    /** The text alone, for the finish-day write after a session. */
-    suspend fun setText(id: String, text: String) = withContext(env.work) {
-        writer.update(RecordType.PROGRAM, id, mapOf("text" to JsonPrimitive(text)))
-    }
-
     /**
      * A swap of one lift for another across the plan: the program's new [text] and, when it has one, the [exerciseData] that holds the new lift's
      * 1RM, in one transaction, so a plan never lands renamed without the weight it starts from (or the other way round).
@@ -51,6 +46,4 @@ class ProgramRepository(
             ),
         )
     }
-
-    suspend fun delete(id: String) = writer.delete(RecordType.PROGRAM, id)
 }

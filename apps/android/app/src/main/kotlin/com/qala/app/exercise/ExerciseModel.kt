@@ -1,12 +1,15 @@
 package com.qala.app.exercise
 
-import com.qala.data.model.BarKind
-import com.qala.data.program.e1rmOf
 import com.qala.data.IsoTime
 import com.qala.data.db.LiftEntryEntity
 import com.qala.data.db.LiftSessionWithEntries
+import com.qala.data.model.BarKind
+import com.qala.data.model.LbPerKg
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.convertedToHalf
+import com.qala.data.model.unitNamed
 import com.qala.data.program.LastSet
+import com.qala.data.program.e1rmOf
 import com.qala.data.program.liftKey
 import com.qala.design.QalaGear
 import kotlin.math.abs
@@ -42,14 +45,13 @@ fun dumbbellsOf(weight: Double, unit: WeightUnit): QalaGear {
 /** How tall this pair of dumbbells is drawn beside the heaviest: they are rendered to one scale, eased here so a light pair is not a speck. */
 val QalaGear.rackShare: Float get() = (height.toFloat() / QalaGear.Dumbbells_150.height).pow(0.6f)
 
-private const val LbPerKg = 2.2046226218
 private val Numbered: Map<Double, QalaGear> = (5..150 step 5).associate { it.toDouble() to QalaGear.valueOf("Dumbbells_$it") }
 private val Unnumbered: List<Pair<Int, QalaGear>> = listOf(10, 25, 45, 70, 100, 140).map { it to QalaGear.valueOf("Dumbbells_q$it") }
 
 /** One session's work sets on a lift, in the lifter's unit. [date] is the local day, [startedAt] the stamp the engine keys the session by. */
 data class ExerciseSession(val date: String, val sets: List<LastSet>, val startedAt: String = "") {
     /** The best estimated 1RM any set gave, null when no set has a weight and a rep count that say anything about a max. */
-    val e1rm: Double? get() = sets.mapNotNull { e1rmOf(it.weight, it.reps) }.maxOrNull()
+    val e1rm: Double? get() = sets.mapNotNull { e1rmOf(it.weight, it.reps, it.rpe) }.maxOrNull()
     val heaviest: LastSet? get() = sets.filter { it.weight > 0 }.maxWithOrNull(compareBy({ it.weight }, { it.reps }))
     val mostReps: Double get() = sets.maxOfOrNull { it.reps } ?: 0.0
 }
@@ -69,18 +71,12 @@ fun liftSessions(history: List<LiftSessionWithEntries>, unit: WeightUnit, matche
         .mapNotNull { s ->
             val sets = s.entries.filter { matches(it.entry) }.sortedBy { it.entry.position }
                 .flatMap { e -> e.sets.filter { it.completed && !it.warmup }.sortedBy { it.position } }
-                .map { LastSet(convert(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, unit), unit, it.reps) }
+                .map { LastSet(convertedToHalf(it.weight, unitNamed(it.unit), unit), unit, it.reps, it.rpe) }
             if (sets.isEmpty()) return@mapNotNull null
             val at = s.session.startedAtMs
             ExerciseSession(IsoTime.localDateKey(at, s.session.offsetMin), sets, IsoTime.format(at, s.session.offsetMin))
         }
         .toList()
-
-private fun convert(weight: Double, from: WeightUnit, to: WeightUnit): Double = when {
-    from == to -> weight
-    from == WeightUnit.Kg -> Math.round(weight * 2.2046226218 * 2) / 2.0
-    else -> Math.round(weight / 2.2046226218 * 2) / 2.0
-}
 
 /** The search the Watch videos button opens: the lift's title, equipment included, and what to look for. */
 fun videoSearchUrl(title: String): String {

@@ -26,10 +26,6 @@ class SeededSession(
     val programDay: Int,
     /** The day the finish-day script said comes next. */
     val nextDay: Int,
-    /** Sets completed below their target reps. */
-    val missedSets: Int,
-    /** Sets logged at RPE 9. */
-    val rpe9Sets: Int,
 )
 
 /**

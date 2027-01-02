@@ -1,6 +1,7 @@
-package com.qala.design
+package com.qala.app.today
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +22,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -28,12 +37,23 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qala.design.Qala
+import com.qala.design.QalaText
+import com.qala.design.QalaTokens
+import com.qala.design.QalaType
+import com.qala.design.animationsEnabled
+import com.qala.design.glass
+import com.qala.design.railColors
 import kotlin.math.roundToInt
 
 private const val ExpandMs = 220
 private val BarShape = RoundedCornerShape(QalaTokens.radiusMd)
+
+/** CSS `ease`. */
+private val EaseCss = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 
 /**
  * The bar under Today's pinned head while the screen previews a stage that is not now: "Previewing Run" and a Back to
@@ -115,6 +135,26 @@ fun PreviewBar(
                     QalaText("Back to now", style = QalaType.button.copy(fontSize = 12.sp, lineHeight = 18.sp), color = rail.onInk, maxLines = 1)
                 }
             }
+        }
+    }
+}
+
+/**
+ * The Beamer hard shadow for a translucent box: CSS paints box-shadow outside the border box only, so the shadow is
+ * clipped away where the box is, and shows through nothing.
+ */
+private fun Modifier.outsideShadow(shape: Shape, color: Color, dx: Dp, dy: Dp): Modifier = drawWithCache {
+    val box = Path()
+    when (val outline = shape.createOutline(size, layoutDirection, this)) {
+        is Outline.Rectangle -> box.addRect(outline.rect)
+        is Outline.Rounded -> box.addRoundRect(outline.roundRect)
+        is Outline.Generic -> box.addPath(outline.path)
+    }
+    val offsetX = dx.toPx()
+    val offsetY = dy.toPx()
+    onDrawBehind {
+        clipPath(box, ClipOp.Difference) {
+            translate(offsetX, offsetY) { drawPath(box, color) }
         }
     }
 }

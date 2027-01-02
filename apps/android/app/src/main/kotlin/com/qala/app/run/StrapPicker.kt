@@ -78,7 +78,6 @@ fun StrapPicker(open: Boolean, onClose: () -> Unit, onPick: (FoundStrap?) -> Uni
         }
     }
     QalaSheet(open = open, title = "Heart-rate strap", onClose = onClose) {
-        val c = Qala.colors
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QalaText(
                 if (scanning) "Looking for straps nearby. Wet the strap's pads and put it on." else if (found.isEmpty()) "No strap found. Check that it is on and not connected to another phone." else "Pick yours.",

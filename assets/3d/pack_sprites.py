@@ -1,6 +1,6 @@
 """Trim, compress and index the sprites rendered by build_sprites.py.
 
-    python3 assets/3d/pack_sprites.py /tmp/qala-sprites apps/web/public/plates apps/web/src/shared/plateSprites.json
+    python3 assets/3d/pack_sprites.py /tmp/qala-sprites assets/sprites/plates apps/web/src/shared/plateSprites.json
 
 Add `--merge=plate_5_,face_5_` to add only the sprites whose names start with one of the comma-separated
 prefixes to the existing JSON and folder, leaving every other entry as it is (a partial `--only` render of the
@@ -110,5 +110,4 @@ if "sleeve" in S:   # chrome in either finish, and the EZ bar's too
     window("sleeve", "sleeve_end", SLEEVE_LEN - END_IN, None)  # to the image edge: the cap rim reaches past the axis point
 
 json.dump(out, open(meta_out, "w"), indent=1)
-json.dump(out, open(os.path.join(dst, "meta.json"), "w"), indent=1)
 print(f"{len(out['sprites'])} sprites, {total / 1024:.0f} KB total, axis {out['axis']}")

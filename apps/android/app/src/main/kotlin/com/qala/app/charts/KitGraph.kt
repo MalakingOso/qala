@@ -1,7 +1,5 @@
 package com.qala.app.charts
 
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,6 +30,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -43,7 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.qala.design.Kit
+import com.qala.design.KitLedgerRow
 import com.qala.design.KitType
 import com.qala.design.Qala
 import com.qala.design.QalaText
@@ -85,7 +86,6 @@ fun KitGraph(
     val pick by rememberUpdatedState(onPick)
     val labelStyle = KitType.mono(10f, FontWeight.Medium)
     val ink = Qala.colors.fg
-    val dim = Qala.colors.fgMuted
     Canvas(
         modifier
             .fillMaxWidth()
@@ -208,15 +208,5 @@ fun KitColumns(columns: List<Pair<String, Double>>, figure: (Double) -> String, 
 /** `.ledger` rows: a name at one end and its figure at the other, the table form of a chart. */
 @Composable
 fun LedgerRows(rows: List<Pair<String, String>>) {
-    val c = Qala.colors
-    rows.forEach { (name, figure) ->
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {},
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            QalaText(name, Modifier.weight(1f), KitType.ui(13f), c.fg)
-            QalaText(figure, style = KitType.mono(13f, FontWeight.Medium), color = c.fg)
-        }
-    }
+    rows.forEach { (name, figure) -> KitLedgerRow(name, figure) }
 }

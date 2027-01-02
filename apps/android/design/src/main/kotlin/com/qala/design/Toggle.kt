@@ -7,8 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -16,14 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * The switch's look (DESIGN 5.5): a square-cornered 52 by 32 box with the 2 dp border and a 22 dp knob. Off it is a plain
@@ -41,48 +37,6 @@ fun QalaToggle(on: Boolean, modifier: Modifier = Modifier) {
             .border(2.dp, if (on) Kit.Red else c.fg),
     ) {
         Box(Modifier.offset(x = travel, y = 4.dp).size(18.dp).background(if (on) Color.White else c.fg))
-    }
-}
-
-/**
- * A row of a [Group] that is one switch: an optional [leading] picture, the [label] (and a quiet [hint] under it), and the
- * toggle at the end. The whole row flips it, with the switch role, so it is a 56 dp target. A row that is not [enabled]
- * is dimmed and does nothing.
- */
-@Composable
-fun ToggleRow(
-    label: String,
-    on: Boolean,
-    onToggle: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    last: Boolean = false,
-    enabled: Boolean = true,
-    hint: String? = null,
-    leading: (@Composable RowScope.() -> Unit)? = null,
-) {
-    val c = Qala.colors
-    GroupRow(
-        modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .toggleable(
-                value = on,
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Switch,
-                onValueChange = onToggle,
-            ),
-        last = last,
-        vertical = if (leading != null) 6.dp else 14.dp,
-    ) {
-        leading?.invoke(this)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            Column {
-                QalaText(label, style = QalaType.body, color = c.fg)
-                if (hint != null) QalaText(hint, style = QalaType.hint.copy(fontSize = 12.sp, lineHeight = 17.sp), color = c.fgMuted)
-            }
-        }
-        QalaToggle(on)
     }
 }
 

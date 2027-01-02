@@ -24,7 +24,6 @@ sealed interface Route : NavKey {
     /** History with the lifts left out: the saved runs. */
     @Serializable data object Runs : Route
     @Serializable data object Settings : Route
-    @Serializable data object Plates : Route
     @Serializable data object PlanPicker : Route
     @Serializable data object RunPlanPicker : Route
     @Serializable data object AllExercises : Route
@@ -47,7 +46,7 @@ sealed interface Route : NavKey {
 
 val Route.isPushed: Boolean
     get() = when (this) {
-        Route.History, Route.Runs, Route.Settings, Route.Plates, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise, is Route.RunDetail, is Route.LiftDetail, is Route.SettingsPage -> true
+        Route.History, Route.Runs, Route.Settings, Route.PlanPicker, Route.RunPlanPicker, Route.CheckIn, Route.WarmUp, Route.Workout, Route.Rest, Route.Run, Route.SessionComplete, Route.AllExercises, is Route.Exercise, is Route.RunDetail, is Route.LiftDetail, is Route.SettingsPage -> true
         else -> false
     }
 
@@ -79,7 +78,7 @@ fun selectTab(tab: Route): List<Route> = if (tab == Route.Today) RootStack else 
 
 /**
  * Pushes [screen]. One already on the stack is returned to rather than stacked twice (Warm-up from the workout, Start back to it; All exercises
- * or Rest jumping to the workout; Plates, Edit plates and Settings), and the workout, started from the warm-up or the grid that was opened
+ * or Rest jumping to the workout), and the workout, started from the warm-up or the grid that was opened
  * before it, replaces them so Back from it goes home and not to a warm-up already done.
  */
 fun List<Route>.push(screen: Route): List<Route> {

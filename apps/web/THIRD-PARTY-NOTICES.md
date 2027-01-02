@@ -23,5 +23,6 @@ Runtime libraries (see `package.json` for versions):
 - `react`, `react-dom` (MIT).
 
 Map tiles at runtime come from self-hosted Protomaps PMTiles rendered with
-MapLibre GL JS; elevation from Copernicus GLO-30 on the server. No Google,
+MapLibre GL JS; elevation on the server from USGS 3DEP (public domain), with Copernicus DEM
+GLO-30 where 3DEP has no tile. No Google,
 no OSM public tile servers.

@@ -1,13 +1,14 @@
 package com.qala.app.workout
 
+import com.qala.app.plates.PlateMath
 import com.qala.data.model.BarKind
-import com.qala.data.program.e1rmOf
 import com.qala.data.model.WeightUnit
 import com.qala.data.program.ExerciseClass
 import com.qala.data.program.LoggedRest
 import com.qala.data.program.LoggedSet
 import com.qala.data.program.PlannedSet
 import com.qala.data.program.completeEntry
+import com.qala.data.program.e1rmOf
 import com.qala.data.program.jsonNumber
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -115,7 +116,7 @@ data class ExerciseState(
         return buildMap {
             sets.forEachIndexed { i, set ->
                 if (!set.done || set.skipped) return@forEachIndexed
-                val estimate = set.weight?.let { e1rmOf(it, set.reps) } ?: return@forEachIndexed
+                val estimate = set.weight?.let { e1rmOf(it, set.reps, set.rpe) } ?: return@forEachIndexed
                 // Whole pounds or kilos, as it is read out: a rounding crumb is no record.
                 if (Math.round(estimate) > Math.round(top)) {
                     put(i, NewBest(estimate, top))

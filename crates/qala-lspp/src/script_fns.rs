@@ -11,7 +11,6 @@
 
 use crate::js::js_number_to_string;
 use crate::types::{IPercentage, IScriptStaticType, ISettings, IUnit, IWeight, ScriptValue};
-use crate::weight;
 
 /// What a Liftoscript expression evaluates to in TS:
 /// `number | boolean | IWeight | IPercentage | (IWeight | IPercentage | number | undefined)[]`,
@@ -445,7 +444,3 @@ pub struct IScriptFunctions<'a> {
     pub settings: &'a ISettings,
 }
 
-/// Printed form of a weight or percentage, `Weight_print`.
-pub fn print_script_value(v: &ScriptValue) -> String {
-    weight::print(*v)
-}

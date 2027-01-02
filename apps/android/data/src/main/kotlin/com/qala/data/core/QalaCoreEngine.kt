@@ -2,7 +2,6 @@ package com.qala.data.core
 
 import com.qala.data.QalaJson
 import com.qala.data.model.Availability
-import com.qala.data.model.DayClass
 import com.qala.data.model.DaySkip
 import com.qala.data.model.SkipReason
 import kotlinx.serialization.Serializable
@@ -15,6 +14,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -22,7 +22,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import uniffi.qala_ffi.buildEngineState as ffiBuildEngineState
 import uniffi.qala_ffi.changeExerciseName as ffiChangeExerciseName
-import uniffi.qala_ffi.classifyDay as ffiClassifyDay
 import uniffi.qala_ffi.exerciseCatalog as ffiExerciseCatalog
 import uniffi.qala_ffi.exerciseMuscles as ffiExerciseMuscles
 import uniffi.qala_ffi.injuredOn as ffiInjuredOn
@@ -72,11 +71,6 @@ private data class DayRequest(
 
 @Serializable
 private data class ShiftsRequest(val reason: SkipReason)
-
-/** How the plan treats a local day: train as usual, rest in place, or pushed out. */
-fun QalaCore.classifyDay(date: String, availability: Availability, skips: List<DaySkip>): DayClass = call(
-    DayRequest.serializer(), DayClass.serializer(), DayRequest(date, availability, skips), ::ffiClassifyDay,
-)
 
 /** Why a day is off, or null when it trains. A one-day skip wins over the persistent status. */
 fun QalaCore.reasonOn(date: String, availability: Availability, skips: List<DaySkip>): SkipReason? = call(
@@ -282,13 +276,14 @@ fun QalaCore.runUpdateScript(
     ),
 ).jsonObject
 
-/** Runs the finish-day scripts of the completed [entries] for [day] and returns the advanced program. */
+/** Runs the finish-day scripts of the completed [entries] for [day] and returns the advanced program. [readings] are by programExerciseId. */
 fun QalaCore.finishDay(
     program: JsonObject,
     day: Int,
     entries: List<JsonObject>,
     settings: JsonObject,
     uidSeed: Long = 0,
+    readings: Map<String, ScriptReadings> = emptyMap(),
 ): FinishDayResult {
     val result = unwrap(
         ffiRunAllFinishDayScripts(
@@ -299,6 +294,7 @@ fun QalaCore.finishDay(
                 put("stats", EmptyStats)
                 put("settings", settings)
                 put("uidSeed", uidSeed)
+                if (readings.isNotEmpty()) put("opts", buildJsonObject { put("engineByKey", QalaJson.encodeToJsonElement(readings)) })
             },
         ),
     ).jsonObject

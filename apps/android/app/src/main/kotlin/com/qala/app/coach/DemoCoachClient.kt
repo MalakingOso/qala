@@ -1,6 +1,6 @@
 package com.qala.app.coach
 
-import com.qala.app.today.trimNumber
+import com.qala.app.trimNumber
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 

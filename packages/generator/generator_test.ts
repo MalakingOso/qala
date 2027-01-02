@@ -111,13 +111,13 @@ function assertProgramShape(text: string, label: string): void {
 }
 
 test("splits: day mapping, frequency bands, equipment and exclusions", () => {
-  const expected: [number, string][] = [
+  const expected = [
     [2, "fullBody"],
     [3, "fullBody"],
     [4, "upperLower"],
     [5, "ppl"],
     [6, "ppl"],
-  ];
+  ] as const;
   const beg = frequencyBand("beginner");
   for (const [days, name] of expected) {
     const split = chooseSplit(days);

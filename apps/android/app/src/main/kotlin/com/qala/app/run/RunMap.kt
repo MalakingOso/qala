@@ -1,13 +1,8 @@
 package com.qala.app.run
 
-import com.qala.design.Qala
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,33 +11,39 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
 import com.qala.app.LocalPush
 import com.qala.app.Route
+import com.qala.app.distanceUnit
 import com.qala.app.settings.SettingsSection
-import com.qala.app.today.distanceUnit
+import com.qala.app.unitMeters
 import com.qala.data.core.RunPoint
 import com.qala.data.core.RunSplit
 import com.qala.data.model.WeightUnit
 import com.qala.design.Kit
 import com.qala.design.KitLink
 import com.qala.design.KitType
+import com.qala.design.Qala
 import com.qala.design.QalaText
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraFit
@@ -78,7 +79,7 @@ fun RunMap(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val geometry = remember(points, splits, unit) { routeGeometry(points, splits, unitM(unit)) }
+    val geometry = remember(points, splits, unit) { routeGeometry(points, splits, unitMeters(unit)) }
     val container = LocalAppContainer.current
     // The region holding the middle of the route, else any that touches it.
     val archive = remember(geometry, MapSetup.version) {

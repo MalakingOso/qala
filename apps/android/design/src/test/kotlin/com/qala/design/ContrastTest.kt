@@ -6,7 +6,7 @@ import org.junit.Test
 import kotlin.math.pow
 
 /**
- * The same WCAG 4.5 pairs as apps/web/src/logic/themeContrast.test.ts, checked on the generated Kotlin palettes.
+ * The same WCAG 4.5 pairs as apps/web/src/logic/theme.test.ts, checked on the generated Kotlin palettes.
  * That test guards tokens.css; this one guards what the generator emitted from it.
  */
 class ContrastTest {

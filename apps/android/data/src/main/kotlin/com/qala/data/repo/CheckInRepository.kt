@@ -46,10 +46,6 @@ class CheckInRepository(
         writer.put(RecordType.CHECK_IN, checkInId, CheckInCodec.toFields(row))
         checkInId
     }
-
-    suspend fun delete(id: String) = writer.delete(RecordType.CHECK_IN, id)
-
-    suspend fun restore(id: String) = writer.restore(RecordType.CHECK_IN, id)
 }
 
 /** Body weights in kilograms, one record per weigh-in dated by the local day. */

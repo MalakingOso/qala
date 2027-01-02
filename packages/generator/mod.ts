@@ -17,7 +17,7 @@ import type {
   Priority,
   SlotKind,
 } from "./types.ts";
-import { catalogById, VOLUME_CAPPED_BY_MRV } from "./types.ts";
+import { catalogById } from "./types.ts";
 import {
   availableExercises,
   chooseSplit,
@@ -32,12 +32,10 @@ import {
   weeklyFracTarget,
 } from "./volume.ts";
 import {
-  ALT_DUP_DAYS,
   altDupWeek,
   DUP_TABLE,
   HYPERTROPHY_TABLE,
   LINEAR_TABLE,
-  LINEAR_WEEK5_OPENER_PCT,
   linearDeadlift,
   pctForRepsRir,
   rpeForRir,
@@ -185,7 +183,6 @@ function buildMainLift(
     return finish(d.sets, d.reps, d.pct, week >= 5 ? 8.5 : 8, "percent");
   }
   const row = LINEAR_TABLE[Math.min(weekIdx, LINEAR_TABLE.length - 1)];
-  void LINEAR_WEEK5_OPENER_PCT;
   return finish(
     row.sets,
     row.reps,
@@ -427,7 +424,6 @@ function buildTrainingWeek(
   const exposures = exposuresByLift(split.days, available, input.goal);
   const seen = new Map<string, number>();
   const dupScheme: DupScheme = input.dupScheme ?? "hps";
-  void ALT_DUP_DAYS;
 
   // Accessories already placed this week; later days prefer unused variants
   // (row then pull-up across the upper days, leg press then lunge, ...).
@@ -662,7 +658,6 @@ export function generateBlock(input: GeneratorInput): BlockDef {
     meetPrep: "Meet prep (taper to date)",
     athleticMaintenance: "In-season maintenance",
   };
-  void VOLUME_CAPPED_BY_MRV;
   return {
     name: names[input.goal],
     goal: input.goal,

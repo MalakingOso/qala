@@ -1,7 +1,5 @@
 package com.qala.data.engine
 
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonArray
 import com.qala.data.IsoTime
 import com.qala.data.core.BuildEngineStateRequest
 import com.qala.data.core.EngineStateView
@@ -9,11 +7,9 @@ import com.qala.data.core.PlannedDay
 import com.qala.data.core.QalaCore
 import com.qala.data.core.ReadinessSummary
 import com.qala.data.core.ReadinessSummaryRequest
-import com.qala.data.core.RunLogDto
 import com.qala.data.core.RunPlanOutcome
 import com.qala.data.core.RunPlanStatus
 import com.qala.data.core.RunStepKind
-import com.qala.data.core.RunningFlags
 import com.qala.data.core.StructuredRunPlan
 import com.qala.data.core.WeekLoadRequest
 import com.qala.data.core.WeekLoadResult
@@ -22,7 +18,6 @@ import com.qala.data.core.WeightTrendRequest
 import com.qala.data.core.buildEngineState
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.core.injuredOn
-import com.qala.data.core.runningFlags
 import com.qala.data.core.readinessSummary
 import com.qala.data.core.sessionMuscles
 import com.qala.data.core.stateView
@@ -143,8 +138,6 @@ data class EngineSnapshot(
     val activeRunPlanName: String? = null,
     /** Current week, repeat state, and resolved next run for the active structured run plan. */
     val runPlanStatus: RunPlanStatus? = null,
-    /** Running distance-spike / two-week-volume heuristic checks (`NoBaseline` when no history). */
-    val runningFlags: RunningFlags? = null,
     /** The records this snapshot was built from, so the Plan screen can lay out any other week on the same footing as Today's. */
     val input: EngineInput? = null,
     /** 1-based next vacation bodyweight day (1..3) when today is an opted-in vacation day; null otherwise. */
@@ -164,11 +157,9 @@ data class EngineSnapshot(
  */
 class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
     private fun blockWeekOf(evaluated: EvaluatedProgram, day: Int?): String? {
-        if (day == null) return null
-        val sizes = evaluated.program["weeks"]?.jsonArray?.map { it.jsonObject["days"]?.jsonArray?.size ?: 0 }.orEmpty()
-        var from = 1
-        val week = sizes.indexOfFirst { size -> (day < from + size).also { from += size } }
-        return if (week < 0 || sizes.size < 2) null else "week ${week + 1} of ${sizes.size}"
+        val week = day?.let(evaluated::weekIndexOf) ?: return null
+        val weeks = evaluated.weekSizes.size
+        return if (weeks < 2) null else "week ${week + 1} of $weeks"
     }
 
     private fun heroOf(evaluated: EvaluatedProgram?, input: EngineInput, day: Int?): LiftHero? {
@@ -238,14 +229,14 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
         val load = QalaCore.weekLoad(WeekLoadRequest(planned, records, input.settings, week.weekStart))
         val trend = QalaCore.weightTrend(WeightTrendRequest(input.weights.map { it.toRecord() }, today))
 
-        val nextRunResolved = runPlanStatus?.nextRun?.let { nr ->
-            NextRun(nr.date, nr.day.toRunPlanDay(nr.planWeek, nr.totalWeeks, nr.weekNote, nr.paceCaveat))
-        } ?: schedule.nextRun(today, effectiveRunPlan, input.runs)
-
-        val runLogs = input.runs.filter { !it.stub }.map { r ->
-            RunLogDto(IsoTime.format(r.startedAtMs, r.offsetMin), r.distanceM, r.movingSec ?: r.elapsedSec, r.descentM ?: 0.0, 0.5)
+        // The Kotlin fallback is only for plans without a structured status.
+        val nextRunResolved = if (runPlanStatus == null) {
+            schedule.nextRun(today, effectiveRunPlan, input.runs)
+        } else {
+            runPlanStatus.nextRun?.let { nr ->
+                NextRun(nr.date, nr.day.toRunPlanDay(nr.planWeek, nr.totalWeeks, nr.weekNote, nr.paceCaveat))
+            }
         }
-        val flags = QalaCore.runningFlags(runLogs, nextRunResolved?.plan?.distanceM ?: 0.0, IsoTime.format(nowMs, offset))
 
         val reason = rules.reasonOn(today)
         val injured = QalaCore.injuredOn(today, input.availability, daySkips)
@@ -278,7 +269,6 @@ class EngineCompute(private val programs: ProgramEngine = ProgramEngine()) {
             hasRunPlan = effectiveRunPlan.days.isNotEmpty() || input.activeRunPlan != null,
             activeRunPlanName = input.activeRunPlan?.name,
             runPlanStatus = runPlanStatus,
-            runningFlags = flags,
             input = input,
             vacationNextDay = vacationNextDay,
             vacationDoneToday = vacationDoneToday,

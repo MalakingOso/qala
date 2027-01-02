@@ -38,14 +38,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.qala.app.settings.KitField
 import com.qala.app.settings.Meta
-import com.qala.app.workout.PlateMath
-import com.qala.app.workout.plateLine
+import com.qala.app.plates.PlateMath
+import com.qala.app.plates.plateLine
 import com.qala.data.model.BarKind
 import com.qala.data.model.GymSettings
 import com.qala.design.CapsText
 import com.qala.design.KitBox
+import com.qala.design.KitField
 import com.qala.design.KitRow
 import com.qala.design.KitTitle
 import com.qala.design.KitType

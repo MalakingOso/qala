@@ -1,7 +1,6 @@
 package com.qala.app.today
 
 import androidx.compose.ui.unit.dp
-import com.qala.design.DayTimelineStackDrop
 import com.qala.design.SheetRise
 import com.qala.design.Kit
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
-import com.qala.design.Qala
 import com.qala.design.TabBarHeight
 import kotlin.math.max
 import kotlin.math.min
@@ -149,7 +147,6 @@ internal fun TodayLayout(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val c = Qala.colors
     var cards by remember { mutableStateOf<CardGeo?>(null) }
     Layout(
         content = {
@@ -158,7 +155,6 @@ internal fun TodayLayout(
                 Box(
                     Modifier.fillMaxSize().drawBehind {
                         val g = cards ?: return@drawBehind
-                        val q1 = drawer.q1
                         val q2 = drawer.q2
                         val a = drawer.docked
                         val t = drawer.t

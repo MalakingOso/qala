@@ -13,7 +13,7 @@
 
 use serde::Serialize;
 
-use crate::{planner_parse, script_parse};
+use crate::{planner_parse};
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -276,84 +276,6 @@ pub fn planner_diagnostics(text: &str) -> Vec<Diagnostic> {
 // ---------------------------------------------------------------------------
 // liftoscript source
 
-const OPERATOR_CHARS: &str = "+-*/=<>!&|%?:";
-
-fn script_suggestion(units: &[u16], from: usize, parent: Option<&str>) -> Option<String> {
-    let at = from.min(units.len());
-    let before = prev_nonspace(units, at);
-    let after = next_nonspace(units, at);
-
-    // an operator with nothing on its right
-    if let Some((_, c)) = before {
-        if OPERATOR_CHARS.contains(c) {
-            return Some("the operator needs a value on its right, for example weights += 5lb".to_string());
-        }
-        if c == '(' || c == ',' {
-            return Some("an expression is missing here".to_string());
-        }
-    }
-    let _ = after;
-
-    if balance(units, units.len(), '{', '}') > 0 {
-        return Some("add the missing closing }".to_string());
-    }
-    if balance(units, units.len(), '(', ')') > 0 {
-        return Some("add the missing closing )".to_string());
-    }
-    if balance(units, units.len(), '[', ']') > 0 {
-        return Some("add the missing closing ]".to_string());
-    }
-
-    match parent {
-        Some("IfExpression") => Some("write conditions as if (condition) { ... }".to_string()),
-        Some("ForExpression") | Some("ForInExpression") => Some("write loops as for (var.i in completedReps) { ... }".to_string()),
-        Some("BuiltinFunctionExpression") => Some("check the function name and its argument list".to_string()),
-        Some("AssignmentExpression") | Some("IncAssignmentExpression") => {
-            Some("assignments look like weights = 100lb or weights += 5lb".to_string())
-        }
-        _ => None,
-    }
-}
-
-fn describe_script(parent: Option<&str>, zero_width: bool) -> String {
-    let what = match parent {
-        Some("IfExpression") => Some("if expression"),
-        Some("ForExpression") | Some("ForInExpression") => Some("for loop"),
-        Some("BuiltinFunctionExpression") => Some("function call"),
-        Some("BinaryExpression") => Some("expression"),
-        Some("Ternary") => Some("ternary"),
-        Some("BlockExpression") => Some("block"),
-        Some("AssignmentExpression") | Some("IncAssignmentExpression") => Some("assignment"),
-        _ => None,
-    };
-    let base = if zero_width { "Syntax error, something is missing here" } else { "Syntax error" };
-    match what {
-        Some(w) => format!("{base} in {w}"),
-        None => base.to_string(),
-    }
-}
-
-/// Diagnostics for liftoscript source: one per outermost error node.
-pub fn script_diagnostics(text: &str) -> Vec<Diagnostic> {
-    fn walk(n: &script_parse::Node, parent: Option<&str>, units: &[u16], out: &mut Vec<Diagnostic>) {
-        if n.is_error() {
-            let (from, to) = visible_range(n.from, n.to, units.len());
-            let sugg = script_suggestion(units, n.from, parent);
-            out.push(make(units, from, to, describe_script(parent, n.from == n.to), sugg));
-            return;
-        }
-        let name = format!("{:?}", n.kind);
-        for c in &n.children {
-            walk(c, Some(&name), units, out);
-        }
-    }
-    let units = utf16(text);
-    let root = script_parse::parse(text);
-    let mut out = Vec::new();
-    walk(&root, None, &units, &mut out);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,7 +283,6 @@ mod tests {
     #[test]
     fn planner_and_script_suggestions_and_clean_inputs() {
         assert!(planner_diagnostics("# Week 1\n## Day 1\nSquat / 3x5 100lb\n").is_empty());
-        assert!(script_diagnostics("if (completedReps >= reps) { weights += 5lb }").is_empty());
 
         for (text, line, want) in [
             ("Squat / 3x", 1, "put a rep count after the x, for example 3x5"),
@@ -375,8 +296,6 @@ mod tests {
         }
         let unclosed = planner_diagnostics("Squat / 3x5 / progress: custom() {~ if (1 ").pop().unwrap();
         assert_eq!(unclosed.suggestion.as_deref(), Some("close the script with ~} on its own line"));
-        let sd = script_diagnostics("if (completedReps >= ) { weights += }");
-        assert_eq!(sd[0].suggestion.as_deref(), Some("the operator needs a value on its right, for example weights += 5lb"));
     }
 
     #[test]
@@ -391,7 +310,7 @@ mod tests {
 
         for t in ["", "((((", "\u{1F3CB}\u{FE0F} / 3x5", "Squat / 3x5 / progress: custom() { if } ", "{~", "~}\n\n/"] {
             let n = t.encode_utf16().count();
-            for d in planner_diagnostics(t).into_iter().chain(script_diagnostics(t)) {
+            for d in planner_diagnostics(t) {
                 assert!(d.from <= d.to && d.to <= n && d.line >= 1 && d.col >= 1, "{t:?} {d:?}");
             }
         }

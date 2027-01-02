@@ -144,8 +144,6 @@ export function strengthFracTarget(
   };
 }
 
-export const DELOAD_FACTOR = 0.5;
-
 // Hard-set rule (docs/PLAN.md 6.3, RESEARCH B5): a completed work set with target
 // RPE >= 7 counts. Main-lift work sets also need load >= 50% of reference 1RM.
 export function isHardSet(ex: PlannedExercise, referenceRm?: number): boolean {

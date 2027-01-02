@@ -39,16 +39,6 @@ impl From<api::ApiError> for QalaError {
     }
 }
 
-impl From<core_api::ApiError> for QalaError {
-    fn from(e: core_api::ApiError) -> Self {
-        match e {
-            core_api::ApiError::InvalidInput(m) => QalaError::InvalidInput(m),
-            core_api::ApiError::Evaluation(m) => QalaError::Evaluation(m),
-            core_api::ApiError::Internal(m) => QalaError::Internal(m),
-        }
-    }
-}
-
 /// Envelope version of the JSON boundary; the Kotlin side checks it at startup.
 #[uniffi::export]
 pub fn api_version() -> u32 {
@@ -56,6 +46,12 @@ pub fn api_version() -> u32 {
 }
 
 // qala-core: engine, availability, HLC, derived numbers.
+
+/// The estimated 1RM of one set; the rule is `qala_core::engine::e1rm::e1rm`.
+#[uniffi::export]
+pub fn e1rm(load: f64, reps: f64, rpe: Option<f64>) -> Option<f64> {
+    qala_core::engine::e1rm::e1rm(load, reps, rpe)
+}
 
 #[uniffi::export]
 pub fn log_session(request: String) -> Result<String, QalaError> {
@@ -93,11 +89,6 @@ pub fn weight_trend(request: String) -> Result<String, QalaError> {
 }
 
 #[uniffi::export]
-pub fn classify_day(request: String) -> Result<String, QalaError> {
-    Ok(core_api::classify_day(&request)?)
-}
-
-#[uniffi::export]
 pub fn reason_on(request: String) -> Result<String, QalaError> {
     Ok(core_api::reason_on(&request)?)
 }
@@ -105,11 +96,6 @@ pub fn reason_on(request: String) -> Result<String, QalaError> {
 #[uniffi::export]
 pub fn injured_on(request: String) -> Result<String, QalaError> {
     Ok(core_api::injured_on(&request)?)
-}
-
-#[uniffi::export]
-pub fn guard_exercise(request: String) -> Result<String, QalaError> {
-    Ok(core_api::guard_exercise(&request)?)
 }
 
 #[uniffi::export]
@@ -168,24 +154,14 @@ pub fn choose_next_plates(request: String) -> Result<String, QalaError> {
 }
 
 #[uniffi::export]
-pub fn describe_change(request: String) -> Result<String, QalaError> {
-    Ok(core_api::describe_change(&request)?)
-}
-
-#[uniffi::export]
 pub fn plates_shorthand(request: String) -> Result<String, QalaError> {
     Ok(core_api::plates_shorthand(&request)?)
 }
 
-// Run pipeline (docs/rust-core.md R1). `process_run` is stateless; `RunRecorder` is the first stateful
+// Run pipeline (docs/rust-core.md R1). `RunRecorder` is the first stateful
 // export, an exception to "state in, state out" (DECISIONS S6): the foreground service pushes one fix
 // per call and a JSON round trip of the whole state each time would cost more than the push.
 // Requests and results are documented in `qala_core::run_api`.
-
-#[uniffi::export]
-pub fn process_run(request: String) -> Result<String, QalaError> {
-    Ok(run_api::process_run(&request)?)
-}
 
 /// The live recorder: `new(config)`, then `push_fix` per fix, `advance` to end an open-ended guided
 /// step, `finish` for the batch result. A push or advance after `finish` is an `Evaluation` error.
@@ -247,6 +223,11 @@ pub fn running_flags(request: String) -> Result<String, QalaError> {
     Ok(run_api::running_flags(&request)?)
 }
 
+#[uniffi::export]
+pub fn grade_profile(request: String) -> Result<String, QalaError> {
+    Ok(run_api::grade_profile(&request)?)
+}
+
 // LS++ evaluation API.
 #[uniffi::export]
 pub fn force_evaluate_text(request: String) -> Result<String, QalaError> {
@@ -259,18 +240,8 @@ pub fn change_exercise_name(request: String) -> Result<String, QalaError> {
 }
 
 #[uniffi::export]
-pub fn evaluate_qala_program(request: String) -> Result<String, QalaError> {
-    Ok(api::evaluate_qala_program(&request)?)
-}
-
-#[uniffi::export]
 pub fn qala_settings_to_liftoscript(request: String) -> Result<String, QalaError> {
     Ok(api::qala_settings_to_liftoscript(&request)?)
-}
-
-#[uniffi::export]
-pub fn create_engine_bindings(request: String) -> Result<String, QalaError> {
-    Ok(api::create_engine_bindings(&request)?)
 }
 
 #[uniffi::export]
@@ -294,27 +265,12 @@ pub fn run_update_script_for_entry(request: String) -> Result<String, QalaError>
 }
 
 #[uniffi::export]
-pub fn run_finish_day_script(request: String) -> Result<String, QalaError> {
-    Ok(api::run_finish_day_script(&request)?)
-}
-
-#[uniffi::export]
 pub fn run_all_finish_day_scripts(request: String) -> Result<String, QalaError> {
     Ok(api::run_all_finish_day_scripts(&request)?)
 }
 
-#[uniffi::export]
-pub fn diagnose_planner(request: String) -> Result<String, QalaError> {
-    Ok(api::diagnose_planner(&request)?)
-}
-
-#[uniffi::export]
-pub fn diagnose_script(request: String) -> Result<String, QalaError> {
-    Ok(api::diagnose_script(&request)?)
-}
-
 // Dry run and editor tools. `dry_run` and `unresolved_sets` take a request object; `lint_planner`
-// and `format_planner` take the raw program text, like `diagnose_planner`.
+// and `format_planner` take the raw program text.
 #[uniffi::export]
 pub fn dry_run(request: String) -> Result<String, QalaError> {
     Ok(api::dry_run(&request)?)

@@ -11,7 +11,7 @@
 
 use super::{RunError, RunWorkout, WorkoutStep};
 use crate::js::{js_max, ser_num, ser_opt_num};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// More expanded steps than this are refused (a `repeat` of a billion would not terminate in TS).
 pub const MAX_EXPANDED_STEPS: usize = 10_000;
@@ -26,7 +26,8 @@ pub struct ExpandedStep {
 }
 
 /// Optional overrides; `None` keeps the default.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct GuidedOptions {
     /// Prompt band half-width around the zone (m/s). Default 0.1 (about 10 s/mi).
     pub tolerance_mps: Option<f64>,

@@ -5,8 +5,6 @@ import com.qala.data.model.Availability
 import com.qala.data.model.AvailabilityStatus
 import com.qala.data.model.BodyWeightRecord
 import com.qala.data.model.CheckInRecord
-import com.qala.data.model.DayClass
-import com.qala.data.model.DaySkip
 import com.qala.data.model.LiftEntryRecord
 import com.qala.data.model.LiftSessionRecord
 import com.qala.data.model.LiftSetRecord
@@ -23,7 +21,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -48,7 +45,6 @@ class RustBoundaryTest {
     @Test
     fun libraryVersionEngineReadinessWeekLoadAndWeightTrend() {
         assertEquals(1u, apiVersion())
-        assertTrue(QalaCore.libraryMatches())
 
         val req = BuildEngineStateRequest(
             records = listOf(squatSession(), RunRecord("r1", "2026-10-02T07:05:00-04:00", 8046.7, 2580.0, 2711.5, srpe = 6.0, minutes = 45.0)),
@@ -93,16 +89,13 @@ class RustBoundaryTest {
     @Test
     fun availabilityPlatesAndSessionMusclesFfi() {
         val sick = Availability(AvailabilityStatus.Sick, since = "2026-10-01")
-        assertEquals(DayClass.Shift, QalaCore.classifyDay("2026-10-03", sick, emptyList()))
         assertEquals(SkipReason.Sick, QalaCore.reasonOn("2026-10-03", sick, emptyList()))
-        assertEquals(DayClass.Rest, QalaCore.classifyDay("2026-10-04", Availability(), listOf(DaySkip("2026-10-04", SkipReason.Break))))
         assertTrue(QalaCore.shiftsPlan(SkipReason.Vacation) && !QalaCore.shiftsPlan(SkipReason.Injured))
 
         val plan = QalaCore.planPlates(245.0, 45.0, DefaultLbPlates)
         assertEquals(listOf(45.0, 45.0, 10.0), plan.exact?.perSide)
         assertEquals("per side 45 · 45 · 10", QalaCore.platesShorthand(listOf(45.0, 45.0, 10.0)))
         assertEquals(245.0, QalaCore.roundWeight(243.0, 45.0, DefaultLbPlates), 0.0)
-        assertEquals("take off 5, add 25 each side", QalaCore.describeChange(listOf(45.0, 5.0), listOf(45.0, 25.0)))
         assertEquals(1, QalaCore.chooseNextPlates(listOf(45.0, 25.0), 215.0, 45.0, DefaultLbPlates)?.keptInner)
 
         val squat = QalaCore.exerciseMuscles(listOf("squat")).getValue("squat")!!.targets
@@ -126,7 +119,6 @@ class RustBoundaryTest {
             run
         }
         assertTrue(recorded.distanceM > 100.0 && recorded.points.isNotEmpty())
-        assertEquals(QalaCore.processRun(fixes).distanceM, RunRecorder().use { r -> fixes.forEach(r::pushFix); r.finish() }.distanceM, 1e-6)
         assertThrows(QalaException.InvalidInput::class.java) { RunRecorder(RunOpts(splitM = 0.5)) }
         assertThrows(SerializationException::class.java) { RunRecorder().use { it.pushFix(RunFix(Double.NaN, 47.6, -122.3, 4.0)) } }
     }

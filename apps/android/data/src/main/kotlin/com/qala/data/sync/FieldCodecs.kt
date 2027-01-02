@@ -47,8 +47,6 @@ internal interface FieldCodec<E> {
 
     /** [entity] with one field written. A field this codec does not know leaves it unchanged. */
     fun withField(entity: E, field: String, value: JsonElement): E
-
-    fun isKnown(field: String): Boolean = fields.isEmpty() || field in fields
 }
 
 internal const val DELETED = "deleted"

@@ -1,5 +1,6 @@
 package com.qala.app.plates
 
+import com.qala.app.trimNumber
 import com.qala.data.core.DefaultLbPlates
 import com.qala.data.core.PlateEntry
 import com.qala.data.core.PlateLoad
@@ -20,7 +21,7 @@ class PlatesModelTest {
         assertEquals(250.0, stepTarget(245.0, 1, 45.0), 0.0)
         assertEquals(45.0, stepTarget(50.0, -2, 45.0), 0.0)
         assertEquals(25.0, stepTarget(30.0, -2, 25.0), 0.0)
-        assertEquals(listOf("45", "2.5", "1.25", "0"), listOf(45.0, 2.5, 1.25, 0.0).map(::fmtWeight))
+        assertEquals(listOf("45", "2.5", "1.25", "0"), listOf(45.0, 2.5, 1.25, 0.0).map(::trimNumber))
         assertEquals(listOf("plenty", "1 pair", "0 pairs", "3 pairs"), listOf(PlatePairs.Enough, PlatePairs.Count(1.0), PlatePairs.Count(0.0), PlatePairs.Count(3.0)).map(::pairsText))
 
         val exact = PlateLoad(listOf(45.0, 45.0, 10.0), 100.0, 245.0, 45.0, 0.0)
@@ -50,12 +51,12 @@ class PlatesModelTest {
         )
 
         val loads = listOf(emptyList(), listOf(45.0), listOf(45.0, 45.0, 10.0), listOf(55.0, 55.0, 45.0, 45.0, 25.0), listOf(25.0, 10.0, 5.0, 2.5, 1.25))
-        val sizes = listOf(Triple(300f, 48f, false), Triple(300f, 96f, false), Triple(220f, 96f, false), Triple(360f, 226f, true))
+        val sizes = listOf(300f to 48f, 300f to 96f, 220f to 96f, 360f to 226f)
         for (sz in sizes) for (bar in BarKind.entries) {
-            val (w, h, labelled) = sz
+            val (w, h) = sz
             val depths = loads.map { load ->
-                val layout = plateLayout(load, bar, width = w, height = h, labelled = labelled)
-                for (d in layout.draws) assertTrue(d.top + d.height <= layout.depth + 0.01f && (labelled || d.top >= 0f))
+                val layout = plateLayout(load, bar, width = w, height = h)
+                for (d in layout.draws) assertTrue(d.top + d.height <= layout.depth + 0.01f && d.top >= 0f)
                 layout.floor?.let { assertTrue(it.cy + it.ry <= layout.depth + 0.01f) }
                 if (load.isEmpty()) assertNull(layout.bore) else {
                     val outer = layout.draws.filter { it.sprite.file.startsWith("plate_") }.maxByOrNull { it.z }!!
@@ -69,7 +70,7 @@ class PlatesModelTest {
                 layout.depth
             }
             assertEquals(1, depths.distinct().size)
-            assertEquals(sleeveDepth(h, labelled, bar), depths.first(), 0f)
+            assertEquals(sleeveDepth(h, bar), depths.first(), 0f)
         }
     }
 }

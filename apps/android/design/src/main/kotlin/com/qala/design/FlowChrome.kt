@@ -1,6 +1,5 @@
 package com.qala.design
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +12,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -46,22 +42,14 @@ fun FlowIconButton(
 }
 
 /**
- * The bar pinned under a lifting screen: the ground colour with a hairline above it, clear of the navigation bar (the
- * lifting flow has no tab bar, which is what normally clears it). Holds the screen's one primary action. [onWash] makes
- * it transparent with no hairline, for the screens that sit on the frosted still (S49).
+ * The bar pinned under a lifting screen, on the frosted still (S49), clear of the navigation bar (the lifting flow has no tab
+ * bar, which is what normally clears it). Holds the screen's one primary action.
  */
 @Composable
-fun FlowBottomBar(modifier: Modifier = Modifier, onWash: Boolean = false, content: @Composable () -> Unit) {
-    val c = Qala.colors
+fun FlowBottomBar(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
-            .then(
-                if (onWash) Modifier
-                else Modifier
-                    .background(c.bg)
-                    .drawBehind { drawRect(c.border, Offset.Zero, Size(size.width, QalaTokens.borderWidth.toPx())) },
-            )
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
     ) {

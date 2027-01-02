@@ -61,4 +61,3 @@ body {
   text-transform: uppercase;
   color: var(--fg-muted);
 }
-.mono { font-family: var(--font-mono); }

@@ -2,11 +2,8 @@ package com.qala.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,7 +34,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -97,57 +92,6 @@ private fun StripCell(
             textAlign = TextAlign.Center,
             maxLines = maxLines,
         )
-    }
-}
-
-/**
- * The scale picker (DESIGN 5a): one bordered strip of equal cells, one of them picked, for a value on a scale (recovery
- * 0 to 10, soreness 1 to 4, how long a skip lasts). [selected] is an index into [labels], or null when nothing is
- * picked yet. Each cell is a radio button for TalkBack, spoken as [describe] (the label by default) inside the group
- * named [groupLabel]. A cell is [cellHeight] tall and as wide as the strip allows.
- */
-@Composable
-fun ScalePicker(
-    labels: List<String>,
-    selected: Int?,
-    onPick: (Int) -> Unit,
-    groupLabel: String,
-    modifier: Modifier = Modifier,
-    cellHeight: Dp = 48.dp,
-    describe: (Int) -> String = { labels[it] },
-    fontSize: TextUnit = 14.sp,
-    maxLines: Int = 1,
-) {
-    val c = Qala.colors
-    Row(
-        modifier
-            .fillMaxWidth()
-            .selectableGroup()
-            .semantics { contentDescription = groupLabel }
-            .background(c.bgSurface, StripShape)
-            .clip(StripShape)
-            .border(QalaTokens.borderWidth, c.borderStrong, StripShape),
-    ) {
-        labels.forEachIndexed { i, label ->
-            StripCell(
-                label = label,
-                picked = i == selected,
-                first = i == 0,
-                height = cellHeight,
-                fontSize = fontSize,
-                maxLines = maxLines,
-                modifier = Modifier
-                    .weight(1f)
-                    .selectable(
-                        selected = i == selected,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.RadioButton,
-                        onClick = { onPick(i) },
-                    )
-                    .semantics { contentDescription = describe(i) },
-            )
-        }
     }
 }
 
@@ -229,30 +173,6 @@ fun ChoiceChip(
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
-    }
-}
-
-/** [items] laid out [columns] to a row, each chip taking an equal share: the muscle picker's grid. */
-@Composable
-fun <T> ChipGrid(
-    items: List<T>,
-    columns: Int,
-    groupLabel: String,
-    modifier: Modifier = Modifier,
-    chip: @Composable (T, Modifier) -> Unit,
-) {
-    // One chip fewer to a row at the larger text sizes, so a word like "Marimba" still fits its chip.
-    val perRow = if (LocalDensity.current.fontScale > 1.15f && columns > 2) columns - 1 else columns
-    Column(
-        modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = groupLabel },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items.chunked(perRow).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { item -> chip(item, Modifier.weight(1f)) }
-                repeat(perRow - row.size) { Box(Modifier.weight(1f)) }
-            }
-        }
     }
 }
 

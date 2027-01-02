@@ -120,6 +120,14 @@ export async function proxyChatCompletions(
   return { ok: true, status: res.status, data };
 }
 
+/** The text of a chat completion's first choice, or null when it has none. */
+export function replyText(data: unknown): string | null {
+  const content = (data as {
+    choices?: { message?: { content?: unknown } }[];
+  })?.choices?.[0]?.message?.content;
+  return typeof content === "string" ? content : null;
+}
+
 /** Shape of the HTTP body accepted at POST /api/llm/chat. */
 export interface LlmApiBody {
   messages?: ChatMessage[];

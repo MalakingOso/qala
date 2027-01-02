@@ -18,6 +18,7 @@ import com.qala.data.model.RunZone
 import com.qala.data.model.SettingsRecord
 import com.qala.data.model.SkipReason
 import com.qala.data.model.WeightUnit
+import com.qala.data.model.unitNamed
 import com.qala.data.model.wire
 import com.qala.data.program.Builtins
 import com.qala.data.program.DayExercise
@@ -101,7 +102,7 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
                     val fd = QalaCore.finishDay(program.program, day, lifted.entries, program.settings)
                     check(fd.errors.isEmpty()) { "finish day for $key failed: ${fd.errors}" }
                     check(fd.nextDay == day % program.dayCount + 1) { "finish day moved $day to ${fd.nextDay}" }
-                    sessions += SeededSession(lifted.bundle, day, fd.nextDay, lifted.missed, lifted.rpe9)
+                    sessions += SeededSession(lifted.bundle, day, fd.nextDay)
                     text = fd.plannerText
                     chain = EvaluatedProgram(fd.evaluatedProgram, program.settings, program.dayCount)
                     program = programs.evaluate(text, GzclpProgram.NAME, unit, exerciseData)
@@ -160,10 +161,10 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
 
     // ---- one lift day ----
 
-    private class Completed(val record: LiftEntryRecord, val json: JsonObject, val missed: Int, val rpe9: Int)
+    private class Completed(val record: LiftEntryRecord, val json: JsonObject)
 
     /** One lift day: the session row with its logged sets, and the completed entries for the finish-day script. */
-    private class LiftDay(val bundle: LiftSessionBundle, val entries: List<JsonObject>, val missed: Int, val rpe9: Int)
+    private class LiftDay(val bundle: LiftSessionBundle, val entries: List<JsonObject>)
 
     private fun lift(
         date: LocalDate,
@@ -190,8 +191,6 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
         return LiftDay(
             bundle = LiftSessionBundle(row, completed.map { it.record }),
             entries = completed.map { it.json },
-            missed = completed.sumOf { it.missed },
-            rpe9 = completed.sumOf { it.rpe9 },
         )
     }
 
@@ -204,8 +203,6 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
     private fun complete(entry: JsonObject, ex: DayExercise, k: Int): Completed {
         val tier = ex.key.substringBefore('-')
         val sets = entry.getValue("sets").jsonArray.map { it.jsonObject }
-        var missed = 0
-        var rpe9 = 0
         val logged = ArrayList<LiftSetRecord>()
         val warmups = entry["warmupSets"]?.jsonArray.orEmpty().map { it.jsonObject }
         for (w in warmups) {
@@ -230,8 +227,6 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
                 tier == "t2" -> 7.5
                 else -> 7.0
             }
-            if (got < target) missed += 1
-            if (rpe == 9.0) rpe9 += 1
             val (w, u) = weight(set)
             logged += LiftSetRecord(w, u, got, rpe = rpe, completed = true)
             JsonObject(
@@ -245,8 +240,6 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
         return Completed(
             record = LiftEntryRecord(ex.exerciseId, logged, ex.equipment),
             json = JsonObject(entry + ("sets" to JsonArray(done))),
-            missed = missed,
-            rpe9 = rpe9,
         )
     }
 
@@ -255,7 +248,7 @@ class SeedGenerator(private val programs: ProgramEngine = ProgramEngine()) {
     private fun weight(set: JsonObject): Pair<Double, WeightUnit> {
         val w = set.getValue("weight").jsonObject
         val value = w.getValue("value").jsonPrimitive.doubleOrNull ?: error("weight without a value: $set")
-        return value to if (w.getValue("unit").jsonPrimitive.content == "kg") WeightUnit.Kg else WeightUnit.Lb
+        return value to unitNamed(w.getValue("unit").jsonPrimitive.content)
     }
 
     // ---- runs, weights, ids ----

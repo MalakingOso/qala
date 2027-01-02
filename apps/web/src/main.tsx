@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import "./index.css";
+import "./shared/landing/landing.css";
 import "./theme/surfaces.css";
 import "./theme/desktop.css";
 

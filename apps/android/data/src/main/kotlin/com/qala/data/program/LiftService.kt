@@ -1,17 +1,17 @@
 package com.qala.data.program
 
+import com.qala.data.core.ScriptReadings
 import com.qala.data.core.CatalogExercise
 import com.qala.data.core.ExerciseMuscles
-import com.qala.data.core.changeExerciseName
 import com.qala.data.core.QalaCore
+import com.qala.data.core.changeExerciseName
 import com.qala.data.core.exerciseMuscles
 import com.qala.data.db.LiftSessionWithEntries
 import com.qala.data.db.ProgramEntity
 import com.qala.data.model.BarKind
 import com.qala.data.model.WeightUnit
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import com.qala.data.model.converted
+import com.qala.data.model.unitNamed
 import com.qala.data.repo.NewLiftSession
 import com.qala.data.repo.ProgramAdvance
 import com.qala.data.repo.ProgramRepository
@@ -20,11 +20,13 @@ import com.qala.data.repo.SessionRepository
 import com.qala.data.repo.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import uniffi.qala_ffi.QalaException
 
 /** What the lifter did last time on one exercise: one set of the most recent session that had it. */
-data class LastSet(val weight: Double, val unit: WeightUnit, val reps: Double)
+data class LastSet(val weight: Double, val unit: WeightUnit, val reps: Double, val rpe: Double? = null)
 
 /** The last session's working sets of each lift, by [liftKey]; null for one never lifted. */
 typealias LastLifted = (liftKey: String) -> List<LastSet>?
@@ -35,7 +37,7 @@ fun lastSetsIn(history: List<LiftSessionWithEntries>, key: String): List<LastSet
         if (s.session.stub) continue
         val entry = s.entries.sortedBy { it.entry.position }.firstOrNull { it.entry.liftKey() == key } ?: continue
         val sets = entry.sets.filter { it.completed && !it.warmup }.sortedBy { it.position }
-        if (sets.isNotEmpty()) return sets.map { LastSet(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, it.reps) }
+        if (sets.isNotEmpty()) return sets.map { LastSet(it.weight, unitNamed(it.unit), it.reps, it.rpe) }
     }
     return null
 }
@@ -44,17 +46,13 @@ fun lastSetsIn(history: List<LiftSessionWithEntries>, key: String): List<LastSet
 fun topWeightsIn(history: List<LiftSessionWithEntries>, key: String, unit: WeightUnit, sessions: Int = 4): List<Double> =
     history.asReversed().asSequence()
         .filter { !it.session.stub && !it.session.deleted }
-        .mapNotNull { s -> s.entries.firstOrNull { it.entry.liftKey() == key }?.sets?.filter { it.completed && !it.warmup }?.maxOfOrNull { Math.round(converted(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, unit) * 2) / 2.0 } }
+        .mapNotNull { s -> s.entries.firstOrNull { it.entry.liftKey() == key }?.sets?.filter { it.completed && !it.warmup }?.maxOfOrNull { Math.round(converted(it.weight, unitNamed(it.unit), unit) * 2) / 2.0 } }
         .take(sessions)
         .toList()
         .asReversed()
 
-/** Epley, the engine's fallback shape: a single is itself, and sets past twelve reps say too little about a max. */
-fun e1rmOf(weight: Double, reps: Double): Double? = when {
-    weight <= 0 || reps < 1 || reps > 12 -> null
-    reps <= 1.0 -> weight
-    else -> weight * (1 + reps / 30.0)
-}
+/** The estimated 1RM of one set from its logged [rpe]: the engine's rule (qala-core e1rm.rs). */
+fun e1rmOf(weight: Double, reps: Double, rpe: Double?): Double? = uniffi.qala_ffi.e1rm(weight, reps, rpe)
 
 /** The best estimated 1RM any work set of this lift ever gave, in [unit]; null when it has not been lifted with a weight. */
 fun bestE1rmIn(history: List<LiftSessionWithEntries>, key: String, unit: WeightUnit): Double? =
@@ -62,7 +60,7 @@ fun bestE1rmIn(history: List<LiftSessionWithEntries>, key: String, unit: WeightU
         .filter { !it.session.stub && !it.session.deleted }
         .flatMap { s -> s.entries.asSequence().filter { it.entry.liftKey() == key } }
         .flatMap { it.sets.asSequence().filter { set -> set.completed && !set.warmup } }
-        .mapNotNull { e1rmOf(converted(it.weight, if (it.unit == "kg") WeightUnit.Kg else WeightUnit.Lb, unit), it.reps.toDouble()) }
+        .mapNotNull { e1rmOf(converted(it.weight, unitNamed(it.unit), unit), it.reps, it.rpe) }
         .maxOrNull()
 
 /** What holds a plan's loads to the last ones lifted ([heldToLast]): [history] for the Exciting Lift, null for any other plan. */
@@ -70,7 +68,7 @@ fun heldBy(programId: String?, history: List<LiftSessionWithEntries>): LastLifte
     if (programId != Builtins.ExcitingLift.id) null else { key -> lastSetsIn(history, key) }
 
 /** A program day with what the lifting screens need around it. Built once when a workout opens. */
-class PlannedDay(
+class WorkoutDay(
     val programId: String,
     val plan: LiftPlan,
     val unit: WeightUnit,
@@ -142,7 +140,7 @@ sealed interface PlanSwap {
 }
 
 /** A lift to name in a plan: a library exercise on one piece of equipment, with the display names that put it in text. */
-class PlanLift(val exercise: CatalogExercise, val equipment: String?, private val equipmentNames: Map<String, String>) {
+class SwapLift(val exercise: CatalogExercise, val equipment: String?, private val equipmentNames: Map<String, String>) {
     /** The lift's key in LS++'s `exerciseData` and in the history lookups. */
     val key: String get() = liftKey(exercise.id, equipment ?: exercise.defaultEquipment)
 
@@ -221,13 +219,13 @@ class LiftService(
     suspend fun activeProgramId(): String? = programs.active.first()?.id
 
     /** The 1-based [day] of the active program, ready to lift; null with no program or when the day uses no exercise. */
-    suspend fun plan(day: Int): PlannedDay? = withContext(env.work) {
+    suspend fun plan(day: Int): WorkoutDay? = withContext(env.work) {
         val l = load() ?: return@withContext null
         buildPlannedDay(l.program.id, l.program.name, l.evaluated, day, l.unit, l.mainLifts, l.exerciseData)
     }
 
     /** The 1-based [day] (`1..3`) of the built-in vacation bodyweight program, ready to lift. */
-    suspend fun planVacation(day: Int): PlannedDay? = withContext(env.work) {
+    suspend fun planVacation(day: Int): WorkoutDay? = withContext(env.work) {
         val s = settings.settings.first()
         val emptyData = JsonObject(emptyMap())
         val evaluated = engine.evaluate(VacationProgram.TEXT, VacationProgram.NAME, s.unit, emptyData)
@@ -242,13 +240,13 @@ class LiftService(
         unit: WeightUnit,
         mainLifts: List<String>,
         exerciseData: JsonObject,
-    ): PlannedDay? {
+    ): WorkoutDay? {
         val ids = engine.usedExercises(evaluated, day).map { it.exerciseId }
         val muscles = QalaCore.exerciseMuscles(ids)
         val history = sessions.liftSessions.first()
         val plan = engine.liftPlan(evaluated, day, programName, unit, heldBy(programId, history)) { id -> exerciseClassOf(id, mainLifts, muscles[id]) }
             ?: return null
-        return PlannedDay(
+        return WorkoutDay(
             programId = programId,
             plan = plan,
             unit = unit,
@@ -279,8 +277,9 @@ class LiftService(
      * new program text and any 1RM they changed. A session already stored under the same id is left alone, so a
      * finish that landed before a crash is not run again. When the scripts fail, or the program is not the one the
      * workout was built from, the session is still saved and the program stays as it was; [FinishOutcome.errors] says why.
+     * [readings] are today's, by exercise key, for scripts that read `readiness`, `prs`, `soreness` or `fatigueLocal`.
      */
-    suspend fun finish(lifted: LiftedSession): FinishOutcome = withContext(env.work) {
+    suspend fun finish(lifted: LiftedSession, readings: Map<String, ScriptReadings> = emptyMap()): FinishOutcome = withContext(env.work) {
         if (sessions.exists(lifted.sessionId)) return@withContext FinishOutcome(lifted.sessionId, saved = false, advanced = false, nextDay = null)
         if (lifted.programId == VacationProgram.ID) {
             val unit = settings.settings.first().unit
@@ -295,14 +294,16 @@ class LiftService(
             try {
                 val held = l.program.id == Builtins.ExcitingLift.id
                 val prescribed = engine.usedExercises(l.evaluated, lifted.day).associateBy { it.key }
+                val byEntry = HashMap<String, ScriptReadings>()
                 val entries = lifted.exercises
                     .filter { ex -> !ex.added && ex.sets.any { it != null } }
                     .map { ex ->
                         val done = completeEntry(ex.entry, ex.sets, l.unit)
+                        readings[ex.key]?.let { r -> done["programExerciseId"]?.jsonPrimitive?.content?.let { byEntry[it] = r } }
                         val own = prescribed[ex.key]?.takeIf { held }
                         if (own == null) done else withProgramWeights(done, engine.entryFor(l.evaluated, lifted.day, own))
                     }
-                val fd = engine.finishDay(l.evaluated, lifted.day, entries)
+                val fd = engine.finishDay(l.evaluated, lifted.day, entries, byEntry)
                 errors += fd.errors
                 if (fd.errors.isEmpty()) {
                     advance = ProgramAdvance(
@@ -326,7 +327,7 @@ class LiftService(
      * starts from. Nothing is written unless the renamed program evaluates without new errors, no longer uses [from] and uses [to]; [to] must
      * not already be somewhere in the plan, or two lifts would merge into one and share its progress. Returns what was done.
      */
-    suspend fun swapInPlan(from: PlanLift, to: PlanLift, fiveRepWeight: Double?): PlanSwap = withContext(env.work) {
+    suspend fun swapInPlan(from: SwapLift, to: SwapLift, fiveRepWeight: Double?): PlanSwap = withContext(env.work) {
         val l = load() ?: return@withContext PlanSwap.Refused("There is no program to change.")
         if (from.key == to.key) return@withContext PlanSwap.Refused("That is the same lift.")
         fun keysOf(p: EvaluatedProgram) = (1..p.dayCount).flatMap { d -> engine.usedExercises(p, d) }.map { liftKey(it.exerciseId, it.equipment) }.toSet()
@@ -352,15 +353,7 @@ class LiftService(
         if (errorCount(after) > errorCount(l.evaluated)) return@withContext PlanSwap.Refused("The renamed plan has errors, so nothing was changed.")
         val used = keysOf(after)
         if (from.key in used || to.key !in used) return@withContext PlanSwap.Refused("Some lines could not be renamed, so nothing was changed.")
-        val data = fiveRepWeight?.let { w ->
-            val rm1 = buildJsonObject {
-                // Rounded up, as the starting-weights step does: LS++ rounds a prescribed weight down to the plates.
-                put("value", Math.ceil(w / Builtins.FiveRepShare * 100) / 100.0)
-                put("unit", l.unit.name.lowercase())
-            }
-            val entry = l.exerciseData[to.key] as? JsonObject ?: JsonObject(emptyMap())
-            JsonObject(l.exerciseData + (to.key to JsonObject(entry + ("rm1" to rm1))))
-        }
+        val data = fiveRepWeight?.let { withOneRepMax(l.exerciseData, to.key, it, Builtins.FiveRepShare, l.unit) }
         programs.swapExercise(l.program.id, text, data)
         PlanSwap.Swapped
     }

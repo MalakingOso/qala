@@ -19,6 +19,21 @@ enum class WeightUnit {
     @SerialName("kg") Kg,
 }
 
+/** Pounds in a kilogram. */
+const val LbPerKg = 2.2046226218
+
+/** The unit a stored "kg" or "lb" names; pounds for anything else. */
+fun unitNamed(name: String?): WeightUnit = if (name == "kg") WeightUnit.Kg else WeightUnit.Lb
+
+fun converted(v: Double, from: WeightUnit, to: WeightUnit): Double = when {
+    from == to -> v
+    from == WeightUnit.Kg -> v * LbPerKg
+    else -> v / LbPerKg
+}
+
+/** [converted] to the nearest half unit, the step a weight to lift is offered in; a weight already in [to] is left alone. */
+fun convertedToHalf(v: Double, from: WeightUnit, to: WeightUnit): Double = if (from == to) v else Math.round(converted(v, from, to) * 2) / 2.0
+
 /** One logged set. Weight is in `unit`; the adapter converts every set to the user's unit. */
 @Serializable
 data class LiftSetRecord(
@@ -191,10 +206,3 @@ data class Availability(
     val vacationWorkout: Boolean = false,
 )
 
-/** How the plan treats a day (`DayClass`): training as usual, a rest day in place, or pushed out. */
-@Serializable
-enum class DayClass {
-    @SerialName("train") Train,
-    @SerialName("rest") Rest,
-    @SerialName("shift") Shift,
-}

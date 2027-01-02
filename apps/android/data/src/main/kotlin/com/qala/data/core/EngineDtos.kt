@@ -45,8 +45,6 @@ data class EngineStateView(
     val fitness: Map<String, Double> = emptyMap(),
     /** G_m per muscle. */
     val fatigueMuscle: Map<String, Double> = emptyMap(),
-    /** D_m per muscle, tau 5 days. */
-    val fatigueDamage: Map<String, Double> = emptyMap(),
     /** G_s, tau 10 days. */
     val fatigueSystemic: Double = 0.0,
     /** F_run, tau 42 days. */
@@ -58,6 +56,19 @@ data class EngineStateView(
 /** A number on a day: an e1RM observation, a weigh-in, a day's readiness. */
 @Serializable
 data class DatedValue(val date: String, val value: Double)
+
+/** Today's readings for one exercise, as a finish-day script reads them. A null leaves the script's default. */
+@Serializable
+data class ScriptReadings(
+    /** 0 to 1. */
+    val readiness: Double? = null,
+    /** The check-in's recovery tap, 0 to 10. */
+    val prs: Double? = null,
+    /** The worst soreness on the lift's target muscles, 1 to 4. */
+    val soreness: Int? = null,
+    /** The highest local fatigue on those muscles, 0 to 1. */
+    val fatigueLocal: Double? = null,
+)
 
 @Serializable
 data class ReadinessSummaryRequest(

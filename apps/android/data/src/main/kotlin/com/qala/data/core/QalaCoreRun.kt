@@ -1,11 +1,12 @@
 package com.qala.data.core
 
 import com.qala.data.QalaJson
+import com.qala.data.model.GradeSegment
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import uniffi.qala_ffi.RunRecorder as FfiRunRecorder
-import uniffi.qala_ffi.processRun as ffiProcessRun
+import uniffi.qala_ffi.gradeProfile as ffiGradeProfile
 
 // ---- run pipeline (qala-core run/; docs/rust-core.md R1) ----
 // The Rust port is the pipeline (the TS oracle was deleted, S28); these DTOs are its Kotlin face,
@@ -217,15 +218,7 @@ data class ProcessedRun(
 )
 
 @Serializable
-private data class ProcessRunRequest(val fixes: List<RunFix>, val opts: RunOpts? = null)
-
-@Serializable
 private data class RecorderRequest(val opts: RunOpts? = null)
-
-/** The whole pipeline over stored fixes (the Summary screen, a recomputation after a filter change). */
-fun QalaCore.processRun(fixes: List<RunFix>, opts: RunOpts? = null): ProcessedRun = call(
-    ProcessRunRequest.serializer(), ProcessedRun.serializer(), ProcessRunRequest(fixes, opts), ::ffiProcessRun,
-)
 
 /**
  * The live recorder behind the foreground service: push one fix at a time and get the events and live
@@ -261,3 +254,19 @@ class RunRecorder(opts: RunOpts? = null) : AutoCloseable {
 
 @Serializable
 private data class TickRequest(val elapsedSec: Double)
+
+@Serializable
+private data class HeightPoint(val distM: Double, val ele: Double? = null, val gap: Boolean = false)
+
+@Serializable
+private data class GradeRequest(val points: List<HeightPoint>)
+
+/** A run's grade profile, and the metres it descended on grades steeper than -5%. */
+@Serializable
+data class Grades(val gradeProfile: List<GradeSegment>, val descentM: Double)
+
+/** The grades of a replayed run whose points carry terrain heights; an empty profile when too few do. */
+fun QalaCore.grades(points: List<RunPoint>): Grades {
+    val request = request(GradeRequest.serializer(), GradeRequest(points.map { HeightPoint(it.distM, it.ele, it.gap) }))
+    return QalaJson.decodeFromJsonElement(Grades.serializer(), unwrap(ffiGradeProfile(request)))
+}

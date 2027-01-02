@@ -8,80 +8,7 @@
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use std::collections::BTreeMap;
 
-/// `Math.round`: halves round toward +infinity, so `-2.5` becomes `-2` (Rust's `f64::round`
-/// gives `-3`). This is `(x + 0.5).floor()` computed without the addition, which can round up
-/// for `0.49999999999999994` and for odd integers at or beyond 2^52. NaN and infinities pass
-/// through. A result of zero is always `+0` (JS gives `-0` for inputs in `[-0.5, 0)`; both print
-/// as `0` in JSON and compare equal).
-pub fn js_round(x: f64) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    let f = x.floor();
-    if x - f >= 0.5 {
-        f + 1.0
-    } else {
-        f
-    }
-}
-
-/// `Math.max(a, b)`: NaN if either side is NaN (Rust's `f64::max` would drop it).
-pub fn js_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a > b || (a == b && b.is_sign_negative()) {
-        // `Math.max(-0, 0)` is `0`, so a negative-signed zero loses to a positive one.
-        a
-    } else {
-        b
-    }
-}
-
-/// `Math.min(a, b)`: NaN if either side is NaN (Rust's `f64::min` would drop it).
-pub fn js_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else if a < b || (a == b && a.is_sign_negative()) {
-        // `Math.min(0, -0)` is `-0`.
-        a
-    } else {
-        b
-    }
-}
-
-/// JS truthiness of a number: false for 0, -0 and NaN.
-pub fn js_truthy(x: f64) -> bool {
-    x != 0.0 && !x.is_nan()
-}
-
-/// `Number.isInteger`: finite with no fractional part.
-pub fn js_is_integer(x: f64) -> bool {
-    x.is_finite() && x.fract() == 0.0
-}
-
-/// True for the characters JS `\s` matches (differs from `char::is_whitespace` on U+0085 and
-/// U+FEFF).
-pub fn is_js_whitespace(c: char) -> bool {
-    matches!(
-        c,
-        '\u{9}'
-            | '\u{a}'
-            | '\u{b}'
-            | '\u{c}'
-            | '\u{d}'
-            | '\u{20}'
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
+pub use qala_lspp::js::{is_js_whitespace, js_max, js_min, js_round, js_truthy_num as js_truthy};
 
 // ---------------------------------------------------------------------------
 // serde helpers: write numbers the way JSON.stringify does
@@ -162,26 +89,6 @@ impl serde::Serialize for Row3<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn js_math_and_whitespace() {
-        for (x, want) in [
-            (2.5, 3.0), (0.5, 1.0), (-0.5, 0.0), (-1.5, -1.0), (-6.5, -6.0),
-            (-6.75, -7.0), (0.49999999999999994, 0.0), (-0.49999999999999994, 0.0),
-            (4_503_599_627_370_497.0, 4_503_599_627_370_497.0),
-            (f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY),
-        ] {
-            assert_eq!(js_round(x), want, "{x}");
-        }
-        assert!(js_round(f64::NAN).is_nan());
-        assert!(js_max(f64::NAN, 1.0).is_nan() && js_min(1.0, f64::NAN).is_nan());
-        assert!(js_max(-0.0, 0.0).is_sign_positive() && js_max(0.0, -0.0).is_sign_positive());
-        assert!(js_min(0.0, -0.0).is_sign_negative() && js_min(-0.0, 0.0).is_sign_negative());
-        assert!(!js_truthy(0.0) && !js_truthy(-0.0) && !js_truthy(f64::NAN) && js_truthy(-3.0));
-        assert!(js_is_integer(5.0) && js_is_integer(-0.0) && !js_is_integer(5.5) && !js_is_integer(f64::INFINITY));
-        assert!(is_js_whitespace(' ') && is_js_whitespace('\u{a0}') && is_js_whitespace('\u{feff}'));
-        assert!(!is_js_whitespace('\u{85}') && !is_js_whitespace('_'));
-    }
 
     #[test]
     fn ser_num_format() {

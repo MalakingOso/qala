@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn unresolved_sets_blank_seeded_fixed_multiweek_and_mixed() {
         let s = settings_named("lb");
-        let prog = |t: &str| runtime::force_evaluate_text(t, "t", &s, &mut SequentialUid::new());
+        let prog = |t: &str| runtime::force_evaluate_text(t, "t", &s, &mut SequentialUid::starting_at(0));
 
         let u = unresolved_sets(&prog("# Week 1\n## Day 1\nSplit Squat / 3x8 ?+\nBench Press / 3x5 100lb\n"));
         assert_eq!(u.len(), 3);

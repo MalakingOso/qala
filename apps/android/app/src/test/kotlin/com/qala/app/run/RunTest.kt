@@ -96,6 +96,7 @@ class RunTest {
             override suspend fun insert(fix: RunFixEntity): Long = 0L
             override suspend fun fixes(runId: String): List<RunFixEntity> = if (runId == "r1") rows else emptyList()
             override suspend fun advanceLast(runId: String) {}
+            override suspend fun setEle(runId: String, tMs: Long, ele: Double?) {}
             override suspend fun deleteRun(runId: String) {}
         }
         val expected = RunFeed(null, start).use { feed ->

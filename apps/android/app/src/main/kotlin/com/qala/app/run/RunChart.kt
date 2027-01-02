@@ -1,6 +1,5 @@
 package com.qala.app.run
 
-import com.qala.design.KitSwitch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,12 +29,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.qala.app.today.distanceUnit
+import com.qala.app.distanceUnit
 import com.qala.data.core.ProcessedRun
 import com.qala.data.model.WeightUnit
 import com.qala.design.CapsText
 import com.qala.design.Kit
 import com.qala.design.KitBox
+import com.qala.design.KitSwitch
 import com.qala.design.KitType
 import com.qala.design.QalaText
 import kotlin.math.roundToInt
@@ -44,7 +44,6 @@ import kotlin.math.roundToInt
 private class Sample(val distM: Double, val sec: Double, val pace: Double?, val hr: Double?, val ele: Double?)
 
 private const val Samples = 40
-private const val Title = "Pace, heart rate and elevation"
 
 /** [Samples] places evenly spaced in distance. The pace is over the stretch to each side, so GPS noise does not jag the line. */
 private fun samples(run: ProcessedRun): List<Sample> {
@@ -68,13 +67,16 @@ internal fun RunChartCard(run: ProcessedRun, unit: WeightUnit, said: String) {
     var table by rememberSaveable { mutableStateOf(false) }
     var at by remember { mutableIntStateOf(Samples / 2) }
     fun pace(s: Sample) = paceText(s.pace, unit)
+    // Right after a run there are no heights yet, and not every run had a strap.
+    val title = listOfNotNull("Pace", "heart rate".takeIf { data.any { it.hr != null } }, "elevation".takeIf { data.any { it.ele != null } })
+        .let { if (it.size == 3) "${it[0]}, ${it[1]} and ${it[2]}" else it.joinToString(" and ") }
     KitBox(
-        Title,
+        title,
         trailing = {
             KitSwitch(
                 "Chart", "Table", table,
                 { table = !table },
-                Modifier.semantics { contentDescription = "Show $Title as a ${if (table) "chart" else "table"}" },
+                Modifier.semantics { contentDescription = "Show $title as a ${if (table) "chart" else "table"}" },
             )
         },
     ) {
@@ -83,14 +85,14 @@ internal fun RunChartCard(run: ProcessedRun, unit: WeightUnit, said: String) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.SpaceBetween) {
                     QalaText(elapsedText(s.sec), style = KitType.ui(13f), color = Kit.Cream)
                     QalaText(
-                        listOfNotNull(pace(s), s.hr?.let { "${it.toInt()} bpm" }, s.ele?.let { "${it.toInt()} m" }).joinToString(" · "),
+                        listOfNotNull(pace(s), s.hr?.let { "${it.toInt()} bpm" }, s.ele?.let { heightText(it, unit) }).joinToString(" · "),
                         style = KitType.mono(13f, FontWeight.Medium),
                         color = Kit.Cream,
                     )
                 }
             }
         } else {
-            Column(Modifier.clearAndSetSemantics { contentDescription = said }) {
+            Column(Modifier.clearAndSetSemantics { contentDescription = "$title along the run. $said" }) {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     QalaText("${distanceText(data[at].distM, unit)} ${distanceUnit(unit)}", style = KitType.mono(11.5f, FontWeight.Medium), color = Kit.Cream)
                     QalaText("drag to read", style = KitType.mono(11.5f), color = Kit.Sand)

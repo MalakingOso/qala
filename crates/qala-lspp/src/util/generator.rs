@@ -20,9 +20,6 @@ pub struct SequentialUid {
 }
 
 impl SequentialUid {
-    pub fn new() -> Self {
-        Self::default()
-    }
 
     pub fn starting_at(counter: u64) -> Self {
         SequentialUid { counter }
@@ -48,7 +45,7 @@ mod tests {
 
     #[test]
     fn uid_sources() {
-        let mut a = SequentialUid::new();
+        let mut a = SequentialUid::starting_at(0);
         assert_eq!((a.generate_uid(6), a.generate_uid(6)), ("aaaaaa".into(), "aaaaab".into()));
         let mut b = SequentialUid::starting_at(26);
         assert_eq!((b.generate_uid(3), b.generate_uid(0)), ("aba".into(), "".into()));

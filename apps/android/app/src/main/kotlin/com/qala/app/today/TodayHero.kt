@@ -1,7 +1,11 @@
 package com.qala.app.today
 
+import com.qala.app.distanceIn
+import com.qala.app.distanceUnit
 import com.qala.app.run.inUnits
-import com.qala.app.workout.PlateMath
+import com.qala.app.trimNumber
+import com.qala.app.unitName
+import com.qala.app.plates.PlateMath
 import com.qala.data.engine.EngineSnapshot
 import com.qala.data.model.BarLoad
 import com.qala.data.today.DayStage
@@ -26,7 +30,6 @@ class HeroFigure(val value: String, val unit: String?, val times: String? = null
  * [ctaEnabled] is then false, so the preview is read-only.
  */
 data class Hero(
-    val stage: StageId,
     val kicker: String,
     val title: String,
     val subtitle: String? = null,
@@ -67,12 +70,12 @@ fun heroFor(
     val isNow = viewing == nowIndex
     val kicker = kicker(stage, plan.label(stage.id), isNow)
     val done = doneLine(stage, use24h)
-    val whole = if (isNow && !resume) dayDoneHero(plan, stage.id, use24h) else null
+    val whole = if (isNow && !resume) dayDoneHero(plan, use24h) else null
     val hero = whole ?: when (stage.id) {
         StageId.CHECK_IN -> noProgramPointer(plan, when (stage.state) {
             StageState.DONE -> {
                 val base = Hero(
-                    stage.id, kicker, "Checked in",
+                    kicker, "Checked in",
                     lines = listOfNotNull(done, readinessLine(snapshot.readiness, checkedIn = true)),
                 )
                 vacationHeroOverlay(base, snapshot, vacationAction)
@@ -80,7 +83,7 @@ fun heroFor(
             StageState.SKIPPED -> skipped(stage.id, kicker)
             else -> {
                 val base = Hero(
-                    stage.id, kicker, "Check-in",
+                    kicker, "Check-in",
                     lines = listOf(checkInLine(plan)),
                     cta = Cta("Start", Destination.CheckIn, CtaIcon.CircleCheck),
                     ctaEnabled = isNow,
@@ -94,13 +97,13 @@ fun heroFor(
         })
 
         StageId.WARM_UP -> when (stage.state) {
-            StageState.DONE -> Hero(stage.id, kicker, "Warm-up done", lines = listOfNotNull(done))
+            StageState.DONE -> Hero(kicker, "Warm-up done", lines = listOfNotNull(done))
             StageState.SKIPPED -> skipped(stage.id, kicker)
             else -> if (plan.programDay == null) {
-                noProgram(stage.id, kicker, "Warm-up", isNow)
+                noProgram(kicker, "Warm-up", isNow)
             } else {
                 Hero(
-                    stage.id, kicker, "Warm-up",
+                    kicker, "Warm-up",
                     subtitle = snapshot.liftHero?.let { "Before ${it.exerciseName.lowercase()} day" },
                     lines = listOf("Get the joints moving, then ramp up to the first working set."),
                     cta = Cta("Start warm-up", Destination.WarmUp, CtaIcon.Flame),
@@ -111,17 +114,17 @@ fun heroFor(
 
         StageId.LIFT, StageId.SECOND_LIFT -> when (stage.state) {
             StageState.DONE -> Hero(
-                stage.id, kicker, "${plan.label(stage.id)} done",
+                kicker, "${plan.label(stage.id)} done",
                 // The snapshot's hero is the session that is up, which on a two-a-day need not be this one.
                 subtitle = snapshot.liftHero?.takeIf { plan.secondDay == null }?.let { "${it.dayName}, ${it.exerciseName.lowercase()} day" },
                 lines = listOfNotNull(done),
             )
-            StageState.SKIPPED -> Hero(stage.id, kicker, "${plan.label(stage.id)} skipped", lines = listOf("Not logged today. The plan carries on."))
+            StageState.SKIPPED -> Hero(kicker, "${plan.label(stage.id)} skipped", lines = listOf("Not logged today. The plan carries on."))
             else -> liftHero(snapshot, plan, stage.id, kicker, isNow)
         }
 
         StageId.RUN -> when (stage.state) {
-            StageState.DONE -> Hero(stage.id, kicker, "Run done", lines = listOfNotNull(done))
+            StageState.DONE -> Hero(kicker, "Run done", lines = listOfNotNull(done))
             StageState.SKIPPED -> skipped(stage.id, kicker)
             else -> runHero(snapshot, plan, kicker, isNow)
         }
@@ -148,12 +151,12 @@ fun heroFor(
  * The end of the day: nothing is left to do and at least one session was logged, so the hero stops talking about the last
  * stage and says the day is done. Null on any other day, a rest day and a day skipped outright among them.
  */
-private fun dayDoneHero(plan: TodayPlan, at: StageId, use24h: Boolean): Hero? {
+private fun dayDoneHero(plan: TodayPlan, use24h: Boolean): Hero? {
     if (plan.stages.any { it.state != StageState.DONE && it.state != StageState.SKIPPED }) return null
     val sessions = plan.stages.filter { it.id == StageId.LIFT || it.id == StageId.SECOND_LIFT || it.id == StageId.RUN }
     if (sessions.none { it.state == StageState.DONE }) return null
     return Hero(
-        at, "", "Day done",
+        "", "Day done",
         // One line to a session: what it was, and when it was finished or that it was skipped.
         subtitle = sessions.joinToString("\n") { session ->
             val said = if (session.state == StageState.SKIPPED) "skipped" else {
@@ -188,13 +191,13 @@ private fun doneLine(stage: DayStage, use24h: Boolean): String? =
     if (stage.state == StageState.DONE) stage.doneAtMs?.let { doneAt(it, stage.doneOffsetMin ?: 0, use24h) } else null
 
 private fun skipped(id: StageId, kicker: String) =
-    Hero(id, kicker, "${id.label} skipped", lines = listOf("Not logged today. The plan carries on."))
+    Hero(kicker, "${id.label} skipped", lines = listOf("Not logged today. The plan carries on."))
 
 /** What an injury does to a lift day, in a sentence: the day still lifts, around the muscle. Today's hero and the Plan day say it the same way. */
 fun injuredLine(muscle: String): String = "Adjusted around your ${muscleName(muscle)}. Direct work for it is off."
 
-private fun noProgram(id: StageId, kicker: String, title: String, live: Boolean) = Hero(
-    id, kicker, title,
+private fun noProgram(kicker: String, title: String, live: Boolean) = Hero(
+    kicker, title,
     lines = listOf("No program yet. Choose one in Plan and Today shows your warm-up and lift."),
     cta = Cta("Open Plan", Destination.Plan),
     ctaEnabled = live,
@@ -237,16 +240,16 @@ private fun checkInLine(plan: TodayPlan): String = when {
 
 private fun liftHero(snapshot: EngineSnapshot, plan: TodayPlan, id: StageId, kicker: String, live: Boolean): Hero {
     val hero = if (id == StageId.SECOND_LIFT) snapshot.secondHero ?: snapshot.liftHero else snapshot.liftHero
-    if (plan.programDay == null) return noProgram(id, kicker, "Lift", live)
+    if (plan.programDay == null) return noProgram(kicker, "Lift", live)
     if (hero == null) {
         return Hero(
-            id, kicker, "Lift",
+            kicker, "Lift",
             lines = listOf("The program has nothing prescribed for this day."),
         )
     }
     val top = hero.topSet
     return Hero(
-        id, kicker, hero.dayName,
+        kicker, hero.dayName,
         subtitle = "${hero.exerciseName} day",
         figure = if (top.weight == null) {
             HeroFigure(trimNumber(top.reps), "reps")
@@ -286,7 +289,7 @@ private fun runHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, l
                 r.hybridNote,
             )
             Hero(
-                StageId.RUN, kicker, r.label,
+                kicker, r.label,
                 subtitle = subtitle,
                 figure = figure,
                 lines = lines,
@@ -298,7 +301,7 @@ private fun runHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, l
         next != null -> {
             val r = next.plan
             Hero(
-                StageId.RUN, kicker, "No run today",
+                kicker, "No run today",
                 lines = listOf("Your next run is ${dayWord(plan.date, next.date)}: ${r.label.lowercase()}, ${runSize(unit, r)}."),
                 cta = cta("Start a run"),
                 ctaEnabled = live || first,
@@ -306,7 +309,7 @@ private fun runHero(snapshot: EngineSnapshot, plan: TodayPlan, kicker: String, l
         }
 
         else -> Hero(
-            StageId.RUN, kicker, "No run planned",
+            kicker, "No run planned",
             lines = listOf("Plan a run and it shows here. You can still start one."),
             cta = cta("Start a run"),
             ctaEnabled = live || first,

@@ -1,7 +1,5 @@
 package com.qala.app.stats
 
-import com.qala.design.KitSwitch
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,16 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,7 +26,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,15 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.qala.app.LocalAppContainer
@@ -64,9 +50,9 @@ import com.qala.app.charts.ReadinessRing
 import com.qala.app.today.againstAverage
 import com.qala.app.today.parseBodyWeightKg
 import com.qala.app.today.scorePoints
-import com.qala.app.today.trimNumber
-import com.qala.app.today.unitName
-import com.qala.app.today.weightIn
+import com.qala.app.trimNumber
+import com.qala.app.unitName
+import com.qala.app.weightIn
 import com.qala.data.core.DatedValue
 import com.qala.data.db.BodyWeightEntity
 import com.qala.data.engine.EngineSnapshot
@@ -77,8 +63,10 @@ import com.qala.data.stats.Stats
 import com.qala.design.CapsText
 import com.qala.design.Kit
 import com.qala.design.KitBox
+import com.qala.design.KitField
 import com.qala.design.KitLink
 import com.qala.design.KitRow
+import com.qala.design.KitSwitch
 import com.qala.design.KitTitle
 import com.qala.design.KitType
 import com.qala.design.LocalBarClearance
@@ -90,7 +78,6 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -213,45 +200,12 @@ private fun LogWeightCard(unit: WeightUnit, latest: LatestWeight?) {
             Modifier.padding(bottom = 6.dp), KitType.mono(11.5f), Qala.colors.fgMuted,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            WeightField(text, { text = it }, latest?.let { weightIn(unit, it.kg) } ?: "0.0", "Body weight in $word", save, Modifier.weight(1f).focusRequester(field))
+            KitField(text, { text = it }, latest?.let { weightIn(unit, it.kg) } ?: "0.0", "Body weight in $word", Modifier.weight(1f).focusRequester(field), KeyboardType.Decimal, save)
             QalaText(word, style = KitType.ui(14f), color = Qala.colors.fg)
             // The button fills the width it is offered, so it is told to take only what its label needs.
             PrimaryButton("Log", save, Modifier.width(IntrinsicSize.Max).height(44.dp))
         }
     }
-}
-
-/** `.q-search`: the outlined pill a weight is typed in. [label] is what TalkBack calls it. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun WeightField(value: String, onValueChange: (String) -> Unit, placeholder: String, label: String, onDone: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Qala.colors
-    val bringIntoView = remember { BringIntoViewRequester() }
-    val scope = rememberCoroutineScope()
-    val style = KitType.ui(14f)
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier
-            .bringIntoViewRequester(bringIntoView)
-            // The keyboard slides in after focus lands and shrinks the scroll area; once it has, show the whole field.
-            .onFocusChanged { if (it.isFocused) scope.launch { delay(350); bringIntoView.bringIntoView() } }
-            .border(2.dp, c.fg, RoundedCornerShape(22.dp))
-            .semantics { contentDescription = label }
-            .heightIn(min = 42.dp)
-            .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
-        textStyle = style.copy(color = c.fg),
-        singleLine = true,
-        cursorBrush = SolidColor(c.fg),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        decorationBox = { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) QalaText(placeholder, style = style, color = c.fgMuted, maxLines = 1)
-                inner()
-            }
-        },
-    )
 }
 
 private const val PastShown = 8
@@ -306,7 +260,7 @@ private fun WeighInRow(row: BodyWeightEntity, unit: WeightUnit, open: Boolean, l
     FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val centre = Modifier.align(Alignment.CenterVertically)
         QalaText(dayLabel(row.date), centre.weight(1f), KitType.ui(14f, FontWeight.SemiBold), c.fg)
-        WeightField(text, { text = it }, weightIn(unit, row.kg), "Body weight in $word", { save() }, centre.width(90.dp))
+        KitField(text, { text = it }, weightIn(unit, row.kg), "Body weight in $word", centre.width(90.dp), KeyboardType.Decimal) { save() }
         SecondaryButton("Save", { save() }, centre.height(44.dp), small = true, enabled = kg != null)
         // The mock's `.q-alt.danger`: the same outlined pill with its word in the red that reads on a card.
         val pill = RoundedCornerShape(Kit.PillRadius)

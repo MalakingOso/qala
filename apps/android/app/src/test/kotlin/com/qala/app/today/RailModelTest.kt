@@ -1,5 +1,6 @@
-package com.qala.design
+package com.qala.app.today
 
+import com.qala.design.StageDotState
 import com.qala.design.StageDotState.Done
 import com.qala.design.StageDotState.Later
 import com.qala.design.StageDotState.Now

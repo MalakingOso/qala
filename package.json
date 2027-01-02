@@ -12,10 +12,12 @@
     "build:android": "bash -c 'source scripts/android-env.sh && apps/android/gradlew -p apps/android assembleDebug'",
     "gen:android": "bun scripts/tokens_to_kotlin.ts && bun scripts/lucide_to_kotlin.ts && bun scripts/plates_to_android.ts",
     "gen:android-gear": "bun scripts/gear_to_kotlin.ts",
-    "tiles:extract": "bun scripts/tiles_extract.ts",
-    "dem:fetch": "bun scripts/dem_fetch.ts"
+    "tiles:extract": "bun scripts/tiles_extract.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4"
+  },
+  "dependencies": {
+    "geotiff": "^3.0.5"
   }
 }
